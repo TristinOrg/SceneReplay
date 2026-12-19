@@ -16,7 +16,16 @@ namespace SceneReplay.Unity
 
         [SerializeField, HideInInspector] private List<GeneratedNodeState> generated = new();
 
+        [SerializeField, HideInInspector] private List<UnityPartSemantics> semantics = new();
         private Dictionary<string, Transform> targetsById;
+
+        /// <summary>Enumerates selection metadata by bound transform. Legacy models may have no entries.</summary>
+        public IEnumerable<KeyValuePair<Transform, UnityPartSemantics>> EnumerateSemantics()
+        {
+            for (int i = 0; i < semantics.Count && i < targets.Count; i++)
+                if (targets[i] != null && semantics[i] != null) yield return new(targets[i], semantics[i]);
+        }
+
         private Dictionary<string, string> parentIdsById;
 
         /// <inheritdoc />
@@ -61,11 +70,12 @@ namespace SceneReplay.Unity
             return parentIdsById.TryGetValue(nodeId, out parentNodeId);
         }
 
-        internal void AddBinding(string nodeId, string parentNodeId, Transform target)
+        internal void AddBinding(string nodeId, string parentNodeId, Transform target, UnityPartSemantics attributes)
         {
             nodeIds.Add(nodeId);
             parentIds.Add(parentNodeId ?? string.Empty);
             targets.Add(target);
+            semantics.Add(attributes);
             generated.Add(new GeneratedNodeState(target));
             targetsById = null;
             parentIdsById = null;
@@ -92,6 +102,19 @@ namespace SceneReplay.Unity
             }
             nodeId = null;
             return false;
+        }
+
+        internal void BindRoles(ShapeRigDefinition rig)
+        {
+            var byNode = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+            foreach (var joint in rig.Joints)
+            {
+                if (!byNode.TryGetValue(joint.NodeId, out var list))
+                    byNode.Add(joint.NodeId, list = new());
+                list.Add(joint.Role);
+            }
+            for (int i = 0; i < nodeIds.Count; i++)
+                if (byNode.TryGetValue(nodeIds[i], out var roles)) semantics[i].SetRoles(roles);
         }
 
         internal void RestoreEdits(UnityShapeModel replacement)

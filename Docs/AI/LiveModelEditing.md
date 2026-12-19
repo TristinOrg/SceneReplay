@@ -68,3 +68,13 @@ This protection applies to generated models. It does not transfer arbitrary comp
 ## Spatial comparison
 
 Run `python tools/scenereplay.py scene-relate arm torso --tolerance 0.001` with two IDs from the same selection. The result describes the first part relative to the second. It uses world-axis-aligned renderer bounds including descendants. Right, above and front mean +X, +Y and +Z. Distance is the shortest gap between boxes in Unity units. Vertical clearance compares the first bottom to the second top. Adjacent means the boxes meet within tolerance without deep overlap. Containment is inclusive. An overlapping box is a candidate for inspection, not proof of mesh intersection.
+
+## Semantic batch selection
+
+Run `python tools/scenereplay.py scene-select selector.json`. For example, use the following to preview raising all roof-colored tiles by 0.2 local units and scaling their local Y by 15 percent.
+
+```json
+{"where":{"colorRole":"roof","name":"tile"},"edit":{"translate":[0,0.2,0],"scaleBy":[1,1.15,1]}}
+```
+
+Omit edit to list up to 100 matches and the full count. Predicates combine with AND. Name is a case-insensitive substring. ID prefix uses `idPrefix`. Exact matches are available for `tag` (Unity tag), `material` (shared material name), `shapeType`, `rigRole` and `colorRole`. The last three are serialized on newly generated bindings and returned by scene-query. A mirrored instance inherits the authored shape and palette, while rig roles use explicit IDs. The edit requires 1–64 matches and rejects nested targets. Use scene-apply with the returned ticket to commit the entire preview as one Undo group.

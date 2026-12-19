@@ -71,7 +71,7 @@ class SceneReplayCliTests(unittest.TestCase):
             with patch.object(scenereplay, "WORK", work), patch.object(
                 scenereplay, "McpClient", FakeDocumentClient
             ), redirect_stdout(StringIO()):
-                for command, value, field in (("scene-preview", str(source), "source"), ("scene-apply", "abc", "argument")):
+                for command, value, field in (("scene-select", str(source), "source"), ("scene-preview", str(source), "source"), ("scene-apply", "abc", "argument")):
                     args = scenereplay.parser().parse_args([command, value])
                     self.assertEqual(args.handler(args), 0)
                     request = json.loads((work / "request.json").read_text(encoding="utf-8"))

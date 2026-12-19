@@ -73,6 +73,8 @@ namespace SceneReplay.Unity.Editor
             ShapeJsonSerializer serializer = new();
             switch (request.Command)
             {
+                case "scene-select":
+                    return Result(true, JToken.Parse(UnityPartSelection.Select(Selection.activeGameObject, Read(request.Source))));
                 case "scene-relate":
                     return Result(true, JToken.Parse(UnitySpatialRelations.Compare(Selection.activeGameObject,
                         request.Argument, request.Reference, request.Tolerance)));

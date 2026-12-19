@@ -13,9 +13,13 @@ namespace SceneReplay.Unity.Editor
         {
             UnityModelEdit.RequireScene(root);
             if (offset < 0 || limit < 1 || limit > 100) throw new ArgumentOutOfRangeException();
+            var semantics = new Dictionary<Transform, UnityPartSemantics>();
             var ids = new Dictionary<Transform, string>();
             if (root.TryGetComponent<UnityShapeModel>(out var model))
+            {
                 foreach (var pair in model.EnumerateBindings()) ids.Add(pair.Key, pair.Value);
+                foreach (var pair in model.EnumerateSemantics()) semantics.Add(pair.Key, pair.Value);
+            }
             string Id(Transform t) => ids.TryGetValue(t, out var id) ? id : $"unity:{t.GetInstanceID()}";
             var parts = new JArray();
             int hits = 0;
@@ -33,6 +37,12 @@ namespace SceneReplay.Unity.Editor
                     ["transform"] = Local(part),
                     ["worldPosition"] = Vector(part.position)
                 };
+                if (semantics.TryGetValue(part, out var data))
+                {
+                    item["shapeType"] = data.ShapeType;
+                    item["colorRole"] = data.ColorRole;
+                    item["rigRoles"] = JArray.FromObject(data.RigRoles);
+                }
                 if (part.TryGetComponent<Renderer>(out var renderer))
                 {
                     Bounds bounds = renderer.bounds;

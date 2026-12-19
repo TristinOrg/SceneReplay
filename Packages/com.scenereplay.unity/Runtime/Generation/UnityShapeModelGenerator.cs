@@ -102,6 +102,8 @@ namespace SceneReplay.Unity
 
             try
             {
+                if (definition.Rig != null)
+                    root.GetComponent<UnityShapeModel>().BindRoles(definition.Rig);
                 appearance.Complete(root);
                 budget.CheckTime(definition.Root.Id);
                 return root;
@@ -195,7 +197,7 @@ namespace SceneReplay.Unity
                 }
 
                 string nodeId = node.Id + idSuffix;
-                model.AddBinding(nodeId, semanticParentId, generated.transform);
+                model.AddBinding(nodeId, semanticParentId, generated.transform, new UnityPartSemantics(node));
 
                 Renderer renderer = generated.GetComponent<Renderer>();
                 if (renderer != null)
