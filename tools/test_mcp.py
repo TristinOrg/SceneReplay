@@ -65,6 +65,13 @@ public static class SmokeBridge
                 Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/hybrid-lamp.fbx");
                 File.WriteAllText("lamp.done","ok");
             }
+            if (File.Exists("batch.request") && !File.Exists("batch.done"))
+            {
+                Selection.objects = new UnityEngine.Object[] {
+                    AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/merged-chair.fbx"),
+                    AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/hybrid-lamp.fbx") };
+                File.WriteAllText("batch.done","ok");
+            }
             if (File.Exists("equipment.request") && !File.Exists("equipment.done"))
             {
                 Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/CeilingLamp_Lamp_01.fbx");
@@ -209,7 +216,15 @@ async def exercise(project, env, server):
                 else:
                     raise TimeoutError("Failed to reselect FBX")
                 goal = {"mode": "edit", "instruction": "把椅子加宽15%，把靠背宽度设为椅面的90%，再把靠背加高15%", "review": True}
-                run = await call("agent", json=json.dumps(goal))
+                goal["mode"] = "preview"
+                goal["checks"] = [{"role": "furniture.seat", "axis": "x", "length": 0.598},
+                                  {"role": "furniture.back", "axis": "x", "length": 0.5382}]
+                preview = await call("agent", json=json.dumps(goal))
+                if preview["applied"] or not preview["validation"]["passed"] or not preview["changes"]:
+                    raise RuntimeError(str(preview["validation"]))
+                run = await call("agent", json=json.dumps({"mode": "apply", "ticket": preview["ticket"]}))
+                if run["after"] != preview["after"] or not run["validation"]["passed"]:
+                    raise RuntimeError("Ticket did not reproduce the verified preview")
                 if not run["applied"] or not run["selected"] or len(run["attempts"]) != 4:
                     raise RuntimeError(str(run["attempts"]))
                 parts = {p["role"]: p["size"] for p in run["after"]["parts"]}
@@ -217,6 +232,12 @@ async def exercise(project, env, server):
                     raise RuntimeError(str(parts))
                 print("Autonomous edit", run["selected"], parts, run["attempts"], flush=True)
                 (project / "agent-after.png").write_bytes(base64.b64decode(run["review"]["imageBase64"], validate=True))
+                follow = {"mode": "edit", "context": run["context"], "instruction": "再把它加高5%",
+                          "checks": [{"role": "furniture.back", "axis": "y", "length": 0.45885}]}
+                continuation = await call("agent", json=json.dumps(follow))
+                if not continuation["applied"] or continuation["focus"] != run["focus"]:
+                    raise RuntimeError("Follow-up affected the wrong node")
+                print("Follow-up", continuation["validation"], flush=True)
                 (project / "lamp.request").touch()
                 for _ in range(120):
                     if (project / "lamp.done").exists():
@@ -246,6 +267,17 @@ async def exercise(project, env, server):
                 (project / "lamp.png").write_bytes(image)
                 (project / "lamp.json").write_text(json.dumps({"called": sorted(called), "mapping": mapping,
                     "task": task, "result": report, "contacts": contacts}, indent=2), encoding="utf-8")
+                (project / "batch.request").touch()
+                for _ in range(120):
+                    if (project / "batch.done").exists():
+                        break
+                    await asyncio.sleep(0.25)
+                else:
+                    raise TimeoutError("Batch selection failed")
+                batch = await call("agent", json=json.dumps({"mode": "batch", "recipe": run["recipe"], "commit": True}))
+                if batch["passed"] != 1 or batch["failed"] != 1 or batch["committed"] != 1 or batch["complete"]:
+                    raise RuntimeError(str(batch))
+                print("Batch", batch["passed"], batch["failed"], batch["committed"], flush=True)
                 if (project / "Assets/CeilingLamp_Lamp_01.fbx").is_file():
                     (project / "equipment.request").touch()
                     for _ in range(120):
@@ -269,13 +301,15 @@ async def check_equipment(project, call):
         raise RuntimeError(str(stats))
     shells = [part for part in stats["parts"] if part["type"] == "lowpoly/lathe-profile"
               and part["parameters"].get("openShell") == 1 and part["firstPoint"]["x"] > 0]
-    node = max(shells, key=lambda part: part["triangles"])
+    goal = {"kind": "firstRadius", "factor": 0.99, "select": "largest"}
+    result = await call("agent", json=json.dumps({"mode": "edit", "goal": goal,
+                                                   "review": True, "minSilhouetteIoU": 0.98}))
+    node = next(p for p in shells if p["id"] == result["route"]["nodeId"])
+    if node["triangles"] != max(p["triangles"] for p in shells):
+        raise RuntimeError("Agent did not select the largest shell")
     radius = node["firstPoint"]["x"]
     target = radius * 0.99
-    instruction = f"set #{node['id']}:{node['exampleCoordinate']} to {target:.9f}"
-    print("Equipment", stats["editableMeshTriangles"], stats["meshTriangles"], instruction, flush=True)
-    result = await call("agent", json=json.dumps({"mode": "edit", "instruction": instruction,
-                                                   "review": True, "minSilhouetteIoU": 0.98}))
+    print("Equipment", stats["editableMeshTriangles"], stats["meshTriangles"], result["route"], flush=True)
     if not result["accepted"] or not result["applied"]:
         raise RuntimeError(str(result.get("attempts", result.get("reason"))))
     readback = await call("geometry", json=json.dumps({"nodeId": node["id"]}))
