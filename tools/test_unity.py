@@ -61,7 +61,7 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
     editor_dir.mkdir(exist_ok=True)
     shutil.copy2(ROOT / "tools/SceneReplayAgentSmoke.cs", editor_dir)
     shutil.copy2(ROOT / "Samples/three-consumer/examples/japanese-town.json", project / "town.json")
-    for name in ("town-roof.json", "town-roof-name.json"):
+    for name in ("town-roof.json", "town-roof-name.json", "merged-chair.fbx"):
         shutil.copy2(ROOT / "Samples/agent" / name, project / name)
     for phase in ("Save", "Restore"):
         log = run / f"agent-{phase}.log"
@@ -74,6 +74,20 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
     shutil.copy2(project / "town.png", run / "edited-town.png")
     for name in ("house.json", "house.png", "house.glb"):
         shutil.copy2(project / name, run / name)
+    for name in ("chair.json", "chair.png", "chair.glb", "fit.json", "regions.json"):
+        shutil.copy2(project / name, run / name)
+    regions = json.loads((run / "regions.json").read_text(encoding="utf-8-sig"))["regions"]
+    fits = json.loads((run / "fit.json").read_text(encoding="utf-8-sig"))["parts"]
+    original = [r for r in regions if r["role"] == "furniture.back"]
+    edited = [r for r in fits if r["role"] == "furniture.back"]
+    if (len(original) != 1 or len(edited) != 1 or len(fits) != 6
+            or sum(r["role"] == "furniture.leg" for r in fits) != 4
+            or abs(edited[0]["size"][0] - 1.05 * original[0]["size"][0]) > 1e-5
+            or any(not r["accepted"] or r["rms"] > 1e-5 for r in fits)):
+        raise SystemExit("Merged chair roles or dimensions did not survive editing and reload.")
+    chair = validate_glb(run / "chair.glb")
+    if not chair["valid"] or chair["summary"]["meshes"] != 6:
+        raise SystemExit(f"Invalid reconstructed chair: {chair}")
     house = validate_glb(run / "house.glb")
     if not house["valid"]:
         raise SystemExit(house["errors"])

@@ -6,6 +6,8 @@
 
 选中普通 Unity 层级后执行 `scene-bind`，或用 `scene-bind --asset Assets/Chair.fbx` 创建关联实例。用 `scene-recognize` 获取部件 ID 和识别依据，再用 `scene-annotate roles.json` 纠正角色。保存场景即可保留标注。
 
+[合并 FBX 的识别、编辑与参数化重建示例](Docs/AI/MergedMesh.zh-CN.md)
+
 **面向多种游戏引擎的可编辑 3D 资产语义中间层。**
 
 <p align="center">
