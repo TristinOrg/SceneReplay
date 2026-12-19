@@ -6,6 +6,9 @@ All notable repository-level changes are documented here. Package-specific detai
 
 ### Added
 
+- Character inspection, mirrored posing, bilateral body proportions and expression editing through the same Unity agent.
+- An original parameterized skinned Humanoid with outfit and facial morphs, native Prefab creation, variant saving and cross-session verification.
+
 - Static FBX recovery for capped and polar surfaces, stepped sections, offset shafts and bent tubes with measured ends.
 - Agent goals `latheRadius` and `tubeRadius` with full profile readback, plus per-asset displacement and undo checks.
 
@@ -21,6 +24,8 @@ All notable repository-level changes are documented here. Package-specific detai
 - Auditable FBX/USD converter profiles that pin tool identity, version, license, formats, and command.
 
 ### Fixed
+
+- Apply FBX unit conversion once when verifying baked character movement. Stabilize first-use material checks on imported assets.
 
 - Preserve imported material slots during hybrid undo and reload. Reject stale surface bindings and discontinuous sweep frame changes.
 

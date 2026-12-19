@@ -33,6 +33,17 @@ The following stages target editable static Unity hierarchies and FBX assets. Th
 
 The stopping criterion is a verified and reversible editor workflow for this bounded set of model classes. Record unsupported regions and report source-triangle coverage separately from visual fidelity. Future expansion should be driven by failing representative models or measured workflow gaps. Assembly suggestions require mechanical review. No claim of arbitrary CAD or skinned-mesh reconstruction is made.
 
+## Character modeling in the Unity Editor
+
+| Stage | Scope | Verification |
+| --- | --- | --- |
+| P14 | Humanoid and name-based bone resolution, chain measurements, bind poses, skin weights, blend channels | Exercise ambiguous and broken chains, morph-only meshes and influences beyond the first four |
+| P15 | Bilateral measurements, foot preservation, mirrored pose and expression edits | Compare baked vertices in world space, reject collapsed faces and stale tickets, undo as one group |
+| P16 | Original clothed Humanoid with adjustable size and colors, weighted limbs, face and outfit, persistent Prefabs | Validate Avatar, joint motion, expression deltas, saved meshes and materials |
+| P17 | Agent and native MCP integration, optional external rigged FBX and independent Editor reload | Compare source and edited Prefabs, limb lengths, joint rotations, morph weights and skin bindings |
+
+This workflow targets an existing biped rig or the supplied procedural character. Animation retargeting, automatic skinning of arbitrary meshes and cloth simulation remain outside the verified scope.
+
 ## Resume instructions
 
 Before changing code:

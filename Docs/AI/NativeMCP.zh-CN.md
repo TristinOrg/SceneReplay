@@ -9,7 +9,7 @@
 | 工具 | 行为 |
 | --- | --- |
 | status、context | 读取工程、当前选择和紧凑上下文 |
-| agent | 对选中静态模型执行分析、混合重建或带质量检查的组合编辑 |
+| agent | 分析与编辑静态模型或蒙皮人物，也可创建 Humanoid 人物 |
 | bind | 将普通场景对象绑定到可编辑 ID |
 | regions、fit_report | 分析单个静态网格，查看重建候选、误差和保留理由 |
 | hybrid | 创建并选中混合副本，保留无法拟合的部件 |
@@ -25,6 +25,49 @@
 | optimize | 传入 goals 连续参数目标，自动尝试、检查轮廓并在失败时减小步长 |
 | score | 读取质量分数、隐藏部件和放置问题 |
 | task | 自动应用多步任务并验收，失败回滚。MCP 不接受 PNG 路径 |
+
+## 人物建模与蒙皮编辑
+
+用 `scenereplay_agent` 的 `json` 字符串，或把同一份请求交给命令行 `scene-agent`。选择已有角色时，选中场景角色的根对象、Project 中的模型或 Prefab 资源。`{"mode":"analyze"}` 会将含 SkinnedMeshRenderer 的选择送入人物分析。仅有骨骼的对象可显式指定 `{"mode":"character","action":"analyze"}`。
+
+### 从零创建
+
+无需预选对象。先调用下面的请求查看试生成结果。将 `design` 改为 `create` 才会创建模型资源并选中场景实例。
+
+```json
+{"mode":"character","action":"design","options":{"height":1.76,"build":1.0,"jacketColor":"#168B92","accentColor":"#F5B14A"},"review":true}
+```
+
+内置角色为原创着装信使，采用 T 姿态、17 个 Humanoid 关节和 16 个蒙皮分区，含 Avatar、材质、权重、微笑与眨眼。身高 `height` 范围为 1.4–2.2 米，体型系数 `build` 范围为 0.75–1.4。配色字段有 `jacketColor`、`trouserColor`、`accentColor`、`skinColor` 和 `hairColor`，使用 `#RRGGBB`。
+
+### 编辑现有人物
+
+1. 先查看 `analysis.rig` 的 `bones`、`missing`、`ambiguous`、`risks` 和 `measurements`。优先使用有效 Humanoid Avatar，其次按常见骨名匹配。完整性 `complete` 按 Unity 必需骨骼判断。`valid` 表示已识别的骨骼没有歧义或结构冲突。局部骨架只能编辑已有的完整关节链。
+2. 查看 `analysis.skin.skins` 中的绑定矩阵数量、每顶点权重统计、`issues` 和 `blendShapes`。默认会校验全部绑定。需要逐骨矩阵时用 `{"mode":"character","action":"analyze","includeBindings":true}`。按实际通道名称操作。多处同名时在编辑项中填 `renderer` 相对路径或唯一名称。导入模型的分析实例会销毁，不能跨请求复用其 Unity 实例 ID。
+3. 用一条预览组合多项编辑。以下示例适用于内置信使，其他角色需按骨轴和现有表情调整。
+
+```json
+{
+  "mode": "character",
+  "action": "preview",
+  "edits": [
+    {"kind":"armLength","factor":1.06},
+    {"kind":"legLength","factor":1.08},
+    {"kind":"pose","bone":"LeftUpperArm","euler":[0,0,42],"mirror":true},
+    {"kind":"blendShape","name":"Smile","weight":75}
+  ],
+  "maxDisplacement": 0.9,
+  "review": true
+}
+```
+
+4. 检查 `changes`、`after`、`review` 和 `verification`。`movedVertices` 和 `maxDisplacement` 使用当前姿势的烘焙网格，单位为世界空间 Unity 单位。可选的位移上限不适用于纯骨架。出现无实际变形、非有限坐标、三角形塌陷或超限时撤销整组操作。预览不保留修改。
+5. 用 `{"mode":"character","action":"apply","ticket":"返回的票据"}` 应用一次。更改骨骼、权重、表情或源资源后要重新预览。也可用 `edit` 直接提交一组编辑。场景对象原地修改，选中 FBX 或 Prefab 资源时创建场景实例，保留源文件。Unity Undo 可以一次撤销整组编辑。
+6. 通过 `{"mode":"character","action":"save"}` 将已选实例另存为新的 Prefab 或变体。创建和另存返回 `prefab` 路径，资产保存在新建的 `Assets/SceneReplayCharacter*` 文件夹。场景 Undo 不会移除已保存的资产。另存要求所用网格、材质和 Avatar 已持久化。
+
+一次最多 32 项。比例目标另有 `shoulderWidth`、`torsoLength`，系数为 0.5–2。腿长调整会补偿髋关节位置以保持脚踝位置。`pose` 是局部欧拉角增量，各轴范围为 ±180°，镜像按人物根节点的左右平面计算。`blendShape` 接受 0–100 范围内且不超过通道最大帧的权重。
+
+工具只检查当前编辑姿势。运行时 Animator 可能覆盖姿势或关节位移。工具不会为无骨骼网格自动绑骨，不保证服装在所有动作中都无穿插，也不生成动画片段。使用 `review` 时受四视图 20 万三角形预算限制。跨会话验收使用原生 Prefab，现有静态 GLB 导出不用于保存蒙皮人物。
 
 ## 直接从 FBX 开始
 
@@ -172,6 +215,8 @@ Unity 2022.3.62f3 编辑器内置样本加两件仓库对照模型。每个区�
 | m_PillarsBLD_pillarRND_01 | 240 / 1,522 | 15.77% |
 
 转台和聚光灯使用原始采样与端盖映射。施工灯的弯把手从环带恢复中心路径，在随路径旋转的截面内保留扁平端部。偏心支杆和带台阶的型材分别检验环间对应及截面笼，材质球可按有序双极点轮廓恢复。缺面、分支或对应不可靠的区域继续保留原始几何。调径不能更换控制点数量。实测弯管首段切线跨越参考轴切换阈值时会拒绝编辑，避免接缝突然旋转。
+
+人物回归会生成信使，实测双侧四肢、姿势和表情，并在新编辑器进程重新打开原 Prefab 和变体。可追加 `--character-fbx <文件>` 验证独立导出的米制 T 姿态 FBX。该测试夹具须有完整左右骨骼链、唯一的 `Smile` 通道（0–100）和常规成人尺寸，以匹配预设操作和 0.9 的位移上限。实际导入验证使用 Blender 独立生成的 17 骨夹具。该文件不随包分发。
 
 ## 单独验证 MCP
 
