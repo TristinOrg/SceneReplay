@@ -118,11 +118,35 @@ namespace SceneReplay.Unity.Editor
                 if (axis < 0 || !Finite(delta.sqrMagnitude) || delta[axis] != 0 ||
                     (string)edge["kind"] != (axis == 1 ? "support" : "side"))
                     throw new ArgumentException("shape.assembly.axis: invalid contact axis or offset.");
+                float gap = 0;
+                if (edge["gap"] is JToken clearance)
+                {
+                    if ((clearance.Type != JTokenType.Float && clearance.Type != JTokenType.Integer) ||
+                        !Finite(gap = (float)clearance) || gap < 0)
+                        throw new ArgumentException("shape.assembly.gap: expected nonnegative clearance.");
+                }
+                if (edge["align"] != null)
+                {
+                    if (edge["align"] is not JObject alignment) throw new ArgumentException("Expected alignment axes.");
+                    foreach (var rule in alignment.Properties())
+                    {
+                        int i = Array.IndexOf(new[] { "x", "y", "z" },rule.Name);
+                        if (i < 0 || i == axis) throw new ArgumentException("Align only in-plane axes.");
+                        float difference = a.Box.extents[i]-b.Box.extents[i];
+                        delta[i] = (string)rule.Value switch
+                        {
+                            "min" => -difference,
+                            "center" => 0,
+                            "max" => difference,
+                            _ => throw new ArgumentException("Expected min, center or max alignment.")
+                        };
+                    }
+                }
                 var span = a.Box.extents + b.Box.extents;
                 for (int i = 0; i < 3; i++)
                     if (i != axis && Mathf.Abs(delta[i]) >= span[i])
                         throw new InvalidOperationException("shape.assembly.disjoint: contact faces no longer overlap.");
-                delta[axis] = span[axis];
+                delta[axis] = span[axis]+gap;
                 a.Links.Add((b, delta));
                 b.Links.Add((a, -delta));
             }

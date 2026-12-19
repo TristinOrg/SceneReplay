@@ -37,6 +37,39 @@ namespace SceneReplay.Unity.Tests
         private string Preview() => (string)JObject.Parse(UnityAssembly.Fit(root, plan, Id(bottom)))["preview"]["ticket"];
 
         [Test]
+        public void ClearanceAndFlushEdgesResolveTogetherAndRemainIdempotent()
+        {
+            var doc = JObject.Parse(plan);
+            foreach (var link in doc["links"])
+            {
+                link["gap"] = 0.05f;
+                link["align"] = new JObject { ["x"] = "max", ["z"] = "center" };
+            }
+            plan = doc.ToString();
+            middle.localScale = new Vector3(0.5f,1,1);
+            UnityEditPreview.Apply(root,Preview());
+            Assert.AreEqual(1.05f,middle.position.y,0.0001f);
+            Assert.AreEqual(0.25f,middle.position.x,0.0001f);
+            Assert.AreEqual(2.1f,top.position.y,0.0001f);
+            Assert.AreEqual(0,top.position.x,0.0001f);
+            Assert.AreEqual(0,(int)JObject.Parse(UnityAssembly.Fit(root,plan,Id(bottom)))["moves"]);
+            UnityEditor.Undo.PerformUndo();
+            Assert.AreEqual(0.25f,top.position.x);
+        }
+
+        [Test]
+        public void ContradictoryAxesAndNegativeClearancesFailBeforeEdits()
+        {
+            var doc = JObject.Parse(plan);
+            doc["links"][0]["align"] = new JObject { ["y"] = "min" };
+            Assert.Throws<ArgumentException>(() => UnityAssembly.Fit(root,doc.ToString()));
+            doc = JObject.Parse(plan);
+            doc["links"][0]["gap"] = -1;
+            Assert.Throws<ArgumentException>(() => UnityAssembly.Fit(root,doc.ToString()));
+            Assert.AreEqual(1,middle.position.y);
+        }
+
+        [Test]
         public void SupportsPropagateThroughStackAndRespectOriginalOffset()
         {
             Assert.AreEqual(2, ((JArray)JObject.Parse(plan)["links"]).Count);
