@@ -1,7 +1,8 @@
 import argparse
 import unittest
+from pathlib import Path
 
-from tools.benchmark_fbx import evaluate, ratio
+from tools.benchmark_fbx import INDUSTRIAL, asset_floor, evaluate, ratio, sample_groups
 
 
 def result(name, fitted, residual, output, worst=1):
@@ -47,6 +48,51 @@ class FbxBenchmarkTests(unittest.TestCase):
         self.assertEqual(80, totals["industrial"]["editable"])
         with self.assertRaises(ValueError):
             evaluate([dict(row, probeTriangles=81)], {"part":"industrial"})
+
+    def test_default_groups_do_not_change_industrial_denominator_or_external_inputs(self):
+        groups = sample_groups(Path("Packages"), None)
+        self.assertEqual(6, len(INDUSTRIAL))
+        self.assertEqual(set(p.name for p in groups["industrial"]), {
+            "ConstructionLight_Low.fbx", "ConstructionLight.fbx", "SamplesSpotlightModel.fbx",
+            "platform_Turntable.fbx", "m_PillarsBLD_pillarRND_01.fbx", "CeilingLamp_Lamp_01.fbx"})
+        self.assertEqual(8, len(groups["display"]))
+        self.assertEqual(3, len(groups["materials"]))
+        names = [p.name.lower() for files in groups.values() for p in files]
+        self.assertEqual(len(names), len(set(names)))
+        own = [Path("assets/Valve.FBX")]
+        self.assertEqual({"fixtures": groups["fixtures"], "external": own}, sample_groups(Path("unused"), own))
+
+    def test_zero_edit_assets_are_included_in_distribution_and_per_model_gates(self):
+        rows = [dict(result("big.fbx", 1000, 0, 1000), probes=1, probeTriangles=1000),
+                result("small.fbx", 10, 0, 10), result("raw.fbx", 0, 5, 5),
+                dict(result("mid.fbx", 8, 2, 10), probes=1, probeTriangles=5),
+                result("stand.fbx", 0, 10000, 10000)]
+        groups = {row["name"]: "industrial" for row in rows}
+        groups["stand.fbx"] = "display"
+        totals, failures = evaluate(rows, groups, min_probe_coverage=0.95,
+                                   asset_floors=dict([asset_floor("Small.FBX=0.05")]))
+        total = totals["industrial"]
+        self.assertAlmostEqual(1005 / 1025, total["probeCoverage"])
+        self.assertEqual(0, total["minAssetProbe"])
+        self.assertEqual(0.25, total["medianAssetProbe"])
+        self.assertEqual(2, total["editedAssets"])
+        self.assertEqual(["raw.fbx", "small.fbx"], total["worstAssets"])
+        self.assertEqual(0.5, total["probeByAsset"]["mid.fbx"])
+        self.assertEqual(1, len(failures))
+        self.assertIn("small.fbx", failures[0])
+
+    def test_external_probe_floor_and_per_algorithm_consistency(self):
+        row = dict(result("prop.fbx", 80, 20, 100), probes=1, probeTriangles=60,
+                   verifiedAlgorithms={"lowpoly/cube": 60})
+        groups = {"prop.fbx": "external"}
+        _, failures = evaluate([row], groups, min_probe_coverage=0.61)
+        self.assertEqual(1, len(failures))
+        with self.assertRaises(ValueError):
+            evaluate([row], groups, asset_floors={"missing.fbx": 0.1})
+        for bad in (dict(row, probes=0), dict(row, verifiedAlgorithms={"lowpoly/frustum": 60}),
+                    dict(row, verifiedAlgorithms={"lowpoly/cube": 59})):
+            with self.assertRaises(ValueError):
+                evaluate([bad], groups)
 
     def test_fraction_validation(self):
         for value in ("nan", "inf", "1.2", "-0.1"):

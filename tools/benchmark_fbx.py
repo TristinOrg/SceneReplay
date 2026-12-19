@@ -1,9 +1,11 @@
 """Exercise the real Unity FBX importer without redistributing editor sample assets."""
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
 import shutil
+import statistics
 import subprocess
 import tempfile
 
@@ -29,8 +31,21 @@ INDUSTRIAL = (
     "com.unity.render-pipelines.high-definition/Samples~/LensFlareSamples/SampleScene/Meshes/CeilingLamp_Lamp_01.fbx",
 )
 
+# Separate groups so the original six-asset industrial denominator stays comparable.
+DISPLAY = tuple(
+    f"com.unity.shadergraph/Samples~/ProductionReady/SRPCommon/Models/{name}.fbx"
+    for name in ("CubePanel", "FrameCorner", "FrameSide", "InfosStand", "NameHolder", "Panel",
+                 "SamplesFixture", "SamplesFloorSpotlight")
+)
+MATERIALS = (
+    "com.unity.render-pipelines.core/Runtime/RenderPipelineResources/Mesh/UnityMaterialBall.fbx",
+    "com.unity.render-pipelines.high-definition/Runtime/RenderPipelineResources/Mesh/TestBall.fbx",
+    "com.unity.render-pipelines.high-definition/Runtime/RenderPipelineResources/Mesh/TestBall_Base.fbx",
+)
+
 RUNNER = """
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.IO;
 using UnityEditor;
@@ -41,6 +56,23 @@ using Newtonsoft.Json.Linq;
 
 public static class FbxBenchmark
 {
+    private static bool SameLayout(Mesh source,Mesh after)
+    {
+        if (source.vertexCount!=after.vertexCount || source.subMeshCount!=after.subMeshCount ||
+            !source.colors.SequenceEqual(after.colors)) return false;
+        for (int i=0;i<source.subMeshCount;i++)
+            if (!source.GetTriangles(i).SequenceEqual(after.GetTriangles(i))) return false;
+        var a = new List<Vector4>();
+        var b = new List<Vector4>();
+        for (int i=0;i<8;i++)
+        {
+            source.GetUVs(i,a);
+            after.GetUVs(i,b);
+            if (!a.SequenceEqual(b)) return false;
+        }
+        return true;
+    }
+
     private static bool Probe(UnityShapeModel model,string id)
     {
         if (!model.TryGetTransform(id,out var t)) throw new Exception("Missing fitted node "+id);
@@ -55,14 +87,19 @@ public static class FbxBenchmark
         switch ((string)geometry["type"])
         {
             case "lowpoly/lathe-profile":
-                var radii=new JObject();
-                var profile=(JArray)geometry["profile"];
-                for (int i=0;i<profile.Count && radii.Count<64;i++)
-                {
-                    float r=(float)profile[i]["x"];
-                    if (r>0) radii["/profile/"+i+"/x"]=r*0.99f;
-                }
-                edit["coordinates"]=radii;
+            case "lowpoly/profile-sweep":
+                // Scale a complete authored profile, including profiles longer than 64 coordinates.
+                var profile=(JArray)geometry["profile"].DeepClone();
+                foreach (var point in profile) point["x"]=(float)point["x"]*0.99f;
+                edit["profile"]=profile;
+                break;
+            case "lowpoly/profile-cage":
+                var sections=(JArray)geometry["profileCageSections"].DeepClone();
+                foreach (var section in sections) section["z"]=(float)section["z"]*1.01f;
+                edit["profileCageSections"]=sections;
+                break;
+            case "lowpoly/frustum":
+                edit["parameters"]=new JObject { ["topWidth"]=(float)geometry["parameters"]["topWidth"]*0.99f };
                 break;
             case "lowpoly/extruded-profile":
                 edit["parameters"]=new JObject { ["profileDepth"]=(float)geometry["parameters"]["profileDepth"]*1.01f };
@@ -73,8 +110,7 @@ public static class FbxBenchmark
         if (filter.sharedMesh!=source) throw new Exception("Preview modified "+id);
         UnityEditPreview.Apply(model.gameObject,(string)preview["ticket"]);
         var after=filter.sharedMesh;
-        if (after==source || vertices.SequenceEqual(after.vertices) || !source.triangles.SequenceEqual(after.triangles) ||
-            !source.uv.SequenceEqual(after.uv) || !source.colors.SequenceEqual(after.colors) ||
+        if (after==source || vertices.SequenceEqual(after.vertices) || !SameLayout(source,after) ||
             !renderer.sharedMaterials.SequenceEqual(materials))
             throw new Exception("Surface edit failed on "+id);
         Undo.PerformUndo();
@@ -91,6 +127,7 @@ public static class FbxBenchmark
         var bindings = hybrid.EnumerateSemantics().ToDictionary(p => p.Key,p => p.Value);
         var algorithms = new JObject();
         var reasons = new JObject();
+        var verified = new JObject();
         int serial = 0, probedTriangles=0, probes=0;
         void Count(string id,int triangles)
         {
@@ -104,6 +141,8 @@ public static class FbxBenchmark
             {
                 probedTriangles+=triangles;
                 probes++;
+                string type = (string)row["type"];
+                verified[type] = ((int?)verified[type] ?? 0)+triangles;
             }
             var table = fitted ? algorithms : reasons;
             var label = (string)row[fitted ? "type" : "reason"];
@@ -133,7 +172,8 @@ public static class FbxBenchmark
                 : throw new Exception("Missing retained mesh "+id));
         if (retained != reasons.Properties().Sum(p => (int)p.Value))
             throw new Exception("Retained triangles disagree with source mapping.");
-        return new JObject { ["algorithms"]=algorithms, ["reasons"]=reasons, ["probeTriangles"]=probedTriangles, ["probes"]=probes };
+        return new JObject { ["algorithms"]=algorithms, ["reasons"]=reasons, ["verifiedAlgorithms"]=verified,
+            ["probeTriangles"]=probedTriangles, ["probes"]=probes };
     }
 
     public static void Run()
@@ -158,6 +198,7 @@ public static class FbxBenchmark
             var copy = Selection.activeGameObject;
             var row = Coverage(source,mapping,copy.GetComponent<UnityShapeModel>());
             row["name"] = name;
+            row["editorVersion"] = Application.unityVersion;
             row["meshes"] = original.Length;
             row["triangles"] = meshes.Sum(m=>m.triangles.Length/3);
             row["outputTriangles"] = copy.GetComponentsInChildren<MeshFilter>(true).Sum(f=>f.sharedMesh.triangles.Length/3);
@@ -181,7 +222,14 @@ def ratio(value):
     return number
 
 
-def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None):
+def asset_floor(value):
+    name, sep, amount = value.rpartition("=")
+    if not sep or not name or Path(name).suffix.lower() != ".fbx":
+        raise argparse.ArgumentTypeError("Expected NAME.fbx=RATIO")
+    return name.lower(), ratio(amount)
+
+
+def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None, min_probe_coverage=0, asset_floors=None):
     """Apply fidelity limits to every asset. Gate pooled coverage only on equipment or user models."""
     if not rows or len(rows) != len(groups) or {r["name"] for r in rows} != set(groups):
         raise ValueError("Missing, duplicate or unexpected benchmark results")
@@ -208,16 +256,48 @@ def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None):
         total["triangles"] += source
         total["editable"] += editable
         probed = row.get("probeTriangles", 0)
-        if not 0 <= probed <= editable:
-            raise ValueError(f"{name}: edited triangles exceed parametric coverage")
+        probes = row.get("probes", 0)
+        verified = row.get("verifiedAlgorithms")
+        if (not 0 <= probed <= editable or not 0 <= probes <= row.get("fit", probes) or
+                bool(probes) != bool(probed) or
+                (verified is not None and (sum(verified.values()) != probed or
+                 any(not 0 <= count <= row["algorithms"].get(key, 0) for key, count in verified.items())))):
+            raise ValueError(f"{name}: edit probe counts disagree with fitted regions")
+        row["probeCoverage"] = probed / source
+        floor = (asset_floors or {}).get(name.lower(), 0)
+        if row["probeCoverage"] < floor:
+            failures.append(f"{name}: verified edit coverage {row['probeCoverage']:.6f} below {floor}")
+        total.setdefault("probeByAsset", {})[name] = row["probeCoverage"]
         total["probeTriangles"] = total.get("probeTriangles", 0) + probed
         total["probes"] = total.get("probes", 0) + row.get("probes", 0)
         total["minIoU"] = min(total["minIoU"], row["minIoU"])
+    unknown = set(asset_floors or {}) - {name.lower() for name in groups}
+    if unknown:
+        raise ValueError(f"Unknown FBX names in edit gate: {sorted(unknown)}")
     for group, total in totals.items():
         total["coverage"] = total["editable"] / total["triangles"]
+        total["probeCoverage"] = total["probeTriangles"] / total["triangles"]
+        distribution = total["probeByAsset"]
+        total["editedAssets"] = sum(value > 0 for value in distribution.values())
+        total["minAssetProbe"] = min(distribution.values())
+        total["medianAssetProbe"] = statistics.median(distribution.values())
+        total["worstAssets"] = sorted(name for name, v in distribution.items() if v == total["minAssetProbe"])
+        if group in ("industrial", "external") and total["probeCoverage"] < min_probe_coverage:
+            failures.append(f"{group}: verified edit coverage below {min_probe_coverage}")
         if group in ("industrial", "external") and total["coverage"] < min_coverage:
             failures.append(f"{group}: editable source triangle coverage below {min_coverage}")
     return totals, failures
+
+
+def sample_groups(packages, external):
+    inputs = {"fixtures": [ROOT / "Samples/agent" / name for name in FIXTURES]}
+    if external:
+        inputs["external"] = external
+    else:
+        for group, paths in (("reference", REFERENCES), ("industrial", INDUSTRIAL),
+                             ("display", DISPLAY), ("materials", MATERIALS)):
+            inputs[group] = [packages / name for name in paths]
+    return inputs
 
 
 def main():
@@ -226,6 +306,10 @@ def main():
     parser.add_argument("--fbx", action="append", type=Path, help="Replace editor samples with local static FBX files")
     parser.add_argument("--min-coverage", type=ratio, default=0,
                         help="Minimum pooled editable source triangle fraction on industrial or --fbx inputs")
+    parser.add_argument("--min-probe-coverage", type=ratio, default=0,
+                        help="Minimum verified edit/undo source triangle fraction on industrial or --fbx inputs")
+    parser.add_argument("--min-asset-probe", type=asset_floor, action="append", default=[], metavar="NAME.fbx=RATIO",
+                        help="Protect an individual case from regressions masked by pooled coverage. Repeat per file.")
     parser.add_argument("--min-iou", type=ratio, default=0.93, help="Worst of four views on every FBX (0.93 to 1)")
     parser.add_argument("--max-growth", type=float, help="Maximum output/input triangle ratio on each FBX")
     args = parser.parse_args()
@@ -234,21 +318,26 @@ def main():
         parser.error("Require --min-iou >= 0.93 and a positive finite --max-growth")
     editor = args.editor.resolve()
     packages = editor.parent / "Data/Resources/PackageManager/BuiltInPackages"
-    inputs = {"fixtures": [ROOT / "Samples/agent" / name for name in FIXTURES]}
-    if args.fbx:
-        inputs["external"] = args.fbx
-    else:
-        inputs["reference"] = [packages / name for name in REFERENCES]
-        inputs["industrial"] = [packages / name for name in INDUSTRIAL]
+    inputs = sample_groups(packages, args.fbx)
     files = [p for paths in inputs.values() for p in paths]
     groups = {p.stem + ".fbx": group for group, paths in inputs.items() for p in paths}
     if len({p.name.lower() for p in files}) != len(files) or any(p.suffix.lower() != ".fbx" for p in files):
         parser.error("Expected distinct FBX names")
+    floors = dict(args.min_asset_probe)
+    if len(floors) != len(args.min_asset_probe) or not set(floors) <= {name.lower() for name in groups}:
+        parser.error("Use each --min-asset-probe model once and match the input filename")
+    fingerprints = {}
     with tempfile.TemporaryDirectory(prefix="SceneReplayBench-") as tmp:
         project = Path(tmp)
         prepare(project)
         for path in files:
-            shutil.copyfile(path, project / "Assets" / (path.stem + ".fbx"))
+            target = project / "Assets" / (path.stem + ".fbx")
+            shutil.copyfile(path, target)
+            with target.open("rb") as stream:
+                digest = hashlib.sha256()
+                for block in iter(lambda: stream.read(1024 * 1024), b""):
+                    digest.update(block)
+                fingerprints[target.name] = digest.hexdigest()
         scripts = project / "Assets/Editor"
         scripts.mkdir()
         (scripts / "FbxBenchmark.cs").write_text(RUNNER, encoding="utf-8")
@@ -260,8 +349,10 @@ def main():
         if result.returncode or len(rows) != len(files):
             raise RuntimeError("\n".join(s[:600] for s in lines if "Exception" in s or "error CS" in s)[-2000:])
     records = [json.loads(s.removeprefix("FBX_RESULT ")) for s in rows]
-    totals, failures = evaluate(records, groups, args.min_coverage, args.min_iou, args.max_growth)
+    totals, failures = evaluate(records, groups, args.min_coverage, args.min_iou, args.max_growth,
+                                args.min_probe_coverage, floors)
     for row in records:
+        row["sourceSha256"] = fingerprints[row["name"]]
         print("FBX_RESULT", json.dumps(row, sort_keys=True))
     print("FBX_SUMMARY", json.dumps(totals, sort_keys=True))
     if failures:
