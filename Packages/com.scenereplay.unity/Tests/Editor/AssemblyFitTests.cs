@@ -37,6 +37,16 @@ namespace SceneReplay.Unity.Tests
         private string Preview() => (string)JObject.Parse(UnityAssembly.Fit(root, plan, Id(bottom)))["preview"]["ticket"];
 
         [Test]
+        public void InfersSupportAnchorAndPreservesFractionOnResize()
+        {
+            middle.localScale = new Vector3(2,1,1);
+            plan = UnityParameterGraph.Infer(root)["assembly"].ToString();
+            middle.localScale = new Vector3(3,1,1);
+            UnityEditPreview.Apply(root,Preview());
+            Assert.AreEqual(0.5f,top.position.x,0.0001f);
+        }
+
+        [Test]
         public void FractionalAnchorsFollowNewWidthsAcrossAssembly()
         {
             var doc = JObject.Parse(plan);

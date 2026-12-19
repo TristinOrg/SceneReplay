@@ -48,7 +48,7 @@ namespace SceneReplay.Unity.Editor
                 ? id : $"unity:{root.transform.GetInstanceID()}";
 
         /// <summary>Infers touching faces and their in-plane center offsets in world space.</summary>
-        public static string Infer(GameObject root, float tolerance = 0.001f)
+        public static string Infer(GameObject root, float tolerance = 0.001f, bool proportional = false)
         {
             UnitySpatialRelations.ValidateTolerance(tolerance);
             var parts = Snapshot(root).Values.OrderBy(p => p.Id, StringComparer.Ordinal).ToArray();
@@ -68,12 +68,25 @@ namespace SceneReplay.Unity.Editor
                     if (a.Box.center[axis] > b.Box.center[axis]) (a, b) = (b, a);
                     var offset = b.Box.center - a.Box.center;
                     offset[axis] = 0;
+                    var align = new JObject();
+                    if (proportional)
+                    {
+                        for (int coordinate=0;coordinate<3;coordinate++)
+                        {
+                            if (coordinate == axis) continue;
+                            float span = a.Box.extents[coordinate]-b.Box.extents[coordinate];
+                            if (Mathf.Abs(offset[coordinate]) <= Epsilon) align["xyz"[coordinate].ToString()] = "center";
+                            else if (Mathf.Abs(offset[coordinate]) <= Mathf.Abs(span))
+                                align["xyz"[coordinate].ToString()] = offset[coordinate]/span;
+                        }
+                    }
                     links.Add(new JObject
                     {
                         ["a"] = a.Id, ["b"] = b.Id, ["axis"] = "xyz"[axis].ToString(),
                         ["kind"] = axis == 1 ? "support" : "side",
                         ["offset"] = new JArray(offset.x, offset.y, offset.z)
                     });
+                    if (align.Count > 0) links.Last["align"] = align;
                     if (links.Count > 1024)
                         throw new ArgumentException("shape.assembly.limit: narrow selection to at most 1024 contacts.");
                     break;

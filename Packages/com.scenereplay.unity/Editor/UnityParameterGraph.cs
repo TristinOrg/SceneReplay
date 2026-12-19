@@ -17,6 +17,54 @@ namespace SceneReplay.Unity.Editor
             return new JObject { ["links"] = JArray.Parse(string.IsNullOrEmpty(model.DependencyGraph) ? "[]" : model.DependencyGraph) };
         }
 
+        /// <summary>Propose editable rules from repeated siblings and face contacts. Never installs guesses.</summary>
+        public static JObject Infer(GameObject root)
+        {
+            var assembly = JObject.Parse(UnityAssembly.Infer(root,proportional:true));
+            var links = new JArray();
+            var evidence = new JArray();
+            var report = new JObject { ["graph"] = new JObject { ["links"] = links },
+                ["assembly"] = assembly, ["proposed"] = 0, ["evidence"] = evidence };
+            var model = root.GetComponent<UnityShapeModel>();
+            if (model == null) return report;
+            var existing = (JArray)Read(root)["links"];
+            var occupied = existing.SelectMany(l => new[] {(string)l["to"],(string)l["from"]}
+                .Concat((l["terms"] as JObject)?.Properties().Select(t => t.Name) ?? Enumerable.Empty<string>())).ToHashSet();
+            var groups = model.EnumerateSemantics().Where(p => !string.IsNullOrEmpty(p.Value.Geometry) &&
+                p.Key.TryGetComponent<MeshFilter>(out _) && model.TryGetNodeId(p.Key,out var id) && id == p.Value.SourceId)
+                .OrderBy(p => p.Value.SourceId,StringComparer.Ordinal)
+                .GroupBy(p => (p.Key.parent,p.Value.Geometry,p.Value.RoleOverride,p.Value.ColorRole,p.Key.localScale,p.Key.localRotation));
+            var sources = new HashSet<string>();
+            foreach (var group in groups)
+            {
+                var members = group.ToArray();
+                if (members.Length < 2 || members.Select(p => p.Key.localPosition).Distinct().Count() != members.Length) continue;
+                var lead = members[0].Value;
+                var parameters = JObject.Parse(lead.Geometry)["parameters"] as JObject;
+                if (parameters == null || parameters.Count == 0) continue;
+                var catalog = UnityGeometryEdit.Capability(lead.ShapeType).Parameters;
+                foreach (var field in parameters.Properties().Where(f => catalog.Any(c => c.Name == f.Name)))
+                {
+                    string from = lead.SourceId+"/"+field.Name;
+                    if (occupied.Contains(from)) continue;
+                    foreach (var other in members.Skip(1))
+                    {
+                        string to = other.Value.SourceId+"/"+field.Name;
+                        if (occupied.Contains(to)) continue;
+                        sources.Add(other.Value.SourceId);
+                        if (links.Count+existing.Count >= 256 || sources.Count >= 64)
+                            throw new ArgumentException("Narrow selection before inferring dependencies.");
+                        links.Add(new JObject { ["from"] = from, ["to"] = to });
+                        evidence.Add(new JObject { ["target"] = to, ["copies"] = members.Length,
+                            ["reason"] = "identical sibling geometry, role, scale and orientation at distinct positions" });
+                    }
+                }
+            }
+            report["graph"]["links"] = new JArray(existing.Concat(links));
+            report["proposed"] = evidence.Count;
+            return report;
+        }
+
         private static float Number(JToken value)
         {
             if (value == null || (value.Type != JTokenType.Float && value.Type != JTokenType.Integer) ||

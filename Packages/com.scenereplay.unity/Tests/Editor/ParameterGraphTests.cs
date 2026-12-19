@@ -39,6 +39,25 @@ namespace SceneReplay.Unity.Tests
         private void Install() => UnityEditPreview.Apply(root,(string)UnityParameterGraph.Preview(root,Chain)["ticket"]);
 
         [Test]
+        public void RepeatInferenceIsReadOnlyUntilReviewedAndDoesNotOverwriteExplicitLinks()
+        {
+            var model = root.GetComponent<UnityShapeModel>();
+            Assert.AreEqual(0,(int)UnityParameterGraph.Infer(root)["proposed"]);
+            model.TryGetTransform("b",out var b);
+            model.TryGetTransform("c",out var c);
+            b.localPosition = Vector3.left*2;
+            c.localPosition = Vector3.right*2;
+            var result = UnityParameterGraph.Infer(root);
+            Assert.AreEqual(2,(int)result["proposed"],result.ToString());
+            Assert.AreEqual(0,((JArray)UnityParameterGraph.Read(root)["links"]).Count);
+            UnityEditPreview.Apply(root,(string)UnityParameterGraph.Preview(root,result["graph"].ToString())["ticket"]);
+            var plan = JObject.Parse(UnityGeometryEdit.Run(root,"{'edits':[{'nodeId':'a','parameters':{'topWidth':1.2}}]}"));
+            UnityEditPreview.Apply(root,(string)plan["ticket"]);
+            Assert.AreEqual(1.2f,(float)JObject.Parse(UnityGeometryEdit.Run(root,"{'nodeId':'c'}"))["geometry"]["parameters"]["topWidth"]);
+            Assert.AreEqual(0,(int)UnityParameterGraph.Infer(root)["proposed"]);
+        }
+
+        [Test]
         public void DiamondGraphEvaluatesSharedTargetsOnceAndUsesBothNewInputs()
         {
             const string graph = "{'links':[{'terms':{'b/topWidth':0.5,'b/topDepth':0.5},'to':'c/topDepth'}," +
