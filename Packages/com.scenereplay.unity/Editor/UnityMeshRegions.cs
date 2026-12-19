@@ -27,7 +27,7 @@ namespace SceneReplay.Unity.Editor
         internal readonly List<Region> Parts = new();
         internal static JArray Vec(Vector3 v) => new(v.x, v.y, v.z);
 
-        internal UnityMeshRegions(GameObject root, string focus, bool surfaces = false)
+        internal UnityMeshRegions(GameObject root, string focus, bool surfaces = false, bool segments = false)
         {
             UnityModelEdit.RequireScene(root);
             Filter = focus == null ? root.GetComponentsInChildren<MeshFilter>(true).SingleOrDefault() :
@@ -83,9 +83,20 @@ namespace SceneReplay.Unity.Editor
                 var normal = Vector3.Cross(Points[f.b]-Points[f.a],Points[f.c]-Points[f.a]);
                 return normal / normal.magnitude;
             }
+            bool Boundary(int a,int b)
+            {
+                var f = faces[a];
+                var g = faces[b];
+                if (f.slot != g.slot) return true;
+                var normal = Normal(a);
+                if (Vector3.Dot(normal,Normal(b)) > 0.8660254f) return false;
+                // With outward winding the opposite vertex lies above the first plane at a valley.
+                var delta = (Points[g.a]-Points[f.a])+(Points[g.b]-Points[f.a])+(Points[g.c]-Points[f.a]);
+                return Vector3.Dot(normal,delta) > 1e-5f*delta.magnitude;
+            }
             foreach (var edge in edges.Values)
             {
-                if (edge.second < 0) continue;
+                if (edge.second < 0 || (segments && Boundary(edge.first,edge.second))) continue;
                 if (surfaces && Vector3.Dot(Normal(edge.first),Normal(edge.second)) < 0.8660254f) continue;
                 parents[Find(edge.first)] = Find(edge.second);
             }
@@ -96,7 +107,7 @@ namespace SceneReplay.Unity.Editor
                 if (!map.TryGetValue(key, out var region))
                 {
                     if (Parts.Count >= 1024) throw new ArgumentException("shape.region.limit: over 1024 islands.");
-                    region = new Region { Id = (surfaces ? "s" : "r") + Parts.Count };
+                    region = new Region { Id = (segments ? "part" : surfaces ? "s" : "r") + Parts.Count };
                     Parts.Add(region);
                     map.Add(key, region);
                 }
@@ -125,9 +136,9 @@ namespace SceneReplay.Unity.Editor
         }
 
         /// <summary>Inspect islands without modifying the source mesh.</summary>
-        public static JObject Inspect(GameObject root, string focus = null, bool surfaces = false)
+        public static JObject Inspect(GameObject root, string focus = null, bool surfaces = false, bool segments = false)
         {
-            var scan = new UnityMeshRegions(root, focus, surfaces);
+            var scan = new UnityMeshRegions(root, focus, surfaces, segments);
             var rows = new JArray();
             foreach (var p in scan.Parts)
                 rows.Add(new JObject { ["id"] = p.Id, ["vertices"] = p.Vertices.Length, ["triangles"] = p.Faces.Count,

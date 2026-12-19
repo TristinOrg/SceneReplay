@@ -126,6 +126,20 @@ namespace SceneReplay.Unity.Tests
             finally { Undo.PerformUndo(); }
         }
 
+        [TestCase(1f,1,2)]
+        [TestCase(-1f,1,1)]
+        [TestCase(-1f,2,2)]
+        public void SegmentationSeparatesValleysAndMaterialsButKeepsConvexEdges(float height,int slots,int expected)
+        {
+            mesh.Clear();
+            mesh.vertices = new[] {Vector3.zero,Vector3.right,Vector3.up,new Vector3(0,-1,height)};
+            mesh.subMeshCount = slots;
+            if (slots == 1) mesh.triangles = new[] {0,1,2,1,0,3};
+            else { mesh.SetTriangles(new[] {0,1,2},0); mesh.SetTriangles(new[] {1,0,3},1); }
+            Assert.AreEqual(1,(int)UnityMeshRegions.Inspect(root)["total"]);
+            Assert.AreEqual(expected,(int)UnityMeshRegions.Inspect(root,segments:true)["total"]);
+        }
+
         [Test]
         public void CageMovesOnlySelectedCornerIncludingAllSeams()
         {

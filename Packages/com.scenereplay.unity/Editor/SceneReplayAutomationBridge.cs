@@ -162,6 +162,8 @@ namespace SceneReplay.Unity.Editor
                     var optimization = UnityGoalOptimizer.Run(Selection.activeGameObject,Read(request.Source));
                     return Result((bool)optimization["accepted"],optimization);
                 }
+                case "scene-segments":
+                    return Result(true, UnityMeshRegions.Inspect(Selection.activeGameObject, request.Argument, segments:true));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
