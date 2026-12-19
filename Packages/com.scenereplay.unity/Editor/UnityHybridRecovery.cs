@@ -78,7 +78,6 @@ namespace SceneReplay.Unity.Editor
                     string id = group.Id + "." + part.Id;
                     var row = (JObject)byId[part.Id];
                     row["id"] = id;
-                    rows.Add(row);
                     int slot = part.Faces[0].slot;
                     var material = slot < slots.Length ? slots[slot] : null;
                     bool detailed = part.Faces.Any(f => f.slot != slot) || mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color) ||
@@ -90,12 +89,14 @@ namespace SceneReplay.Unity.Editor
                         node.Id = id;
                         group.Add(node);
                         row["mode"] = "parametric";
+                        rows.Add(row);
                         fitted++;
                         continue;
                     }
                     row["mode"] = "original";
                     row["target"] = entry.Id;
                     row["reason"] = detailed ? "material or vertex attributes" : "fit or topology";
+                    rows.Add(row);
                     foreach (var f in part.Faces)
                     {
                         indices[f.slot].Add(f.a); indices[f.slot].Add(f.b); indices[f.slot].Add(f.c);

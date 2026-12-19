@@ -145,6 +145,9 @@ namespace SceneReplay.Unity.Tests
             {
                 Assert.AreEqual(1,(int)report["parametric"],report.ToString());
                 Assert.AreEqual(1,(int)report["preserved"]);
+                Assert.AreEqual("parametric",(string)report["parts"][0]["mode"]);
+                Assert.AreEqual("original",(string)report["parts"][1]["mode"]);
+                Assert.AreEqual("m0.raw",(string)report["parts"][1]["target"]);
                 var model = result.GetComponent<UnityShapeModel>();
                 Assert.IsTrue(model.IsHybrid);
                 Assert.IsTrue(model.TryGetTransform("m0.raw",out var raw));

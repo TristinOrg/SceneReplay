@@ -61,7 +61,7 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
     editor_dir.mkdir(exist_ok=True)
     shutil.copy2(ROOT / "tools/SceneReplayAgentSmoke.cs", editor_dir)
     shutil.copy2(ROOT / "Samples/three-consumer/examples/japanese-town.json", project / "town.json")
-    for name in ("town-roof.json", "town-roof-name.json", "merged-chair.fbx"):
+    for name in ("town-roof.json", "town-roof-name.json", "merged-chair.fbx", "hybrid-lamp.fbx"):
         shutil.copy2(ROOT / "Samples/agent" / name, project / name)
     for phase in ("Save", "Restore"):
         log = run / f"agent-{phase}.log"
@@ -76,6 +76,11 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
         shutil.copy2(project / name, run / name)
     for name in ("chair.json", "chair.png", "chair.glb", "fit.json", "regions.json"):
         shutil.copy2(project / name, run / name)
+    for name in ("lamp.png", "lamp.glb", "lamp-map.json", "lamp-task.json", "lamp-result.json"):
+        shutil.copy2(project / name, run / name)
+    lamp = validate_glb(run / "lamp.glb")
+    if not lamp["valid"] or lamp["summary"]["meshes"] != 3:
+        raise SystemExit(f"Invalid hybrid lamp: {lamp}")
     regions = json.loads((run / "regions.json").read_text(encoding="utf-8-sig"))["regions"]
     fits = json.loads((run / "fit.json").read_text(encoding="utf-8-sig"))["parts"]
     original = [r for r in regions if r["role"] == "furniture.back"]

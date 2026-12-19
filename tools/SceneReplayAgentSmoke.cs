@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -63,6 +64,33 @@ public static class SceneReplayAgentSmoke
         if (!UnityEditor.SceneManagement.EditorSceneManager.SaveScene(
             UnityEngine.SceneManagement.SceneManager.GetActiveScene(), "Assets/Merged.unity"))
             throw new Exception("Could not save mesh edits.");
+        UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene);
+        Run("scene-import-fbx", source: "hybrid-lamp.fbx");
+        var source = Selection.activeGameObject;
+        var original = source.GetComponentInChildren<MeshFilter>().sharedMesh;
+        var mapping = Run("scene-hybrid");
+        File.WriteAllText("lamp-map.json", mapping.ToString());
+        if ((int)mapping["parametric"] != 2 || (int)mapping["preserved"] != 1 ||
+            !mapping.ToString().Contains("lowpoly/lathe-profile")) throw new Exception(mapping.ToString());
+        var profile = mapping["parts"].Single(p => (string)p["type"] == "lowpoly/extruded-profile");
+        if ((string)profile["mode"] != "parametric" ||
+            (string)mapping["parts"].Single(p => (string)p["mode"] == "original")["target"] == null)
+            throw new Exception("Missing hybrid mapping.");
+        string id = (string)profile["id"];
+        var edit = new JObject { ["nodeId"] = id, ["parameters"] = new JObject { ["profileDepth"] = 0.025 } };
+        var task = new JObject { ["steps"] = new JArray(new JObject
+            { ["geometry"] = new JObject { ["edits"] = new JArray(edit) } }) };
+        File.WriteAllText("lamp-task.json",task.ToString());
+        File.WriteAllText("lamp-result.json",Run("scene-task",source:"lamp-task.json").ToString());
+        var hybrid = Selection.activeGameObject;
+        var raw = hybrid.GetComponentsInChildren<MeshFilter>().Single(f => f.name.EndsWith(" Original")).sharedMesh;
+        if (raw.triangles.Length != 384*3 || !raw.vertices.SequenceEqual(original.vertices))
+            throw new Exception("Unexpected lamp residual.");
+        File.WriteAllText("raw-indices.json",JArray.FromObject(raw.triangles).ToString());
+        Run("scene-persist");
+        if (!UnityEditor.SceneManagement.EditorSceneManager.SaveScene(
+            UnityEngine.SceneManagement.SceneManager.GetActiveScene(), "Assets/Hybrid.unity"))
+            throw new Exception("Could not save hybrid.");
         Debug.Log("AGENT_PASS Save");
     }
 
@@ -103,6 +131,22 @@ public static class SceneReplayAgentSmoke
         Run("scene-create", source: "chair.json");
         Run("scene-review", "chair.png");
         Run("scene-export", "chair.glb");
+        scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Hybrid.unity");
+        var hybrid = scene.GetRootGameObjects().Single(g => g.name.EndsWith(" Hybrid"));
+        var original = scene.GetRootGameObjects().Single(g => g != hybrid).GetComponentInChildren<MeshFilter>().sharedMesh;
+        var raw = hybrid.GetComponentsInChildren<MeshFilter>().Single(f => f.name.EndsWith(" Original")).sharedMesh;
+        if (!raw.vertices.SequenceEqual(original.vertices) || !raw.normals.SequenceEqual(original.normals) ||
+            !raw.triangles.SequenceEqual(JArray.Parse(File.ReadAllText("raw-indices.json")).Values<int>()))
+            throw new Exception("Residual geometry lost on reload.");
+        Selection.activeGameObject = hybrid;
+        var request = JObject.Parse(File.ReadAllText("lamp-task.json"));
+        string node = (string)request["steps"][0]["geometry"]["edits"][0]["nodeId"];
+        File.WriteAllText("query.json",new JObject { ["nodeId"] = node }.ToString());
+        var geometry = Run("scene-geometry",source:"query.json");
+        if (Mathf.Abs((float)geometry["geometry"]["parameters"]["profileDepth"]-0.025f) > 1e-5f)
+            throw new Exception("Profile depth lost on reload.");
+        Run("scene-review","lamp.png");
+        Run("scene-export","lamp.glb");
         Debug.Log("AGENT_PASS Restore");
     }
 }

@@ -8,6 +8,8 @@
 
 [合并 FBX 的识别、编辑与参数化重建示例](Docs/AI/MergedMesh.zh-CN.md)
 
+[混合重建台灯示例与验收流程](Docs/AI/HybridRecovery.zh-CN.md)
+
 **面向多种游戏引擎的可编辑 3D 资产语义中间层。**
 
 <p align="center">
