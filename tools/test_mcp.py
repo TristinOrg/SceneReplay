@@ -50,6 +50,11 @@ public static class SmokeBridge
                 Selection.activeGameObject = System.Array.Find(restored.GetRootGameObjects(),g => g.name == "MCP graph");
                 File.WriteAllText("reload.done","ok");
             }
+            if (File.Exists("lamp.request") && !File.Exists("lamp.done"))
+            {
+                Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/hybrid-lamp.fbx");
+                File.WriteAllText("lamp.done","ok");
+            }
             if (File.Exists("stop.txt") || EditorApplication.timeSinceStartup > deadline)
             {
                 StdioBridgeHost.Stop();
@@ -79,7 +84,10 @@ async def exercise(project, env, server):
                 if len(names) < 16:
                     raise RuntimeError("Missing native tools")
 
+                called = set()
+
                 async def call(name, **args):
+                    called.add("scenereplay_" + name)
                     result = await client.call_tool("scenereplay_" + name, args)
                     data = result.structuredContent or json.loads(result.content[0].text)
                     if result.isError:
@@ -131,7 +139,38 @@ async def exercise(project, env, server):
                 (project / "review.png").write_bytes(image)
                 (project / "result.json").write_text(json.dumps({"tools": names, "goal": goal, "result": outcome,
                     "final": node, "links": links}, indent=2), encoding="utf-8")
-                print("MCP graph propagation, scene reload, optimization and native PNG passed", flush=True)
+                (project / "lamp.request").touch()
+                for _ in range(120):
+                    if (project / "lamp.done").exists():
+                        break
+                    await asyncio.sleep(0.25)
+                else:
+                    raise TimeoutError("FBX selection failed")
+                status = await call("status")
+                if status["selection"] != "hybrid-lamp":
+                    raise RuntimeError(str(status))
+                await call("bind")
+                regions = await call("regions")
+                topology = await call("topology")
+                fits = await call("fit_report")
+                mapping = await call("hybrid")
+                if (regions["total"] != 3 or topology["closed"] or fits["rejected"] != 1
+                        or mapping["parametric"] != 2 or mapping["preserved"] != 1):
+                    raise RuntimeError(str(mapping))
+                arm = next(p["id"] for p in mapping["parts"] if p["type"] == "lowpoly/extruded-profile")
+                edit = {"nodeId": arm, "parameters": {"profileDepth": 0.025}}
+                task = {"minSilhouetteIoU": 0.85, "steps": [{"geometry": {"edits": [edit]}}]}
+                report = await call("task", json=json.dumps(task))
+                contacts = await call("contacts")
+                if not report["accepted"] or contacts["total"] != 2 or any(p["transversePairs"] for p in contacts["pairs"]):
+                    raise RuntimeError(str(contacts))
+                image = base64.b64decode((await call("review"))["imageBase64"], validate=True)
+                (project / "lamp.png").write_bytes(image)
+                (project / "lamp.json").write_text(json.dumps({"called": sorted(called), "mapping": mapping,
+                    "task": task, "result": report, "contacts": contacts}, indent=2), encoding="utf-8")
+                if set(names) != called:
+                    raise RuntimeError(f"Tool coverage mismatch: {set(names) ^ called}")
+                print("All native tools passed including scene reload, goal search and mixed FBX editing", flush=True)
 
 
 def main():
@@ -142,6 +181,7 @@ def main():
     project = args.project.resolve()
     project.mkdir(parents=True, exist_ok=False)
     prepare(project)
+    shutil.copy2(ROOT / "Samples/agent/hybrid-lamp.fbx", project / "Assets")
     shutil.copytree(ROOT / "Assets/Editor", project / "Assets/Editor")
     (project / "Assets/Editor/SmokeBridge.cs").write_text(BOOT, encoding="utf-8")
     manifest = project / "Packages/manifest.json"
