@@ -68,6 +68,7 @@ namespace SceneReplay.Unity.Editor
                 if (string.IsNullOrEmpty(role) || role=="unknown") role=UnityPartRecognition.Identify(pair.Key,meta).Role;
                 var row=new JObject { ["id"]=id, ["role"]=role, ["type"]=procedural?meta.ShapeType:"original",
                     ["triangles"]=count, ["route"]=procedural?"geometry":"inspect retained regions",
+                    ["center"]=UnityMeshRegions.Vec(filter.GetComponent<MeshRenderer>().bounds.center),
                     ["size"]=UnityMeshRegions.Vec(filter.GetComponent<MeshRenderer>().bounds.size) };
                 if (geometry!=null)
                 {
@@ -99,8 +100,15 @@ namespace SceneReplay.Unity.Editor
         public static JObject Run(GameObject selection,string json)
         {
             var request=JObject.Parse(json,new JsonLoadSettings { DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error });
-            string mode=(string)request["mode"] ?? "analyze";
+            if ((string)request["mode"]=="apply") return UnityAgentPreview.Apply(selection,request);
             UnityEditConversation.Resolve(selection,request);
+            if ((string)request["mode"]=="preview") return UnityAgentPreview.Preview(selection,request);
+            return Execute(selection,request,false);
+        }
+
+        internal static JObject Execute(GameObject selection,JObject request,bool trial,bool remember=true)
+        {
+            string mode=(string)request["mode"] ?? "analyze";
             var geometric=request["goal"] as JObject;
             bool retain=UnityAgentGoal.Retain(geometric);
             if (selection==null || mode is not ("analyze" or "reconstruct" or "edit") ||
@@ -175,8 +183,8 @@ namespace SceneReplay.Unity.Editor
                     trace["after"]=Analyze(root);
                 }
                 if ((bool?)request["review"]==true) trace["review"]=UnityVisualReview.Snapshot(root);
-                if (mode=="edit") UnityEditConversation.Remember(root,trace);
-                keep=mode=="edit" || mode=="reconstruct" && recover;
+                if (!trial && remember && mode=="edit") UnityEditConversation.Remember(root,trace);
+                keep=!trial && (mode=="edit" || mode=="reconstruct" && recover);
                 trace["applied"]=keep;
                 if (keep) Selection.activeGameObject=root;
                 return trace;

@@ -276,6 +276,32 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void WholeGoalPreviewRevertsThenAppliesOnceAndOnlyReportsChangedParts()
+        {
+            Chair();
+            Selection.activeGameObject=root;
+            int count=root.scene.rootCount;
+            var preview=UnityModelAgent.Run(root,"{'mode':'preview','instruction':'chair wider 10%'}");
+            Assert.IsFalse((bool)preview["applied"]);
+            Assert.AreEqual("target-fixed",(string)preview["selected"]);
+            CollectionAssert.AreEquivalent(new[]{"furniture.seat","furniture.back"},
+                preview["changes"].Select(p=>(string)p["after"]["role"]));
+            Assert.AreEqual(2.2f,(float)preview["changes"][0]["after"]["size"][0],0.001f);
+            Assert.AreEqual(count,root.scene.rootCount);
+            Assert.AreSame(root,Selection.activeGameObject);
+            var apply=new JObject { ["mode"]="apply",["ticket"]=preview["ticket"] }.ToString();
+            var result=UnityModelAgent.Run(root,apply);
+            try
+            {
+                Assert.IsTrue((bool)result["applied"]);
+                Assert.IsTrue(JToken.DeepEquals(preview["after"],result["after"]));
+                Assert.Throws<InvalidOperationException>(()=>UnityModelAgent.Run(root,apply));
+            }
+            finally { Undo.PerformUndo(); }
+            Assert.AreEqual(count,root.scene.rootCount);
+        }
+
+        [Test]
         public void AgentExplainsUnrecoverableRegionsAndRestoresSelection()
         {
             mesh.triangles=new[]{0,1,2};
