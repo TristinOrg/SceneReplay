@@ -9,8 +9,9 @@ namespace SceneReplay.Unity.Editor
     /// <summary>Recover uncapped revolved surfaces, including profiles that fold back along the axis.</summary>
     internal static class UnityOpenLathe
     {
-        internal static ShapeNode Recover(UnityMeshRegions scan,Part part)
+        internal static ShapeNode Recover(UnityMeshRegions scan,Part part,bool hybrid,out bool sampled)
         {
+            sampled = false;
             if (part.Faces.Count < 12 || part.Faces.Count > 16256) return null;
             var points = scan.Points;
             var edges = new HashSet<(Vector3 a,Vector3 b)>();
@@ -30,25 +31,25 @@ namespace SceneReplay.Unity.Editor
             var border = new Dictionary<Vector3,Vector3>();
             foreach (var edge in edges)
                 if (!edges.Contains((edge.b,edge.a)) && !border.TryAdd(edge.a,edge.b)) return null;
-            if (border.Count < 12 || border.Count > 128 || border.Count%2!=0) return null;
+            if (border.Count < 12 || border.Count > 128) return null;
 
             // Traverse across the strips instead of sorting by height. Both rims must be cycles.
-            int count = border.Count/2;
             var start = border.Keys.First();
             var cursor = start;
             var ring = new HashSet<Vector3>();
             while (ring.Add(cursor))
                 if (!border.TryGetValue(cursor,out cursor)) return null;
-            if (!cursor.Equals(start) || ring.Count!=count) return null;
+            if (!cursor.Equals(start)) return null;
             var rings = new List<HashSet<Vector3>>();
             var visited = new HashSet<Vector3>();
-            while (ring.Count==count && rings.Count<128)
+            while (ring.Count>=6 && ring.Count<=64 && rings.Count<128)
             {
                 rings.Add(ring);
                 visited.UnionWith(ring);
                 ring = ring.SelectMany(v=>neighbors[v]).Where(v=>!visited.Contains(v)).ToHashSet();
             }
-            if (rings.Count<2 || visited.Count!=neighbors.Count || part.Faces.Count!=2*count*(rings.Count-1) ||
+            if (rings.Count<2 || visited.Count!=neighbors.Count || border.Count!=rings[0].Count+rings.Last().Count ||
+                part.Faces.Count!=2*visited.Count-border.Count ||
                 border.Keys.Any(v=>!rings[0].Contains(v) && !rings.Last().Contains(v))) return null;
 
             // The lower rim runs from angle k+1 to k in the generator; the upper runs oppositely.
@@ -64,6 +65,27 @@ namespace SceneReplay.Unity.Editor
             var radial = visited.Select(p=>Vector3.ProjectOnPlane(p-origin,axis)).OrderByDescending(v=>v.sqrMagnitude).First();
             if (radial.magnitude<=eps) return null;
             var rotation = Quaternion.LookRotation(Vector3.Cross(radial/radial.magnitude,axis),axis);
+            // A hybrid can use a denser procedural ring as a control lattice while retaining
+            // the original triangles. A standalone reconstruction must emit every source sample.
+            int largest = rings.Max(r=>r.Count);
+            if (!hybrid && rings.Any(r=>r.Count!=largest)) return null;
+            for (int count=largest;count<=64;count+=largest)
+            {
+                if (rings.Any(r=>count%r.Count!=0)) continue;
+                var node = FitLattice(part,points,rings,origin,axis,rotation,count,eps);
+                if (node!=null)
+                {
+                    sampled = rings.Any(r=>r.Count!=count);
+                    return node;
+                }
+                if (!hybrid) return null;
+            }
+            return null;
+        }
+
+        private static ShapeNode FitLattice(Part part,Vector3[] points,List<HashSet<Vector3>> rings,
+            Vector3 origin,Vector3 axis,Quaternion rotation,int count,float eps)
+        {
             var inverse = Quaternion.Inverse(rotation);
             var indices = new Dictionary<Vector3,(int row,int sector)>();
             var node = new ShapeNode(part.Id,part.Role,"lowpoly/lathe-profile");
@@ -74,10 +96,13 @@ namespace SceneReplay.Unity.Editor
                 float r = layer.Average(v=>Vector3.ProjectOnPlane(v-origin,axis).magnitude);
                 if (r<=eps) return null;
                 var used = new HashSet<int>();
+                int stride = count/layer.Count, phase = -1;
                 foreach (var v in layer)
                 {
                     var local = inverse*(v-origin);
                     int k = (Mathf.RoundToInt(Mathf.Atan2(local.z,local.x)*count/(2*Mathf.PI))+count)%count;
+                    if (phase<0) phase = k%stride;
+                    if (k%stride!=phase) return null;
                     float angle = k*2*Mathf.PI/count;
                     var expected = new Vector3(r*Mathf.Cos(angle),h,r*Mathf.Sin(angle));
                     if (!used.Add(k) || (expected-local).sqrMagnitude>eps*eps) return null;
@@ -86,16 +111,22 @@ namespace SceneReplay.Unity.Editor
                 node.Profile.Add(new(r,h));
             }
             if (!Simple(node.Profile,eps)) return null;
-            // Every oriented quad contributes one triangle at each longitudinal level. Permit either diagonal.
+            // Each source rim edge must occur exactly once on its side of a strip.
+            // Its third vertex must be a closest angular sample to the edge midpoint on
+            // the adjacent ring. Ties allow both diagonal choices, never a twisted fan.
             var faces = new HashSet<(int row,int sector,bool upper)>();
             foreach (var f in part.Faces)
             {
                 var a = indices[points[f.a]]; var b = indices[points[f.b]]; var c = indices[points[f.c]];
                 if (a.row!=b.row) (a,b,c) = b.row==c.row ? (b,c,a) : (c,a,b);
-                if (a.row!=b.row || Math.Abs(c.row-a.row)!=1 || (c.sector!=a.sector && c.sector!=b.sector)) return null;
+                if (a.row!=b.row || Math.Abs(c.row-a.row)!=1) return null;
                 bool upper = a.row>c.row;
                 int k = upper ? a.sector : b.sector;
-                if ((k+1)%count!=(upper ? b.sector : a.sector) || !faces.Add((Math.Min(a.row,c.row),k,upper))) return null;
+                int stride = count/rings[a.row].Count;
+                int delta = Math.Abs(2*(c.sector-k)-stride)%(2*count);
+                if ((k+stride)%count!=(upper ? b.sector : a.sector) ||
+                    Math.Min(delta,2*count-delta)>count/rings[c.row].Count ||
+                    !faces.Add((Math.Min(a.row,c.row),k,upper))) return null;
             }
             node.Transform.Position = origin.ToForge();
             node.Transform.EulerAngles = rotation.eulerAngles.ToForge();

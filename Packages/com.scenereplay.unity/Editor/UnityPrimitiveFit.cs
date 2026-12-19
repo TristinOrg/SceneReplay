@@ -124,7 +124,7 @@ namespace SceneReplay.Unity.Editor
             return JObject.Parse(new ShapeJsonSerializer().Serialize(definition));
         }
 
-        internal static int Recover(UnityMeshRegions scan, ShapeNode group, JArray rows)
+        internal static int Recover(UnityMeshRegions scan, ShapeNode group, JArray rows, bool hybrid = false)
         {
             var materials = scan.Filter.GetComponent<MeshRenderer>()?.sharedMaterials ?? Array.Empty<Material>();
             int rejected = 0, budget = 96;
@@ -139,22 +139,25 @@ namespace SceneReplay.Unity.Editor
                 if (!closed)
                 {
                     row["decision"] = "open or inconsistent topology";
-                    var shell = budget>0 ? UnityOpenLathe.Recover(scan,part) : null;
+                    bool sampled = false;
+                    var shell = budget>0 ? UnityOpenLathe.Recover(scan,part,hybrid,out sampled) : null;
                     if (shell!=null)
                     {
                         budget--;
                         try
                         {
-                            if (UnityHybridRecovery.CanTransfer(shell,scan,part))
+                            if (UnityHybridRecovery.CanTransfer(shell,scan,part,sampledShell:sampled))
                             {
                                 Decorate(shell,part);
                                 group.Add(shell);
                                 row["openShell"]=true;
+                                if (sampled) row["sampledShell"]=true;
                                 row["type"]=shell.Type;
                                 row["parameters"]=JObject.FromObject(shell.Parameters);
                                 row["points"]=shell.Profile.Count;
                                 row["accepted"]=true;
-                                row["decision"]="oriented annular strips with verified vertex correspondence";
+                                row["decision"]=sampled ? "mixed-resolution lathe rings with original indexed surface" :
+                                    "oriented annular strips with verified vertex correspondence";
                                 foreach (string key in new[] { "rms","max","volumeError","yaw","size" }) row.Remove(key);
                                 continue;
                             }

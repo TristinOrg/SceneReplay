@@ -22,20 +22,40 @@ namespace SceneReplay.Unity
 
         public void Validate(Mesh current, Mesh next, string shape)
         {
-            if (current.vertexCount != mapping.Length || type != shape || count != next.vertexCount ||
+            if (mapping == null || mapping.Length == 0 || topology == null || current.vertexCount != mapping.Length ||
+                type != shape || count != next.vertexCount || Array.Exists(mapping,i=>i<0 || i>=count) ||
                 !System.Linq.Enumerable.SequenceEqual(topology,next.triangles))
                 throw new InvalidOperationException("shape.surface.topology: this edit would invalidate the imported UV layout.");
         }
 
+        /// <summary>Bounds of the retained surface, excluding any unused template samples.</summary>
+        public Bounds ProjectedBounds(Mesh next)
+        {
+            var positions = next.vertices;
+            var bounds = new Bounds(positions[mapping[0]],Vector3.zero);
+            foreach (int index in mapping) bounds.Encapsulate(positions[index]);
+            return bounds;
+        }
+
         public Mesh Deform(Mesh current,Mesh next)
         {
-            var copy = Instantiate(current);
             var positions = next.vertices;
-            copy.vertices = Array.ConvertAll(mapping,i => positions[i]);
-            copy.RecalculateBounds();
-            copy.RecalculateNormals();
-            if (copy.tangents.Length > 0 && copy.uv.Length > 0) copy.RecalculateTangents();
-            return copy;
+            var mapped = Array.ConvertAll(mapping,i => positions[i]);
+            var copy = Instantiate(current);
+            try
+            {
+                copy.vertices = mapped;
+                copy.RecalculateBounds();
+                copy.RecalculateNormals();
+                if (copy.tangents.Length > 0 && copy.uv.Length > 0) copy.RecalculateTangents();
+                return copy;
+            }
+            catch
+            {
+                if (Application.isPlaying) Destroy(copy);
+                else DestroyImmediate(copy);
+                throw;
+            }
         }
     }
 }

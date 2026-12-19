@@ -82,10 +82,7 @@ namespace SceneReplay.Unity.Editor
             {
                 if (choices[i] is not JArray edits) throw new ArgumentException("Expected an edits array.");
                 var plan = new Plan(root,edits,new JArray());
-                var projected = plan.ProjectedMeshes();
-                if (projected.Keys.Any(t => !t.gameObject.activeInHierarchy || t.GetComponent<MeshRenderer>()?.enabled != true))
-                    throw new ArgumentException("Compare visible parts only.");
-                var views = new UnityReviewRender(root,256,true).Compare(new UnityReviewRender(root,256,true,projected));
+                var views = plan.CompareViews(root);
                 float rank = (views.Min()+views.Average())*0.5f;
                 rows.Add(new JObject { ["index"]=i, ["views"]=new JArray(views), ["score"]=rank });
                 if (views.Min() >= floor && rank > score) { best = i; score = rank; }
@@ -120,7 +117,22 @@ namespace SceneReplay.Unity.Editor
             private readonly string[] inputs;
             private readonly List<Swap> swaps = new();
             internal int Count => swaps.Count;
-            internal Dictionary<Transform,Mesh> ProjectedMeshes() => swaps.ToDictionary(s => s.Target,s => s.Next);
+            internal float[] CompareViews(GameObject root)
+            {
+                var temporary = new List<Mesh>(swaps.Count);
+                try
+                {
+                    var projected = swaps.ToDictionary(s => s.Target,s => s.Project(temporary));
+                    if (projected.Keys.Any(t => !t.gameObject.activeInHierarchy || t.GetComponent<MeshRenderer>()?.enabled != true))
+                        throw new ArgumentException("Compare visible parts only.");
+                    return new UnityReviewRender(root,256,true).Compare(new UnityReviewRender(root,256,true,projected));
+                }
+                finally
+                {
+                    foreach (var mesh in temporary) UnityEngine.Object.DestroyImmediate(mesh);
+                }
+            }
+
             internal Dictionary<Transform, Bounds> ProjectedBounds() =>
                 swaps.ToDictionary(s => s.Target, s => s.ProjectedBounds());
 
@@ -155,10 +167,13 @@ namespace SceneReplay.Unity.Editor
                     foreach (var pair in model.EnumerateSemantics())
                     {
                         if (pair.Value.SourceId != source.SourceId) continue;
-                        vertices += mesh.vertexCount;
+                        var swap = new Swap(pair.Key, pair.Value, mesh, after.ToString(Formatting.None));
+                        vertices += Math.Max(mesh.vertexCount,swap.Layout.vertexCount);
                         if (vertices > 4000000) throw new ArgumentException("shape.limit.vertices: split this edit.");
-                        swaps.Add(new Swap(pair.Key, pair.Value, mesh, after.ToString(Formatting.None)));
+                        swaps.Add(swap);
                     }
+                    var layout = swaps[start].Layout;
+                    var size = swaps[start].LocalBounds.size;
                     var coordinates = edit["coordinates"] as JObject;
                     var keys = coordinates?.Properties().Select(p => p.Name);
                     changes.Add(new JObject
@@ -167,8 +182,9 @@ namespace SceneReplay.Unity.Editor
                         ["before"] = keys == null ? before : Coordinates(before, keys),
                         ["after"] = keys == null ? after : Coordinates(after, keys),
                         ["oldVertices"] = swaps[start].Old.vertexCount,
-                        ["newVertices"] = mesh.vertexCount, ["triangles"] = (long)mesh.GetIndexCount(0) / 3,
-                        ["localSize"] = new JArray(mesh.bounds.size.x, mesh.bounds.size.y, mesh.bounds.size.z)
+                        ["newVertices"] = layout.vertexCount,
+                        ["triangles"] = Enumerable.Range(0,layout.subMeshCount).Sum(i=>(long)layout.GetIndexCount(i))/3,
+                        ["localSize"] = new JArray(size.x,size.y,size.z)
                     });
                 }
             }
@@ -341,11 +357,21 @@ namespace SceneReplay.Unity.Editor
             private readonly MeshCollider[] colliders;
             internal readonly Mesh Old;
             internal Transform Target => filter.transform;
-            internal Mesh Next => next;
+            internal Mesh Layout => surface == null ? next : Old;
+            internal Bounds LocalBounds { get; }
+
+            internal Mesh Project(List<Mesh> temporary)
+            {
+                // Only mapped copies belong to this preview. Compiler meshes are shared.
+                if (surface == null) return next;
+                var copy = surface.Deform(Old,next);
+                temporary.Add(copy);
+                return copy;
+            }
 
             internal Bounds ProjectedBounds()
             {
-                var local = next.bounds;
+                var local = LocalBounds;
                 var m = Target.localToWorldMatrix;
                 var bounds = new Bounds(m.MultiplyPoint3x4(local.center), Vector3.zero);
                 for (int i = 0; i < 8; i++)
@@ -369,6 +395,7 @@ namespace SceneReplay.Unity.Editor
                 this.next = next;
                 surface = target.GetComponent<UnitySurfaceBinding>();
                 if (surface != null) surface.Validate(Old,next,(string)JObject.Parse(after)["type"]);
+                LocalBounds = surface == null ? next.bounds : surface.ProjectedBounds(next);
                 colliders = target.GetComponents<MeshCollider>().Where(c => c.sharedMesh == Old).ToArray();
             }
 

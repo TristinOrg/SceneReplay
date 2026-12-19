@@ -10,23 +10,48 @@ namespace SceneReplay.Unity.Editor
     internal static class UnitySurfaceTransfer
     {
         // Match in source coordinates. A topological mismatch must not silently lose texture seams.
-        internal static bool Attach(UnityMeshRegions scan,Part part,Transform t,string type,bool probe = false)
+        internal static bool Attach(UnityMeshRegions scan,Part part,Transform t,string type,bool probe = false,bool sampledShell = false)
         {
             var filter = t.GetComponent<MeshFilter>();
             var template = filter.sharedMesh;
             var local = Matrix4x4.TRS(t.localPosition,t.localRotation,t.localScale);
             var projected = template.vertices.Select(local.MultiplyPoint3x4).ToArray();
-            if ((long)projected.Length*part.Vertices.Length > 4000000) return false;
             float eps = part.Box.size.magnitude*0.00005f;
-            var mapping = new int[part.Vertices.Length];
-            for (int j = 0; j < mapping.Length; j++)
+            if (eps<=0 || !float.IsFinite(eps)) return false;
+            var cells=new Dictionary<Vector3Int,List<int>>();
+            Vector3Int Cell(Vector3 v)=>Vector3Int.FloorToInt((v-part.Box.center)/eps);
+            for (int i=0;i<projected.Length;i++)
             {
-                var p = scan.Points[part.Vertices[j]];
-                int k = Array.FindIndex(projected,v => (p-v).sqrMagnitude <= eps*eps);
-                if (k < 0) return false;
-                mapping[j] = k;
+                var key=Cell(projected[i]);
+                if (!cells.TryGetValue(key,out var list)) cells.Add(key,list=new List<int>());
+                list.Add(i);
             }
-            if (projected.Any(p => !part.Vertices.Any(i => (scan.Points[i]-p).sqrMagnitude <= eps*eps))) return false;
+            int budget=4000000;
+            var matched=new bool[projected.Length];
+            var mapping = new int[part.Vertices.Length];
+            for (int j=0;j<mapping.Length;j++)
+            {
+                Vector3 p=scan.Points[part.Vertices[j]];
+                var center=Cell(p);
+                float best=float.PositiveInfinity;
+                for (int x=-1;x<=1;x++)
+                for (int y=-1;y<=1;y++)
+                for (int z=-1;z<=1;z++)
+                {
+                    if (!cells.TryGetValue(center+new Vector3Int(x,y,z),out var list)) continue;
+                    foreach (int i in list)
+                    {
+                        if (--budget<0) return false;
+                        float distance=(projected[i]-p).sqrMagnitude;
+                        if (distance>eps*eps) continue;
+                        matched[i]=true;
+                        if (distance<best) { best=distance; mapping[j]=i; }
+                    }
+                }
+                if (!float.IsFinite(best)) return false;
+            }
+            // Only verified mixed-resolution shells may omit template sectors in a sparse ring.
+            if (!sampledShell && matched.Any(m=>!m)) return false;
             if (probe) return true;
             var remap = part.Vertices.Select((v,i) => (v,i)).ToDictionary(x => x.v,x => x.i);
             var mesh = new Mesh { name = part.Id + " UV", indexFormat = scan.Mesh.indexFormat };
