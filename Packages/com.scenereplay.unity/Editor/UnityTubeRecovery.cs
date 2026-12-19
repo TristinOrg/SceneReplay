@@ -35,7 +35,7 @@ namespace SceneReplay.Unity.Editor
             HashSet<Vector3> ring;
             if (closed)
             {
-                var poles=links.Where(k=>k.Value.Count>8).Select(k=>k.Key).Take(3).ToArray();
+                var poles=links.Where(k=>k.Value.Count>=8).Select(k=>k.Key).Take(3).ToArray();
                 if (poles.Length!=2) return null;
                 start=poles[0]; end=poles[1];
                 ring=links[start];

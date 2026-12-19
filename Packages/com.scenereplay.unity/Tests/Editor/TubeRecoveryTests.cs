@@ -33,9 +33,9 @@ namespace SceneReplay.Unity.Tests
             Object.DestroyImmediate(mesh);
         }
 
-        private void Build(bool closed,bool dent=false)
+        private void Build(bool closed,bool dent=false,int n=12)
         {
-            const int n=12, count=13;
+            const int count=13;
             var positions=new List<Vector3>();
             var triangles=new List<int>();
             for (int j=0;j<count;j++)
@@ -110,11 +110,12 @@ namespace SceneReplay.Unity.Tests
             Assert.IsTrue(copy==null);
         }
 
-        [TestCase(false)]
-        [TestCase(true)]
-        public void TubeRetainsVariableEndsDuringProfileAndSpineEdits(bool closed)
+        [TestCase(false,12)]
+        [TestCase(true,12)]
+        [TestCase(true,8)]
+        public void TubeRetainsVariableEndsDuringProfileAndSpineEdits(bool closed,int segments)
         {
-            Build(closed);
+            Build(closed,n:segments);
             var report=UnityHybridRecovery.Create(root);
             copy=Selection.activeGameObject;
             Assert.IsTrue((bool?)report["parts"][0]["measuredSweep"]==true,report.ToString());
@@ -144,7 +145,7 @@ namespace SceneReplay.Unity.Tests
             string move="{'edits':[{'nodeId':'m0.r0','coordinates':{'/path/6/y':0.025}}]}";
             UnityEditPreview.Apply(copy,(string)JObject.Parse(UnityGeometryEdit.Run(copy,move))["ticket"]);
             var center=filter.sharedMesh.vertices.Where(p=>Mathf.Abs(p.x)<0.01f).ToArray();
-            Assert.AreEqual(12,center.Length);
+            Assert.AreEqual(segments,center.Length);
             Assert.AreEqual(0.025f,center.Average(p=>p.y),1e-5f);
             Undo.PerformUndo();
             Assert.AreSame(old,filter.sharedMesh);
