@@ -55,6 +55,11 @@ public static class SmokeBridge
                 Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/merged-chair.fbx");
                 File.WriteAllText("chair.done","ok");
             }
+            if (File.Exists("reselect.request") && !File.Exists("reselect.done"))
+            {
+                Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/merged-chair.fbx");
+                File.WriteAllText("reselect.done","ok");
+            }
             if (File.Exists("lamp.request") && !File.Exists("lamp.done"))
             {
                 Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/hybrid-lamp.fbx");
@@ -82,11 +87,11 @@ async def exercise(project, env, server):
                 await client.initialize()
                 for _ in range(12):
                     names = sorted(t.name for t in (await client.list_tools()).tools if t.name.startswith("scenereplay_"))
-                    if len(names) >= 20:
+                    if len(names) >= 21:
                         break
                     await asyncio.sleep(1)
                 print("Native tools", names, flush=True)
-                if len(names) < 20:
+                if len(names) < 21:
                     raise RuntimeError("Missing native tools")
 
                 called = set()
@@ -166,6 +171,10 @@ async def exercise(project, env, server):
                     await asyncio.sleep(0.25)
                 else:
                     raise TimeoutError("Chair selection failed")
+                analysis = await call("agent", json=json.dumps({"mode": "analyze", "review": True}))
+                if analysis["applied"] or analysis["analysis"]["editableMeshes"] != 6:
+                    raise RuntimeError(str(analysis["analysis"]))
+                (project / "agent-before.png").write_bytes(base64.b64decode(analysis["review"]["imageBase64"], validate=True))
                 await call("bind")
                 prediction = await call("infer")
                 rules = prediction["merged"]["supportRules"]
@@ -187,6 +196,22 @@ async def exercise(project, env, server):
                         print("Chair", chair["steps"], chair["silhouetteIoU"], flush=True)
                     view = await call("review")
                     (project / f"chair-{label}.png").write_bytes(base64.b64decode(view["imageBase64"], validate=True))
+                (project / "reselect.request").touch()
+                for _ in range(120):
+                    if (project / "reselect.done").exists():
+                        break
+                    await asyncio.sleep(0.25)
+                else:
+                    raise TimeoutError("Failed to reselect FBX")
+                goal = {"mode": "edit", "instruction": "把椅子加宽15%，把靠背宽度设为椅面的90%，再把靠背加高15%", "review": True}
+                run = await call("agent", json=json.dumps(goal))
+                if not run["applied"] or not run["selected"] or len(run["attempts"]) != 4:
+                    raise RuntimeError(str(run["attempts"]))
+                parts = {p["role"]: p["size"] for p in run["after"]["parts"]}
+                if abs(parts["furniture.back"][0]/parts["furniture.seat"][0] - 0.9) > 1e-4:
+                    raise RuntimeError(str(parts))
+                print("Autonomous edit", run["selected"], parts, run["attempts"], flush=True)
+                (project / "agent-after.png").write_bytes(base64.b64decode(run["review"]["imageBase64"], validate=True))
                 (project / "lamp.request").touch()
                 for _ in range(120):
                     if (project / "lamp.done").exists():

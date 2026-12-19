@@ -1,0 +1,146 @@
+using System;
+using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace SceneReplay.Unity.Editor
+{
+    /// <summary>Inspect, recover and edit a selected static model as one reversible operation.</summary>
+    public static class UnityModelAgent
+    {
+        private static JObject Analyze(GameObject root)
+        {
+            var model=root.GetComponent<UnityShapeModel>();
+            var rows=new JArray();
+            int total=0, editable=0;
+            long triangles=0, editableTriangles=0;
+            foreach (var pair in model.EnumerateSemantics())
+            {
+                if (!pair.Key.TryGetComponent<MeshFilter>(out var filter) || filter.sharedMesh==null ||
+                    !model.TryGetNodeId(pair.Key,out var id)) continue;
+                var mesh=filter.sharedMesh;
+                long count=0;
+                for (int slot=0;slot<mesh.subMeshCount;slot++) count+=mesh.GetIndexCount(slot)/3;
+                total++;
+                triangles+=count;
+                var meta=pair.Value;
+                bool procedural=meta.ShapeType!=ShapeTypes.Group && !string.IsNullOrEmpty(meta.Geometry);
+                if (procedural) { editable++; editableTriangles+=count; }
+                if (rows.Count>=128) continue;
+                var geometry=procedural ? JObject.Parse(meta.Geometry) : null;
+                var role=string.IsNullOrEmpty(meta.RoleOverride)?meta.ColorRole:meta.RoleOverride;
+                if (string.IsNullOrEmpty(role) || role=="unknown") role=UnityPartRecognition.Identify(pair.Key,meta).Role;
+                var row=new JObject { ["id"]=id, ["role"]=role, ["type"]=procedural?meta.ShapeType:"original",
+                    ["triangles"]=count, ["route"]=procedural?"geometry":"inspect retained regions",
+                    ["size"]=UnityMeshRegions.Vec(filter.GetComponent<MeshRenderer>().bounds.size) };
+                if (geometry!=null)
+                {
+                    row["parameters"]=geometry["parameters"];
+                    if (geometry["profile"] is JArray profile && profile.Count>0)
+                    {
+                        row["profilePoints"]=profile.Count;
+                        row["exampleCoordinate"]="/profile/0/x";
+                        row["firstPoint"]=profile[0];
+                    }
+                    row["source"]=meta.SourceId;
+                }
+                rows.Add(row);
+            }
+            var result=new JObject { ["meshCount"]=total, ["editableMeshes"]=editable,
+                ["meshTriangles"]=triangles, ["editableMeshTriangles"]=editableTriangles, ["parts"]=rows,
+                ["truncated"]=total>rows.Count };
+            try
+            {
+                var inference=UnityParameterGraph.Infer(root);
+                result["proposedLinks"]=inference["proposed"];
+                result["contacts"]=inference["assembly"]["links"].Count();
+                result["linkExamples"]=new JArray(inference["graph"]["links"].Take(12));
+            }
+            catch (ArgumentException e) { result["inferenceUnavailable"]=e.Message; }
+            return result;
+        }
+
+        public static JObject Run(GameObject selection,string json)
+        {
+            var request=JObject.Parse(json,new JsonLoadSettings { DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error });
+            string mode=(string)request["mode"] ?? "analyze";
+            if (selection==null || mode is not ("analyze" or "reconstruct" or "edit") ||
+                request.Properties().Any(p=>p.Name is not ("mode" or "instruction" or "review" or "minSilhouetteIoU")) ||
+                request["review"]!=null && request["review"].Type!=JTokenType.Boolean ||
+                (mode=="edit" ? request["instruction"]?.Type!=JTokenType.String :
+                    request["instruction"]!=null || request["minSilhouetteIoU"]!=null))
+                throw new ArgumentException("Select a model. Use analyze, reconstruct or edit with an instruction.");
+            if (mode=="edit") UnityModelLanguage.Compile((string)request["instruction"]);
+            var previous=Selection.activeObject;
+            Undo.IncrementCurrentGroup();
+            int group=Undo.GetCurrentGroup();
+            bool keep=false;
+            try
+            {
+                bool asset=EditorUtility.IsPersistent(selection);
+                var root=selection;
+                if (asset)
+                {
+                    UnityNativeBinding.Bind(selection);
+                    root=Selection.activeGameObject;
+                }
+                UnityModelEdit.RequireScene(root);
+                var model=root.GetComponent<UnityShapeModel>();
+                bool recover=model==null || model.IsImported;
+                var trace=new JObject { ["mode"]=mode, ["source"]=selection.name, ["reconstructed"]=recover,
+                    ["accepted"]=true, ["applied"]=false };
+                if (recover)
+                {
+                    var original=new UnityReviewRender(root,256,true);
+                    var mapping=UnityHybridRecovery.Create(root);
+                    var source=root;
+                    root=Selection.activeGameObject;
+                    var views=original.Compare(new UnityReviewRender(root,256,true));
+                    trace["recoveryViews"]=new JArray(views);
+                    trace["fitted"]=mapping["parametric"];
+                    trace["preserved"]=mapping["preserved"];
+                    if (views.Min()<0.93f)
+                    {
+                        trace["accepted"]=false;
+                        trace["reason"]="Reconstruction changed the silhouette.";
+                        return trace;
+                    }
+                    if (asset) Undo.DestroyObjectImmediate(source);
+                }
+                trace["analysis"]=Analyze(root);
+                if (mode=="edit")
+                {
+                    var goal=new JObject { ["instruction"]=request["instruction"] };
+                    if (request["minSilhouetteIoU"]!=null) goal["minSilhouetteIoU"]=request["minSilhouetteIoU"];
+                    var result=UnityPlanSearch.Run(root,goal.ToString());
+                    trace["attempts"]=result["attempts"];
+                    trace["selected"]=result["selected"];
+                    trace["accepted"]=result["accepted"];
+                    if (!(bool)result["accepted"]) return trace;
+                    trace["steps"]=result["steps"];
+                    trace["editViews"]=result["silhouetteIoU"];
+                    trace["score"]=result["verification"]["current"]["score"];
+                    trace["after"]=Analyze(root);
+                }
+                if ((bool?)request["review"]==true) trace["review"]=UnityVisualReview.Snapshot(root);
+                keep=mode=="edit" || mode=="reconstruct" && recover;
+                trace["applied"]=keep;
+                if (keep) Selection.activeGameObject=root;
+                return trace;
+            }
+            finally
+            {
+                if (keep) Undo.CollapseUndoOperations(group);
+                else
+                {
+                    Undo.RevertAllDownToGroup(group);
+                    Selection.activeObject=previous;
+                }
+                if (mode!="analyze") UnityEditPreview.Clear();
+                Undo.IncrementCurrentGroup();
+            }
+        }
+    }
+}

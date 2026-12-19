@@ -188,6 +188,8 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityJointMotion.Preview(Selection.activeGameObject,Read(request.Source)));
                 case "scene-search":
                     return Result(true, UnityPlanSearch.Run(Selection.activeGameObject,Read(request.Source)));
+                case "scene-agent":
+                    return Result(true, UnityModelAgent.Run(Selection.activeGameObject,Read(request.Source)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

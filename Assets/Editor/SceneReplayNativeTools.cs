@@ -42,6 +42,19 @@ namespace SceneReplay.Integration.Editor
         }
     }
 
+    [McpForUnityTool("scenereplay_agent", Description = "Analyze the selected static scene model or FBX asset, reconstruct compatible parts, or search and verify a modeling goal. Analyze rolls back temporary objects. Edit applies one undoable result.")]
+    public static class SceneReplayAgent
+    {
+        public class Parameters
+        {
+            [ToolParameter("JSON string with mode analyze (default), reconstruct, or edit. Edit requires instruction and accepts minSilhouetteIoU >=0.5. Set review true for four views.")]
+            public string json { get; set; }
+        }
+
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnityModelAgent.Run(root,NativeRequest.Text(input,"json")));
+    }
+
     [McpForUnityTool("scenereplay_infer", Description = "Read proposed parameter links, evidence and proportional face contacts. Review graph before installing.")]
     public static class SceneReplayInfer
     {

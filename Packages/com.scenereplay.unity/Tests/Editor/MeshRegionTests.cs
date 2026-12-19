@@ -253,6 +253,39 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void OneAgentCallAnalyzesThenEditsAStaticSelectionWithNoIntermediateObjects()
+        {
+            Chair();
+            int count=root.scene.rootCount;
+            Selection.activeGameObject=root;
+            var scan=UnityModelAgent.Run(root,"{}");
+            Assert.IsFalse((bool)scan["applied"]);
+            Assert.AreEqual(6,(int)scan["analysis"]["editableMeshes"]);
+            Assert.AreEqual(5,(int)scan["analysis"]["contacts"]);
+            Assert.AreEqual(count,root.scene.rootCount);
+            Assert.AreSame(root,Selection.activeGameObject);
+            Assert.IsNull(root.GetComponent<SceneReplay.Unity.UnityShapeModel>());
+            var rejected=UnityModelAgent.Run(root,"{'mode':'edit','instruction':'chair wider 20%','minSilhouetteIoU':1}");
+            Assert.IsFalse((bool)rejected["accepted"]);
+            Assert.AreSame(root,Selection.activeGameObject);
+            Assert.AreEqual(count,root.scene.rootCount);
+            var result=UnityModelAgent.Run(root,"{'mode':'edit','instruction':'chair wider 15% then backrest taller 10%','review':true}");
+            var copy=Selection.activeGameObject;
+            try
+            {
+                Assert.AreEqual(4,result["attempts"].Count());
+                Assert.IsTrue((bool)result["applied"],result.ToString());
+                Assert.AreEqual(6,(int)result["after"]["meshCount"]);
+                Assert.AreEqual("image/png",(string)result["review"]["mimeType"]);
+                Assert.AreEqual(count+1,root.scene.rootCount);
+                Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+                Undo.PerformUndo();
+                Assert.IsTrue(copy==null);
+            }
+            finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
+        }
+
+        [Test]
         public void HeightGoalRetriesFromGroundAndUndoesBothAttemptsTogether()
         {
             Chair();
