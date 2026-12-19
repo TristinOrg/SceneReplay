@@ -73,6 +73,9 @@ namespace SceneReplay.Unity.Editor
                 throw new ArgumentException("Unknown operand " + key);
             var left = Operand("a"); var right = Operand("b");
             if (left == right) throw new ArgumentException("Choose distinct regions.");
+            if ((string)request["mode"] == "precision") return UnityConvexBoolean.Run(scan,left,right,op);
+            if (request["mode"] != null && (string)request["mode"] != "voxel")
+                throw new ArgumentException("Expected voxel or precision mode.");
             var bounds = left.Box;
             bounds.Encapsulate(right.Box);
             var origin = bounds.min;

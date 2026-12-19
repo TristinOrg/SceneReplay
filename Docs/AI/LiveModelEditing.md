@@ -278,3 +278,5 @@ Optional `minSilhouetteIoU` in a scene-task request sets a 0–1 minimum overlap
 ## Preserve surface bindings
 
 Hybrid recovery now tries a two-way vertex correspondence on textured or multi-slot islands. A successful mapping retains the source material references, seam vertices, UV channels and triangle slots. The mapping report marks surface as source. A later procedural edit must preserve template connectivity and type. Unmatched surfaces remain original. This preserves Unity materials, without baking textures into GLB.
+
+Use `"mode":"precision"` with scene-boolean for outward-facing closed convex operands of up to 1024 triangles each. Plane clipping generates the cut walls, welds neighboring intersections and checks boundary pairs before creating a result. Precision is relative to the operand scale. Concave solids still need voxel mode.

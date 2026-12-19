@@ -108,6 +108,24 @@ namespace SceneReplay.Unity.Tests
             finally { Object.DestroyImmediate(cube); }
         }
 
+        [TestCase("union",1.317f)]
+        [TestCase("difference",0.317f)]
+        [TestCase("intersection",0.683f)]
+        public void PrecisionClippingSealsNonGridFaces(string op,float volume)
+        {
+            var points = mesh.vertices;
+            for (int i=points.Length/2;i<points.Length;i++) points[i] -= new Vector3(0.683f,1,1);
+            mesh.vertices = points;
+            var request = new JObject { ["operation"]=op, ["a"]="r0", ["b"]="r1", ["mode"]="precision" };
+            var result = UnitySolidBoolean.Run(root,request.ToString());
+            try
+            {
+                Assert.AreEqual(volume,(float)result["volume"],0.00001f);
+                Assert.IsTrue((bool)UnityMeshTopology.Inspect(Selection.activeGameObject)["closed"]);
+            }
+            finally { Undo.PerformUndo(); }
+        }
+
         [Test]
         public void VisualGateSeesChangesHiddenByAutomaticCameraFraming()
         {
