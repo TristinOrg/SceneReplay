@@ -39,7 +39,8 @@ namespace SceneReplay.Unity.Editor
                 if (renderer is SkinnedMeshRenderer skin)
                 {
                     temporary=new Mesh();
-                    skin.BakeMesh(temporary);
+                    // Transforming to world space below must apply the FBX unit scale exactly once.
+                    skin.BakeMesh(temporary,true);
                     source=temporary;
                 }
                 var points=source.vertices;

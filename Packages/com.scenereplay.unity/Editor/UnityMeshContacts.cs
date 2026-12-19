@@ -110,7 +110,8 @@ namespace SceneReplay.Unity.Editor
                 {
                     if (skin.sharedMesh == null) throw new ArgumentException("shape.mesh.empty: missing skin.");
                     temporary = new Mesh();
-                    skin.BakeMesh(temporary);
+                    // Transforming to world space below must apply the FBX unit scale exactly once.
+                    skin.BakeMesh(temporary,true);
                     mesh = temporary;
                 }
                 else mesh = projected ?? renderer.GetComponent<MeshFilter>()?.sharedMesh;

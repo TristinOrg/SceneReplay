@@ -72,6 +72,20 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void WorldSpaceDisplacementAppliesImportedScaleOnlyOnce()
+        {
+            var joint=new GameObject("Head").transform;
+            joint.SetParent(root.transform,false);
+            mesh.bindposes=new[]{Matrix4x4.identity};
+            var weight=new BoneWeight { weight0=1 };
+            mesh.boneWeights=new[]{weight,weight,weight};
+            skin.bones=new[]{joint};
+            root.transform.localScale=Vector3.one*10;
+            var result=UnityModelAgent.Run(root,Preview);
+            Assert.AreEqual(1.2f,(float)result["verification"]["maxDisplacement"],1e-4f);
+        }
+
+        [Test]
         public void AChangedMorphRejectsOldTicket()
         {
             var plan=UnityModelAgent.Run(root,Preview);
