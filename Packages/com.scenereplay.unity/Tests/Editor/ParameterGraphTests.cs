@@ -39,6 +39,22 @@ namespace SceneReplay.Unity.Tests
         private void Install() => UnityEditPreview.Apply(root,(string)UnityParameterGraph.Preview(root,Chain)["ticket"]);
 
         [Test]
+        public void VirtualAlternativesOnlyStageWinnerAndRespectWorstView()
+        {
+            Install();
+            var input = JObject.Parse("{'candidates':[[{'nodeId':'a','parameters':{'topWidth':1.8}}]," +
+                "[{'nodeId':'a','parameters':{'topWidth':0.9}}]]}");
+            var comparison = UnityGeometryEdit.Compare(root,input.ToString());
+            Assert.AreEqual(1,(int)comparison["selected"],comparison.ToString());
+            Assert.AreEqual(0.5f,Depth(),0.001f);
+            UnityEditPreview.Apply(root,(string)comparison["preview"]["ticket"]);
+            Assert.AreEqual(0.55f,Depth(),0.001f);
+            Undo.PerformUndo();
+            input["minSilhouetteIoU"] = 1;
+            Assert.IsNull(UnityGeometryEdit.Compare(root,input.ToString())["preview"]);
+        }
+
+        [Test]
         public void RepeatInferenceIsReadOnlyUntilReviewedAndDoesNotOverwriteExplicitLinks()
         {
             var model = root.GetComponent<UnityShapeModel>();

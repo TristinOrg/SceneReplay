@@ -28,7 +28,7 @@ namespace SceneReplay.Unity.Editor
             parts.Add(("candidate",triangles,Color.gray));
         }
 
-        internal UnityReviewRender(GameObject root, int resolution, bool defer = false)
+        internal UnityReviewRender(GameObject root, int resolution, bool defer = false, Dictionary<Transform,Mesh> projected = null)
         {
             if (resolution < 128 || resolution > 512) throw new ArgumentOutOfRangeException(nameof(resolution));
             size = resolution;
@@ -39,7 +39,9 @@ namespace SceneReplay.Unity.Editor
             foreach (var renderer in root.GetComponentsInChildren<Renderer>())
             {
                 if (!renderer.enabled || (renderer is not MeshRenderer && renderer is not SkinnedMeshRenderer)) continue;
-                var faces = UnityMeshContacts.Read(renderer, ref remaining);
+                Mesh replacement = null;
+                projected?.TryGetValue(renderer.transform,out replacement);
+                var faces = UnityMeshContacts.Read(renderer, ref remaining,replacement);
                 if (parts.Count == 0) bounds = faces[0].Box;
                 foreach (var face in faces) bounds.Encapsulate(face.Box);
                 var t = renderer.transform;

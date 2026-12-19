@@ -66,6 +66,35 @@ namespace SceneReplay.Unity.Editor
             });
         }
 
+        /// <summary>Score alternative edits on virtual meshes and stage only the most faithful silhouette.</summary>
+        public static JObject Compare(GameObject root,string json)
+        {
+            UnityEditPreview.Clear();
+            var request = JObject.Parse(json);
+            float floor = (float?)request["minSilhouetteIoU"] ?? 0;
+            if (request["candidates"] is not JArray choices || choices.Count < 2 || choices.Count > 8 ||
+                !float.IsFinite(floor) || floor < 0 || floor > 1)
+                throw new ArgumentException("Supply 2–8 edit arrays and an optional minimum overlap in [0,1].");
+            var rows = new JArray();
+            int best = -1;
+            float score = -1;
+            for (int i=0;i<choices.Count;i++)
+            {
+                if (choices[i] is not JArray edits) throw new ArgumentException("Expected an edits array.");
+                var plan = new Plan(root,edits,new JArray());
+                var projected = plan.ProjectedMeshes();
+                if (projected.Keys.Any(t => !t.gameObject.activeInHierarchy || t.GetComponent<MeshRenderer>()?.enabled != true))
+                    throw new ArgumentException("Compare visible parts only.");
+                var views = new UnityReviewRender(root,256,true).Compare(new UnityReviewRender(root,256,true,projected));
+                float rank = (views.Min()+views.Average())*0.5f;
+                rows.Add(new JObject { ["index"]=i, ["views"]=new JArray(views), ["score"]=rank });
+                if (views.Min() >= floor && rank > score) { best = i; score = rank; }
+            }
+            var result = new JObject { ["selected"]=best, ["candidates"]=rows };
+            if (best >= 0) result["preview"] = JObject.Parse(Run(root,new JObject { ["edits"]=choices[best] }.ToString()));
+            return result;
+        }
+
         private static UnityShapeModel RequireModel(GameObject root) => root.GetComponent<UnityShapeModel>() ??
             throw new ArgumentException("shape.geometry.model: select a generated model with geometry bindings.");
 
@@ -91,6 +120,7 @@ namespace SceneReplay.Unity.Editor
             private readonly string[] inputs;
             private readonly List<Swap> swaps = new();
             internal int Count => swaps.Count;
+            internal Dictionary<Transform,Mesh> ProjectedMeshes() => swaps.ToDictionary(s => s.Target,s => s.Next);
             internal Dictionary<Transform, Bounds> ProjectedBounds() =>
                 swaps.ToDictionary(s => s.Target, s => s.ProjectedBounds());
 
@@ -311,6 +341,7 @@ namespace SceneReplay.Unity.Editor
             private readonly MeshCollider[] colliders;
             internal readonly Mesh Old;
             internal Transform Target => filter.transform;
+            internal Mesh Next => next;
 
             internal Bounds ProjectedBounds()
             {

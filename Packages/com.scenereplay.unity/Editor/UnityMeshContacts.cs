@@ -99,7 +99,7 @@ namespace SceneReplay.Unity.Editor
             return true;
         }
 
-        internal static Triangle[] Read(Renderer renderer, ref int remaining)
+        internal static Triangle[] Read(Renderer renderer, ref int remaining, Mesh projected = null)
         {
             Mesh temporary = null;
             try
@@ -112,7 +112,7 @@ namespace SceneReplay.Unity.Editor
                     skin.BakeMesh(temporary);
                     mesh = temporary;
                 }
-                else mesh = renderer.GetComponent<MeshFilter>()?.sharedMesh;
+                else mesh = projected ?? renderer.GetComponent<MeshFilter>()?.sharedMesh;
                 if (mesh == null) throw new ArgumentException($"shape.mesh.empty: missing mesh on {renderer.name}.");
                 for (int i = 0; i < mesh.subMeshCount; i++)
                 {
