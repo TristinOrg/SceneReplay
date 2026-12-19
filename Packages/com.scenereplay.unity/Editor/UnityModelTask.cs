@@ -73,6 +73,7 @@ namespace SceneReplay.Unity.Editor
                         "refine" => UnitySilhouetteFit.Preview(root,value),
                         "deform" => UnitySurfaceField.Preview(root,value),
                         "patch-fit" => UnityPatchFit.Preview(root,value),
+                        "feature" => UnityMechanicalFeature.Preview(root,value),
                         "joint" => UnityJointMotion.Preview(root,value),
                         "stitch" => UnitySeamRepair.Preview(root,value),
                         "seam" => (JObject)UnityAssembly.Seam(root,value)["preview"],

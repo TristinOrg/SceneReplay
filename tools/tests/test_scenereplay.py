@@ -136,6 +136,8 @@ class SceneReplayCliTests(unittest.TestCase):
                     (["scene-joint", "edit.json"], {"source": str(Path("edit.json").resolve())}),
                     (["scene-search", "edit.json"], {"source": str(Path("edit.json").resolve())}),
                     (["scene-agent", "edit.json"], {"source": str(Path("edit.json").resolve())}),
+                    (["scene-features", "edit.json"], {"source": str(Path("edit.json").resolve())}),
+                    (["scene-feature", "edit.json"], {"source": str(Path("edit.json").resolve())}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),
