@@ -110,6 +110,15 @@ async def exercise(project, env, server):
                 inferred = await call("infer")
                 if inferred["proposed"] != 2:
                     raise RuntimeError(str(inferred))
+                link_goal = "auto link then set #a:topWidth to 0.94"
+                proposal = await call("plan", instruction=link_goal)
+                if len(proposal["evidence"]) != 2 or (await call("graph_read"))["links"]:
+                    raise RuntimeError(str(proposal))
+                linked = await call("model", instruction=link_goal)
+                follower = await call("geometry", json=json.dumps({"nodeId": "c"}))
+                if not linked["accepted"] or abs(follower["geometry"]["parameters"]["topWidth"] - 0.94) > 1e-5:
+                    raise RuntimeError(str(linked))
+                print("Linked parameters", linked["steps"], flush=True)
                 alternatives = [[{"nodeId": "a", "parameters": {"topWidth": size}}] for size in (1.4, 0.9)]
                 if (await call("compare", json=json.dumps({"candidates": alternatives})))["selected"] != 1:
                     raise RuntimeError("Unexpected visual ranking")

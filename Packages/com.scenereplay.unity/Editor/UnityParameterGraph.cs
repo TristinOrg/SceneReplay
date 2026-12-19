@@ -48,7 +48,7 @@ namespace SceneReplay.Unity.Editor
                 var parameters = JObject.Parse(lead.Geometry)["parameters"] as JObject;
                 if (parameters == null || parameters.Count == 0) continue;
                 var catalog = UnityGeometryEdit.Capability(lead.ShapeType).Parameters;
-                foreach (var field in parameters.Properties().Where(f => catalog.Any(c => c.Name == f.Name)))
+                foreach (var field in parameters.Properties().Where(f => catalog.Any(c => c.Name == f.Name && !c.WholeNumber)))
                 {
                     string from = lead.SourceId+"/"+field.Name;
                     if (occupied.Contains(from)) continue;

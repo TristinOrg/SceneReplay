@@ -26,11 +26,17 @@ namespace SceneReplay.Unity.Editor
             var clauses=Regex.Split(text,@"\s*(?:[,，;；。\n]+|然后|接着|并且|再把|再将|\b(?:and\s+then|then|and)\b)\s*",
                 RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
             var steps=new JArray();
-            bool keepLegs=false;
+            bool keepLegs=false, link=false;
             foreach (var clause in clauses)
             {
                 var item=Regex.Replace(clause,@"\s+","");
                 if (item.Length==0) continue;
+                if (steps.Count==0 && !link &&
+                    (item=="自动关联" || item.Equals("autolink",StringComparison.OrdinalIgnoreCase)))
+                {
+                    link=true;
+                    continue;
+                }
                 if (item is "保持腿部比例" or "保持椅腿尺寸" || item.Equals("keeplegsize",StringComparison.OrdinalIgnoreCase))
                 {
                     keepLegs=true;
@@ -86,6 +92,11 @@ namespace SceneReplay.Unity.Editor
             if (steps.Count==0 || keepLegs && steps.Any(s=>(string)s["resize"]?["role"] is not
                 ("furniture.top" or "furniture.back" or "furniture.seat")))
                 throw new ArgumentException("Expected compatible actions for the requested constraints.");
+            if (link)
+            {
+                if (steps[0]["geometry"]==null) throw new ArgumentException("Start auto-linking with a parameter edit.");
+                steps.AddFirst(new JObject { ["inferLinks"]=true });
+            }
             return steps;
         }
 

@@ -74,6 +74,32 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void AutoLinkPlanIsReadOnlyAndUndoRestoresBothGeometryAndGraph()
+        {
+            var model=root.GetComponent<UnityShapeModel>();
+            model.TryGetTransform("b",out var b);
+            model.TryGetTransform("c",out var c);
+            b.localPosition=Vector3.left*2;
+            c.localPosition=Vector3.right*2;
+            const string text="自动关联，然后将#a的topWidth设为0.9";
+            var plan=UnitySemanticModeling.Plan(root,text);
+            Assert.AreEqual(2,((JArray)plan["evidence"]).Count);
+            int Links() => ((JArray)UnityParameterGraph.Read(root)["links"]).Count;
+            float Width() => (float)JObject.Parse(UnityGeometryEdit.Run(root,"{'nodeId':'c'}"))["geometry"]["parameters"]["topWidth"];
+            Assert.AreEqual(0,Links());
+            Assert.Throws<ArgumentException>(()=>UnitySemanticModeling.Run(root,text+"，将#c的topWidth设为0.6"));
+            Assert.AreEqual(0,Links());
+            Assert.AreEqual(0.8f,Width());
+            var result=UnitySemanticModeling.Run(root,text);
+            Assert.IsTrue((bool)result["accepted"],result.ToString());
+            Assert.AreEqual(2,Links());
+            Assert.AreEqual(0.9f,Width());
+            Undo.PerformUndo();
+            Assert.AreEqual(0,Links());
+            Assert.AreEqual(0.8f,Width());
+        }
+
+        [Test]
         public void NaturalParameterEditsFollowGraphAndRollbackConflictingCommands()
         {
             var model=root.GetComponent<UnityShapeModel>();

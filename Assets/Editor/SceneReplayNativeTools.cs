@@ -48,7 +48,7 @@ namespace SceneReplay.Integration.Editor
         public static object HandleCommand(JObject input) => NativeRequest.Run(UnityParameterGraph.Infer);
     }
 
-    [McpForUnityTool("scenereplay_plan", Description = "Parse up to six bilingual modeling steps without changing the scene. Target resolution occurs on execution.")]
+    [McpForUnityTool("scenereplay_plan", Description = "Parse up to six bilingual modeling steps without changing the scene. Use auto link then set #a:topWidth to 0.94 to preview matching graph rules.")]
     public static class SceneReplayPlan
     {
         public class Parameters

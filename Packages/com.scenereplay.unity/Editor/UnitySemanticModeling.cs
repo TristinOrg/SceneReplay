@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
@@ -13,8 +14,42 @@ namespace SceneReplay.Unity.Editor
             UnityModelEdit.RequireScene(root);
             var steps=UnityModelLanguage.Compile(instruction);
             var model=root.GetComponent<UnityShapeModel>();
-            return new JObject { ["steps"]=steps, ["hybrid"]=model==null || model.IsImported,
+            var plan=new JObject { ["steps"]=steps, ["hybrid"]=model==null || model.IsImported,
                 ["minSilhouetteIoU"]=0.5, ["maxAttempts"]=3 };
+            if (steps[0]["inferLinks"]==null) return plan;
+            if (model==null || model.IsImported) throw new ArgumentException("Create a parametric or hybrid model first.");
+            var inferred=UnityParameterGraph.Infer(root);
+            var graph=UnityParameterGraph.Read(root);
+            var links=(JArray)graph["links"];
+            var active=new HashSet<string>(StringComparer.Ordinal);
+            foreach (var step in steps.Skip(1))
+            {
+                if (step["geometry"]==null)
+                    throw new ArgumentException("Auto-link only geometry parameters. Run dimension edits separately.");
+                var edit=step["geometry"]["edits"][0];
+                var source=UnityGeometryEdit.Resolve(model,(string)edit["nodeId"]).SourceId;
+                var field=((JObject)edit["parameters"]).Properties().Single();
+                active.Add(source+"/"+field.Name);
+            }
+            var candidates=inferred["graph"]["links"].Skip(links.Count).ToList();
+            var selected=new HashSet<string>();
+            // Only attach rules reachable from the explicit drivers, never every inferred graph.
+            for (int i=0;i<candidates.Count;i++)
+            {
+                int before=selected.Count;
+                foreach (var rule in candidates)
+                {
+                    string target=(string)rule["to"];
+                    if (!active.Contains((string)rule["from"]) || !selected.Add(target)) continue;
+                    active.Add(target);
+                    links.Add(rule.DeepClone());
+                }
+                if (before==selected.Count) break;
+            }
+            if (selected.Count==0) throw new ArgumentException("No new matching dependency for those drivers.");
+            steps[0]=new JObject { ["graph"]=graph };
+            plan["evidence"]=new JArray(inferred["evidence"].Where(e=>selected.Contains((string)e["target"])));
+            return plan;
         }
 
         public static JObject Run(GameObject root,string instruction) =>
