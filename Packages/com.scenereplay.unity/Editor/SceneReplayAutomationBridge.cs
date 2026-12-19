@@ -153,6 +153,10 @@ namespace SceneReplay.Unity.Editor
                 }
                 case "scene-cage":
                     return Result(true, UnityCageEdit.Preview(Selection.activeGameObject,Read(request.Source)));
+                case "scene-graph":
+                    return Result(true, UnityParameterGraph.Preview(Selection.activeGameObject,Read(request.Source)));
+                case "scene-graph-read":
+                    return Result(true, UnityParameterGraph.Read(Selection.activeGameObject));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

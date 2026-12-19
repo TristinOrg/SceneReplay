@@ -17,6 +17,10 @@ namespace SceneReplay.Unity
         [SerializeField, HideInInspector] private bool hybrid;
         /// <summary>True if regenerating this hierarchy would discard original geometry.</summary>
         public bool IsHybrid => hybrid;
+
+        [SerializeField, HideInInspector] private string dependencyGraph;
+        /// <summary>Instance-local validated numeric dependencies, serialized with the scene.</summary>
+        public string DependencyGraph { get => dependencyGraph; set => dependencyGraph = value; }
         /// <summary>Protect a model containing retained source triangles from wholesale regeneration.</summary>
         public void ProtectSourceGeometry() => hybrid = true;
 

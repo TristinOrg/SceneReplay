@@ -1,0 +1,73 @@
+using System;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using SceneReplay.Unity.Editor;
+using UnityEditor;
+using UnityEngine;
+
+namespace SceneReplay.Unity.Tests
+{
+    public sealed class ParameterGraphTests
+    {
+        private GameObject root;
+        private UnityEngine.Object old;
+        private const string Chain = "{'links':[{'from':'b/topWidth','to':'c/topDepth','offset':0.1}," +
+            "{'from':'a/topWidth','to':'b/topWidth','scale':0.5}]}";
+
+        [SetUp]
+        public void Setup()
+        {
+            old = Selection.activeObject;
+            var group = new ShapeNode("root","Root",ShapeTypes.Group);
+            foreach (var id in new[] { "a","b","c" })
+            {
+                var node = new ShapeNode(id,id,"lowpoly/frustum");
+                node.Parameters["topWidth"] = 0.8f;
+                group.Add(node);
+            }
+            root = UnitySceneAssets.Create(new ShapeJsonSerializer().Serialize(new ShapeDefinition("Graph",group)));
+        }
+
+        [TearDown]
+        public void Cleanup()
+        {
+            Selection.activeObject = old;
+            UnityEngine.Object.DestroyImmediate(root);
+        }
+
+        private float Depth() => (float)JObject.Parse(UnityGeometryEdit.Run(root,"{'nodeId':'c'}"))["geometry"]["parameters"]["topDepth"];
+        private void Install() => UnityEditPreview.Apply(root,(string)UnityParameterGraph.Preview(root,Chain)["ticket"]);
+
+        [Test]
+        public void ReverseOrderedGraphPropagatesAndUndoesAtomically()
+        {
+            Install();
+            Assert.AreEqual(0.5f,Depth(),0.0001f);
+            var preview = JObject.Parse(UnityGeometryEdit.Run(root,"{'edits':[{'nodeId':'a','parameters':{'topWidth':1.2}}]}"));
+            Assert.AreEqual(3,((JArray)preview["changes"]).Count);
+            Assert.AreEqual(0.5f,Depth(),0.0001f);
+            UnityEditPreview.Apply(root,(string)preview["ticket"]);
+            Assert.AreEqual(0.7f,Depth(),0.0001f);
+            Undo.PerformUndo();
+            Assert.AreEqual(0.5f,Depth(),0.0001f);
+            Undo.PerformUndo();
+            Assert.AreEqual(0,((JArray)UnityParameterGraph.Read(root)["links"]).Count);
+        }
+
+        [Test]
+        public void RejectsConflictingDriversCyclesAndInvalidDerivedValues()
+        {
+            foreach (string link in new[] { "{'from':'c/topDepth','to':'a/topWidth'}",
+                "{'from':'a/topWidth','to':'c/topDepth'}", "{'from':'a/topWidth','to':'a/topDepth','scale':-1}" })
+            {
+                var doc = JObject.Parse(Chain);
+                ((JArray)doc["links"]).Add(JObject.Parse(link));
+                Assert.Throws<ArgumentException>(() => UnityParameterGraph.Preview(root,doc.ToString()));
+            }
+            Install();
+            Assert.Throws<ArgumentException>(() => UnityGeometryEdit.Run(root,
+                "{'edits':[{'nodeId':'b','parameters':{'topWidth':1.2}}]}"));
+            Assert.AreEqual(0.5f,Depth(),0.0001f);
+        }
+    }
+}

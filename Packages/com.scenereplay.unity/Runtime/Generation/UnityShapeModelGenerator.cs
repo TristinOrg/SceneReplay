@@ -65,6 +65,8 @@ namespace SceneReplay.Unity
             if (existingModel == null)
                 throw new ArgumentNullException(nameof(existingModel));
 
+            if (!string.IsNullOrEmpty(existingModel.DependencyGraph))
+                throw new UnityShapeGenerationException("Clear the instance graph before regenerating.");
             if (existingModel.IsImported || existingModel.IsHybrid)
                 throw new UnityShapeGenerationException("shape.native.protected: imported models cannot be regenerated.");
             validator.Validate(definition, validationLimits);

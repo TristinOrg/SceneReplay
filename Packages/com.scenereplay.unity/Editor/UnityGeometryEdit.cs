@@ -69,7 +69,7 @@ namespace SceneReplay.Unity.Editor
         private static UnityShapeModel RequireModel(GameObject root) => root.GetComponent<UnityShapeModel>() ??
             throw new ArgumentException("shape.geometry.model: select a generated model with geometry bindings.");
 
-        private static UnityPartSemantics Resolve(UnityShapeModel model, string id)
+        internal static UnityPartSemantics Resolve(UnityShapeModel model, string id)
         {
             var target = UnityModelEdit.Resolve(model.gameObject, model, id);
             var data = model.EnumerateSemantics().FirstOrDefault(p => p.Key == target).Value;
@@ -80,21 +80,28 @@ namespace SceneReplay.Unity.Editor
             return data;
         }
 
-        private static ShapeCapability Capability(string type) => ShapeAutomationCatalogRegistry.GetProviders()
+        internal static ShapeCapability Capability(string type) => ShapeAutomationCatalogRegistry.GetProviders()
             .SelectMany(p => p.CreateCapabilities().Shapes).FirstOrDefault(c => c.Type == type) ??
             throw new ArgumentException($"shape.geometry.type: no catalog entry for '{type}'.");
 
         internal sealed class Plan
         {
             private readonly UnityShapeModel model;
+            private readonly string graph;
             private readonly List<Swap> swaps = new();
             internal int Count => swaps.Count;
             internal Dictionary<Transform, Bounds> ProjectedBounds() =>
                 swaps.ToDictionary(s => s.Target, s => s.ProjectedBounds());
 
-            internal Plan(GameObject root, JArray edits, JArray changes, bool replace = false)
+            internal Plan(GameObject root, JArray edits, JArray changes, bool replace = false, bool expanded = false)
             {
                 model = RequireModel(root);
+                graph = model.DependencyGraph;
+                if (!expanded && !string.IsNullOrEmpty(graph))
+                {
+                    if (replace) throw new InvalidOperationException("Clear graph before restoring geometry history.");
+                    edits = UnityParameterGraph.Expand(model,JArray.Parse(graph),edits,false);
+                }
                 if (edits.Count < 1 || edits.Count > 64) throw new ArgumentException("shape.geometry.limit: supply 1 to 64 edits.");
                 var seen = new HashSet<string>(StringComparer.Ordinal);
                 long vertices = 0;
@@ -137,6 +144,7 @@ namespace SceneReplay.Unity.Editor
             {
                 if (model == null) throw new InvalidOperationException("shape.edit.conflict: missing model.");
                 UnityModelEdit.RequireScene(model.gameObject);
+                if (model.DependencyGraph != graph) throw new InvalidOperationException("Graph changed after preview.");
                 var current = model.EnumerateSemantics().ToDictionary(p => p.Key, p => p.Value);
                 foreach (var swap in swaps) swap.Check(model, current);
             }

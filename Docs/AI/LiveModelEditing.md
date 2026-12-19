@@ -284,3 +284,9 @@ Use `"mode":"precision"` with scene-boolean for outward-facing closed convex ope
 Closed bent cables with uniform circular rings can recover as lowpoly/profile-sweep. The fitter walks the welded neighborhoods from a planar end, then verifies each ring against the generator's transported frame. The report includes centerline coordinates. Branches, open pipes and varying radii are outside this fitter.
 
 Use `scene-cage edit.json` with `{"region":"r0","degree":2,"controls":[{"index":[2,2,2],"delta":[0,0.05,0]}]}` and optional min/max local corners. Tensor-product Bernstein weights deform the selected region. The preview rejects inverted faces. Degree 1–4, at most 125 unique handles. A task can use the cage action.
+
+## Link numeric parameters
+
+`scene-graph links.json` previews installation and synchronization. Example `{"links":[{"from":"a/topWidth","to":"b/topDepth","scale":0.5,"offset":0.1}]}`. Use source IDs. The relation is target = source × scale + offset. Omitted coefficients default to 1 and 0. Each target has one driver. Chains and branches are evaluated in dependency order, regardless of JSON order. Cycles, direct writes to driven values, invalid output ranges and nonfinite values reject the plan.
+
+Apply the ticket with scene-apply. Subsequent scene-geometry edits propagate through all reachable links and use one Undo group, also with assembly fit. A scene-task can install a graph via graph. Read links with scene-graph-read. Save the Unity scene to persist them. Clear with an empty links list before geometry history replacement, regeneration or changing a linked type. Limits are 256 links and 64 edited sources per plan.

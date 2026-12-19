@@ -119,6 +119,8 @@ class SceneReplayCliTests(unittest.TestCase):
                     (["scene-hybrid"], {}),
                     (["scene-task", "job.json"], {"source": str(Path("job.json").resolve())}),
                     (["scene-cage", "edit.json"], {"source": str(Path("edit.json").resolve())}),
+                    (["scene-graph", "edit.json"], {"source": str(Path("edit.json").resolve())}),
+                    (["scene-graph-read"], {}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),

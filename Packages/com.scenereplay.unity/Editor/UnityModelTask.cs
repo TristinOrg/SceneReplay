@@ -54,6 +54,7 @@ namespace SceneReplay.Unity.Editor
                         "instruction" => UnityModelPlanner.Plan(root,value),
                         "cage" => UnityCageEdit.Preview(root,value),
                         "vertices" => UnityRegionEdit.Preview(root,value),
+                        "graph" => UnityParameterGraph.Preview(root,value),
                         "geometry" => JObject.Parse(UnityGeometryEdit.Run(root,value)),
                         "refine" => UnitySilhouetteFit.Preview(root,value),
                         "fit" => (JObject)JObject.Parse(UnityAssembly.Fit(root,value))["preview"],
