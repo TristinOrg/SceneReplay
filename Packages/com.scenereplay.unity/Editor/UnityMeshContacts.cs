@@ -57,6 +57,34 @@ namespace SceneReplay.Unity.Editor
             return min < -tolerance && max > tolerance;
         }
 
+        // Straddling both planes is insufficient when the two cuts meet only at an endpoint.
+        private static bool Crosses(in Triangle a, in Triangle b, float tolerance)
+        {
+            if (!Cuts(a,b,tolerance) || !Cuts(b,a,tolerance)) return false;
+            Vector3 direction = Vector3.Cross(a.Normal/a.Normal.magnitude,b.Normal/b.Normal.magnitude);
+            if (direction.sqrMagnitude < 1e-14f) return false;
+            direction /= direction.magnitude;
+            Vector3 origin = a.A;
+            (float low,float high) Interval(Triangle face,Triangle plane)
+            {
+                float low = float.PositiveInfinity, high = float.NegativeInfinity;
+                void Edge(Vector3 u, Vector3 v)
+                {
+                    float du = Vector3.Dot(u-plane.A,plane.Normal);
+                    float dv = Vector3.Dot(v-plane.A,plane.Normal);
+                    if ((du > 0) == (dv > 0)) return;
+                    float t = Vector3.Dot((u-origin)+(v-u)*(du/(du-dv)),direction);
+                    low = Mathf.Min(low,t);
+                    high = Mathf.Max(high,t);
+                }
+                Edge(face.A,face.B); Edge(face.B,face.C); Edge(face.C,face.A);
+                return (low,high);
+            }
+            var x = Interval(a,b);
+            var y = Interval(b,a);
+            return Mathf.Min(x.high,y.high)-Mathf.Max(x.low,y.low) > tolerance;
+        }
+
         private static bool Intersects(in Triangle a, in Triangle b, float tolerance)
         {
             if (Separates(a, b, a.Normal, tolerance) || Separates(a, b, b.Normal, tolerance)) return false;
@@ -185,7 +213,7 @@ namespace SceneReplay.Unity.Editor
                         tests++;
                         if (!Intersects(first, second, tolerance)) continue;
                         contacts++;
-                        if (Cuts(first, second, tolerance) && Cuts(second, first, tolerance)) crossings++;
+                        if (Crosses(first, second, tolerance)) crossings++;
                         if (samples.Count < 3) samples.Add(new JArray(first.Index, second.Index));
                     }
                 }

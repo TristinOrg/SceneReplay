@@ -14,7 +14,7 @@ python tools/scenereplay.py scene-hybrid -o lamp-map.json
 
 - `mode=parametric` 表示可编辑部件。找到 `lowpoly/extruded-profile` 的 ID，修改下方示例的 nodeId。
 - `mode=original` 表示保留源几何。对应目标在 `target` 或该条记录的 `id` 中。保留部分使用原始顶点缓冲和对应的三角索引，可能含有未使用的顶点。区域编号依赖源三角面顺序，重新导入后请重新读取映射。
-- 若模型只有蒙皮网格，当前流程会拒绝处理。骨骼、动画、脚本和完整的渲染器设置均不属于当前静态模型重建范围。
+- 若选中层级含有蒙皮渲染器，当前流程会拒绝处理。骨骼、动画、脚本和完整的渲染器设置均不属于当前静态模型重建范围。
 
 将以下任务保存为 `lamp-task.json`。它把支架的拉伸深度改为 0.025 个局部单位，单位比例为 1 时对应 2.5 厘米。
 
@@ -30,5 +30,7 @@ python tools/scenereplay.py scene-export lamp.glb
 ```
 
 任务中的 minSilhouetteIoU 要求等距、正面、顶部和右侧四幅轮廓的交并比都不低于 0.85。任务通过后，请在 Unity 保存场景，以便下次继续编辑。自动验收依据可见性、支撑和包围盒等指标，不能替代人工检查。若结果中出现重叠警告，可用 `scene-contacts` 补充检查三角面接触。GLB 用于交付几何，后续参数编辑依赖 Unity 工程和绑定信息。
+
+本样例的包围盒检查会报告灯罩与支架重叠、灯罩下方有间隙。灯罩从上方悬挂，轴对齐包围盒无法描述这种装配关系。请结合 `lamp-contacts.json` 阅读结果。contactPairs 统计接触的三角面组合，transversePairs 还要求双方都跨越对方平面，且两条截线的重叠长度大于容差。仅端点相触不计为穿插。
 
 执行 `python tools/test_unity.py --editor "<Unity.exe 路径>" --agent-smoke` 可在临时项目中验证导入、任务执行、持久化、重启和导出。

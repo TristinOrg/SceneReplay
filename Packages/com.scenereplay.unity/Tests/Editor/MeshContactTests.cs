@@ -36,6 +36,15 @@ namespace SceneReplay.Unity.Tests
         private JObject Scan() => JObject.Parse(UnityMeshContacts.Scan(root));
 
         [Test]
+        public void PointContactAcrossTwoStraddledPlanesIsNotPenetration()
+        {
+            second = Add(new(0.5f,1.5f,-1),new(0.5f,1.5f,1),new(0.5f,2.5f,0));
+            var pair = Scan()["pairs"][0];
+            Assert.AreEqual(1,(int)pair["contactPairs"]);
+            Assert.AreEqual(0,(int)pair["transversePairs"]);
+        }
+
+        [Test]
         public void ReportsClosedSolidContainmentSeparatelyFromSurfaceContact()
         {
             var box = GameObject.CreatePrimitive(PrimitiveType.Cube);

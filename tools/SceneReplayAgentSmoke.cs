@@ -145,7 +145,10 @@ public static class SceneReplayAgentSmoke
         var geometry = Run("scene-geometry",source:"query.json");
         if (Mathf.Abs((float)geometry["geometry"]["parameters"]["profileDepth"]-0.025f) > 1e-5f)
             throw new Exception("Profile depth lost on reload.");
-        File.WriteAllText("lamp-contacts.json",Run("scene-contacts").ToString());
+        var contacts = Run("scene-contacts");
+        File.WriteAllText("lamp-contacts.json",contacts.ToString());
+        if ((int)contacts["total"] != 2 || contacts["pairs"].Any(p => (int)p["transversePairs"] > 0))
+            throw new Exception("Expected two lamp joints without transverse crossings: " + contacts);
         Run("scene-review","lamp.png");
         Run("scene-export","lamp.glb");
         Debug.Log("AGENT_PASS Restore");
