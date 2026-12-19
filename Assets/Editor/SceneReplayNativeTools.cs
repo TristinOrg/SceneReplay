@@ -1,0 +1,152 @@
+using System;
+using MCPForUnity.Editor.Helpers;
+using MCPForUnity.Editor.Tools;
+using Newtonsoft.Json.Linq;
+using SceneReplay.Unity.Editor;
+using UnityEditor;
+using UnityEngine;
+
+namespace SceneReplay.Integration.Editor
+{
+    // Keep provider-specific attributes outside the standalone Unity package.
+    internal static class NativeRequest
+    {
+        internal static object Run(Func<GameObject,JToken> action)
+        {
+            try
+            {
+                var data = action(Selection.activeGameObject);
+                if (data?["accepted"]?.Type == JTokenType.Boolean && !(bool)data["accepted"])
+                    return new ErrorResponse("Task rolled back",data);
+                return new SuccessResponse("SceneReplay",data);
+            }
+            catch (Exception e)
+            {
+                return new ErrorResponse(e.Message,SceneReplayAutomationBridge.DescribeFailure(e));
+            }
+        }
+
+        internal static string Text(JObject input,string key)
+        {
+            var token = input?[key];
+            if (token?.Type != JTokenType.String || string.IsNullOrWhiteSpace((string)token) || ((string)token).Length > 500000)
+                throw new ArgumentException("Expected bounded text for " + key);
+            return (string)token;
+        }
+
+        internal static JObject Task(GameObject root,string json)
+        {
+            var request = JObject.Parse(json);
+            if (request["png"] != null) throw new ArgumentException("Use local scene-review for file output.");
+            return UnityModelTask.Run(root,json);
+        }
+    }
+
+    [McpForUnityTool("scenereplay_status", Description = "Read the current Unity project and active selection before editing.")]
+    public static class SceneReplayStatus
+    {
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => new JObject { ["project"] = Application.dataPath, ["selection"] = root?.name });
+    }
+
+    [McpForUnityTool("scenereplay_bind", Description = "Bind the selected native Unity hierarchy. Creates undoable identifiers.")]
+    public static class SceneReplayBind
+    {
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => JObject.Parse(UnityNativeBinding.Bind(root)));
+    }
+
+    [McpForUnityTool("scenereplay_regions", Description = "Inspect geometry and inferred roles of one selected static mesh.")]
+    public static class SceneReplayRegions
+    {
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnityMeshRegions.Inspect(root));
+    }
+
+    [McpForUnityTool("scenereplay_fit_report", Description = "Rank primitive and profile candidates for the selected static mesh.")]
+    public static class SceneReplayFitReport
+    {
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnityPrimitiveFit.Run(root,report:true));
+    }
+
+    [McpForUnityTool("scenereplay_hybrid", Description = "Create and select a separate hybrid reconstruction. Preserves unmatched regions.")]
+    public static class SceneReplayHybrid
+    {
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnityHybridRecovery.Create(root));
+    }
+
+    [McpForUnityTool("scenereplay_geometry", Description = "Inspect a nodeId or preview edits to geometry. Returns a ticket, never applies.")]
+    public static class SceneReplayGeometry
+    {
+        public class Parameters
+        {
+            [ToolParameter("JSON string with nodeId or edits array")]
+            public string json { get; set; }
+        }
+
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => JObject.Parse(UnityGeometryEdit.Run(root,NativeRequest.Text(input,"json"))));
+    }
+
+    [McpForUnityTool("scenereplay_graph", Description = "Preview affine dependency links. Returns a ticket for apply.")]
+    public static class SceneReplayGraph
+    {
+        public class Parameters
+        {
+            [ToolParameter("JSON string with links array of from and to nodeId/parameter, optional scale and offset")]
+            public string json { get; set; }
+        }
+
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnityParameterGraph.Preview(root,NativeRequest.Text(input,"json")));
+    }
+
+    [McpForUnityTool("scenereplay_graph_read", Description = "Read the selected model dependency links.")]
+    public static class SceneReplayGraphRead
+    {
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnityParameterGraph.Read(root));
+    }
+
+    [McpForUnityTool("scenereplay_apply", Description = "Apply one preview ticket to the same selection, with Unity Undo.")]
+    public static class SceneReplayApply
+    {
+        public class Parameters
+        {
+            [ToolParameter("Single-use ticket from geometry or graph")]
+            public string ticket { get; set; }
+        }
+
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => new JObject { ["changed"] = UnityEditPreview.Apply(root,NativeRequest.Text(input,"ticket")) });
+    }
+
+    [McpForUnityTool("scenereplay_score", Description = "Inspect quality and visibility of a bound hierarchy.")]
+    public static class SceneReplayScore
+    {
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnityQualityBaseline.Capture(root));
+    }
+
+    [McpForUnityTool("scenereplay_task", Description = "Execute validated modeling steps with visual rollback. Applies changes on success.")]
+    public static class SceneReplayTask
+    {
+        public class Parameters
+        {
+            [ToolParameter("JSON string with steps array of one-action objects and optional minScore or minSilhouetteIoU")]
+            public string json { get; set; }
+        }
+
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => NativeRequest.Task(root,NativeRequest.Text(input,"json")));
+    }
+
+    [McpForUnityTool("scenereplay_context", Description = "Read compact context for the active model.")]
+    public static class SceneReplayContext
+    {
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => JObject.Parse(UnityAgentContext.Read(root,null,null,0,4096,64)));
+    }
+}

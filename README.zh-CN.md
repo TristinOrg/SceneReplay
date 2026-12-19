@@ -10,6 +10,8 @@
 
 [混合重建台灯示例与验收流程](Docs/AI/HybridRecovery.zh-CN.md)
 
+[原生 MCP 工具与参数依赖图](Docs/AI/NativeMCP.zh-CN.md)
+
 **面向多种游戏引擎的可编辑 3D 资产语义中间层。**
 
 <p align="center">

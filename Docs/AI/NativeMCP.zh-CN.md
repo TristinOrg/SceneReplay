@@ -1,0 +1,46 @@
+# SceneReplay 原生 MCP 建模工具
+
+本仓库的 Unity 工程在 `Assets/Editor/SceneReplayNativeTools.cs` 注册项目级工具，使用清单锁定的 Coplay Unity MCP 10.1.0。只安装 SceneReplay 的 UPM 包不会自动安装这层集成。工具直接调用 Unity 编辑器内的 C# 实现，无须通过命令行生成 request.json。
+
+## 调用流程
+
+连接 Coplay 后重新获取工具列表。先调用 `scenereplay_status` 核对工程目录和选中对象，多开编辑器时必须确认目标实例。下面的名称均省略 `scenereplay_` 前缀。
+
+| 工具 | 行为 |
+| --- | --- |
+| status、context | 读取工程、当前选择和紧凑上下文 |
+| bind | 将普通场景对象绑定到可编辑 ID |
+| regions、fit_report | 分析单个静态网格，查看重建候选、误差和保留理由 |
+| hybrid | 创建并选中混合副本，保留无法拟合的部件 |
+| geometry | 传入 nodeId 查询几何，或传入 edits 预览修改 |
+| graph、graph_read | 预览安装参数关系，或读取当前依赖图 |
+| apply | 消费单次票据，写入对应预览 |
+| score | 读取质量分数、隐藏部件和放置问题 |
+| task | 自动应用多步任务并验收，失败回滚。MCP 不接受 PNG 路径 |
+
+## 依赖传播示例
+
+假设三个四棱台的源 ID 依次为 a、b、c。调用 graph 时把以下内容编码成一个 JSON 字符串，放在参数 `json` 里。geometry 和 task 采用相同的传参方式。
+
+```json
+{"links":[
+  {"from":"b/topWidth","to":"c/topDepth","offset":0.1},
+  {"from":"a/topWidth","to":"b/topWidth","scale":0.5}
+]}
+```
+
+核对预览，调用 apply 并传入返回的 ticket 字符串。接着用 geometry 预览以下修改。
+
+```json
+{"edits":[{"nodeId":"a","parameters":{"topWidth":1.2}}]}
+```
+
+应得到三条修改。应用后，b 的 topWidth 为 0.6，c 的 topDepth 为 0.7。geometry 传入 `{"nodeId":"c"}` 即可回读。手动修改被驱动参数、重复驱动、生成循环或超出参数范围都会报错。安装空的 links 数组可解除关系。保存 Unity 场景来保留依赖，几何历史恢复和整模重新生成前需要先解除。
+
+## 在隔离工程验证
+
+使用与仓库锁文件一致的 Coplay 源码。在 Server 目录运行 `uv sync --frozen --no-dev`，再用该虚拟环境的 Python 从 SceneReplay 根目录执行以下命令。project 必须为新的临时目录，测试会保留日志。
+
+```text
+python tools/test_mcp.py --editor <Unity.exe> --provider <MCPForUnity目录> --server <mcp-for-unity可执行文件> --project <临时工程路径>
+```
