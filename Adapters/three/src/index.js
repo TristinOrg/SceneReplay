@@ -6,6 +6,7 @@ import {
 } from './geometries.js';
 import { applyPatchToDefinition } from './patch.js';
 
+const instanceAxes = new WeakMap();
 const compilationOptionsByRoot = new WeakMap();
 const sourceDefinitionsByRoot = new WeakMap();
 
@@ -43,7 +44,7 @@ export function compileShapeDefinition(definition, options = {}) {
 
 /** Applies an engine-neutral semantic patch atomically and preserves compatible Object3D identities. */
 export function applyShapePatch(compiledRoot, patch, options = {}) {
-  collectCompiledNodes(compiledRoot);
+  const live = collectCompiledNodes(compiledRoot);
   const state = compiledRoot.userData.sceneReplay;
   const sourceDefinition = sourceDefinitionsByRoot.get(compiledRoot);
   if (!sourceDefinition) throw new Error('The compiled hierarchy has no retained source definition for patching.');
@@ -51,6 +52,23 @@ export function applyShapePatch(compiledRoot, patch, options = {}) {
   const gameMetadata = options.gameMetadata ?? state.gameMetadata;
   const currentOptions = compilationOptionsByRoot.get(compiledRoot) ?? {};
   const nextOptions = { ...currentOptions, ...options, gameMetadata };
+  if (!Object.keys(options).length && patch.operations.every(isLocalEdit)) {
+    validateDefinition(nextDefinition);
+    const nextNodes = collectDefinitionNodes(nextDefinition);
+    const dirty = new Set(patch.operations.map(op => op.nodeId));
+    const previous = collectDefinitionNodes(sourceDefinition);
+    for (const object of live.values()) {
+      const id = sourceNodeId(object);
+      if (!dirty.has(id)) continue;
+      const before = previous.get(id);
+      const after = nextNodes.get(id);
+      const axis = instanceAxes.get(object) ?? 'none';
+      if (before.name !== after.name) applyName(object, after, axis);
+      if (jsonSignature(before.transform) !== jsonSignature(after.transform)) applyTransform(object, after, axis);
+    }
+    sourceDefinitionsByRoot.set(compiledRoot, nextDefinition);
+    return compiledRoot;
+  }
   const nextRoot = compileShapeDefinition(nextDefinition, {
     ...nextOptions,
   });
@@ -98,7 +116,8 @@ function validateDefinition(definition) {
   if (!definition.root) throw new Error('Shape definition root is required.');
   const ids = new Set();
   const instanceIds = new Set();
-  const visit = (node, path, inheritedSuffixes) => {
+  const visit = (node, path, inheritedSuffixes, depth = 1) => {
+    if (depth > 64 || ids.size >= 4096) throw new Error(`${path}: hierarchy budget exceeded.`);
     if (!node || typeof node !== 'object') throw new Error(`${path}: node is required.`);
     if (typeof node.id !== 'string' || !node.id.trim()) throw new Error(`${path}.id: stable node ID is required.`);
     if (ids.has(node.id)) throw new Error(`${path}.id: duplicate node ID '${node.id}'.`);
@@ -129,12 +148,13 @@ function validateDefinition(definition) {
     const suffixes = node.mirrorAxis && node.mirrorAxis !== 'none'
       ? inheritedSuffixes.flatMap(suffix => [suffix, mirrorSuffix(suffix, node.mirrorAxis)])
       : inheritedSuffixes;
+    if (instanceIds.size + suffixes.length > 8192) throw new Error(`${path}: instance budget exceeded.`);
     for (const suffix of suffixes) {
       const id = node.id + suffix;
       if (instanceIds.has(id)) throw new Error(`${path}.id: duplicate instance ID '${id}'.`);
       instanceIds.add(id);
     }
-    node.children?.forEach((child, index) => visit(child, `${path}.children[${index}]`, suffixes));
+    node.children?.forEach((child, index) => visit(child, `${path}.children[${index}]`, suffixes, depth + 1));
   };
 
   visit(definition.root, '$.root', ['']);
@@ -364,17 +384,9 @@ function compileNodeInstances(node, style, options, idSuffix = '') {
 
 function compileNode(node, style, options, idSuffix, mirrorAxis = 'none') {
   const object = createObject(node, style, options);
-  const baseName = node.name || node.id;
-  object.name = mirrorAxis === 'none' ? baseName : `${baseName} (Mirror ${mirrorAxis.toUpperCase()})`;
-  object.position.set(node.transform.position.x, node.transform.position.y, node.transform.position.z);
-  object.rotation.copy(new Euler(
-    degreesToRadians(node.transform.eulerAngles.x),
-    degreesToRadians(node.transform.eulerAngles.y),
-    degreesToRadians(node.transform.eulerAngles.z),
-    'XYZ',
-  ));
-  object.scale.set(node.transform.scale.x, node.transform.scale.y, node.transform.scale.z);
-  if (mirrorAxis !== 'none') applyMirrorTransform(object, mirrorAxis);
+  instanceAxes.set(object, mirrorAxis);
+  applyName(object, node, mirrorAxis);
+  applyTransform(object, node, mirrorAxis);
   object.userData.sceneReplay = {
     id: `${node.id}${idSuffix}`,
     sourceId: node.id,
@@ -447,6 +459,7 @@ function materializeObject(next, existing, currentDefinitions, nextDefinitions, 
   let result = next;
   if (current && current.constructor === next.constructor) {
     existing.delete(key);
+    instanceAxes.set(current, instanceAxes.get(next));
     current.parent?.remove(current);
     syncObject(
       current,
@@ -540,4 +553,26 @@ function jsonSignature(value) {
 
 function cloneJson(value) {
   return JSON.parse(JSON.stringify(value));
+}
+
+function isLocalEdit(operation) {
+  return operation.kind === 'updateNode' &&
+    Object.keys(operation.update).every(key => key === 'name' || key === 'transform');
+}
+
+function applyName(object, node, mirrorAxis) {
+  const baseName = node.name || node.id;
+  object.name = mirrorAxis === 'none' ? baseName : `${baseName} (Mirror ${mirrorAxis.toUpperCase()})`;
+}
+
+function applyTransform(object, node, mirrorAxis) {
+  object.position.set(node.transform.position.x, node.transform.position.y, node.transform.position.z);
+  object.rotation.copy(new Euler(
+    degreesToRadians(node.transform.eulerAngles.x),
+    degreesToRadians(node.transform.eulerAngles.y),
+    degreesToRadians(node.transform.eulerAngles.z),
+    'XYZ',
+  ));
+  object.scale.set(node.transform.scale.x, node.transform.scale.y, node.transform.scale.z);
+  if (mirrorAxis !== 'none') applyMirrorTransform(object, mirrorAxis);
 }

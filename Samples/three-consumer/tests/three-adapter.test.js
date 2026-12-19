@@ -342,3 +342,27 @@ test('invalid frustum dimensions and unresolved metadata node IDs are rejected',
   gameMetadata.anchors[0].nodeId = 'missing.node';
   assert.throws(() => compileShapeDefinition(definition, { gameMetadata }), /unknown node 'missing.node'/);
 });
+
+test('local edits preserve manual changes and avoid all town mesh and material churn', async () => {
+  const town = await readJson('../examples/japanese-town.json');
+  const root = compileShapeDefinition(town);
+  let disposals = 0;
+  const meshes = [];
+  root.traverse(object => {
+    if (!object.isMesh) return;
+    meshes.push(object);
+    object.geometry.addEventListener('dispose', () => disposals++);
+    object.material.addEventListener('dispose', () => disposals++);
+  });
+  assert.ok(meshes.length > 50);
+  meshes[0].position.x = 123;
+  const original = root.children[0];
+  for (let i = 0; i < 20; i++) {
+    applyShapePatch(root, { schema: 'scenereplay.patch/1.0', operations: [
+      { kind: 'updateNode', nodeId: town.root.id, update: { name: 'Town ' + i } },
+    ] });
+  }
+  assert.equal(original.name, 'Town 19');
+  assert.equal(meshes[0].position.x, 123);
+  assert.equal(disposals, 0);
+});
