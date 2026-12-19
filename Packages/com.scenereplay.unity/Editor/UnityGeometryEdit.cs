@@ -73,6 +73,8 @@ namespace SceneReplay.Unity.Editor
         {
             var target = UnityModelEdit.Resolve(model.gameObject, model, id);
             var data = model.EnumerateSemantics().FirstOrDefault(p => p.Key == target).Value;
+            if (model.IsHybrid && data?.ShapeType == ShapeTypes.Group)
+                throw new ArgumentException("shape.hybrid.protected: keep original geometry or edit a fitted node.");
             if (string.IsNullOrEmpty(data?.Geometry))
                 throw new ArgumentException($"shape.geometry.missing: regenerate '{id}' with geometry bindings.");
             return data;

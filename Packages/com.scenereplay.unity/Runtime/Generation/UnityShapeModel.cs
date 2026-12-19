@@ -14,6 +14,12 @@ namespace SceneReplay.Unity
         /// <summary>True for an existing native hierarchy without procedural source geometry.</summary>
         public bool IsImported => imported;
 
+        [SerializeField, HideInInspector] private bool hybrid;
+        /// <summary>True if regenerating this hierarchy would discard original geometry.</summary>
+        public bool IsHybrid => hybrid;
+        /// <summary>Protect a model containing retained source triangles from wholesale regeneration.</summary>
+        public void ProtectSourceGeometry() => hybrid = true;
+
         /// <summary>Refreshes the stable binding map without changing any native renderer or transform.</summary>
         public void BindNative(IReadOnlyDictionary<Transform, string> bindings)
         {

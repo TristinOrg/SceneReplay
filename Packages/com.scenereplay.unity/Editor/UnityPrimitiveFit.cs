@@ -116,6 +116,16 @@ namespace SceneReplay.Unity.Editor
             var scan = new UnityMeshRegions(root, focus);
             var group = new ShapeNode("reconstruction", "Reconstruction", ShapeTypes.Group);
             var rows = new JArray();
+            int rejected = Recover(scan,group,rows);
+            if (report) return new JObject { ["parts"] = rows, ["rejected"] = rejected };
+            if (rejected > 0) throw new ArgumentException("shape.fit.rejected: inspect scene-fit-report before reconstruction.");
+            var definition = new ShapeDefinition("Reconstruction", group);
+            new ShapeDefinitionValidator().Validate(definition);
+            return JObject.Parse(new ShapeJsonSerializer().Serialize(definition));
+        }
+
+        internal static int Recover(UnityMeshRegions scan, ShapeNode group, JArray rows)
+        {
             var materials = scan.Filter.GetComponent<MeshRenderer>()?.sharedMaterials ?? Array.Empty<Material>();
             int rejected = 0;
             foreach (var part in scan.Parts)
@@ -162,11 +172,7 @@ namespace SceneReplay.Unity.Editor
                 node.Appearance.HasColorOverride = true;
                 node.Appearance.Color = new(color.r,color.g,color.b);
             }
-            if (report) return new JObject { ["parts"] = rows, ["rejected"] = rejected };
-            if (rejected > 0) throw new ArgumentException("shape.fit.rejected: inspect scene-fit-report before reconstruction.");
-            var definition = new ShapeDefinition("Reconstruction", group);
-            new ShapeDefinitionValidator().Validate(definition);
-            return JObject.Parse(new ShapeJsonSerializer().Serialize(definition));
+            return rejected;
         }
     }
 }

@@ -109,6 +109,62 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void HybridKeepsOpenGeometryExactlyAndProtectsAgainstOverwrite()
+        {
+            var indices = mesh.GetTriangles(1).Skip(3).ToArray();
+            mesh.SetTriangles(indices,1);
+            var original = mesh.vertices;
+            var report = UnityHybridRecovery.Create(root);
+            var result = Selection.activeGameObject;
+            try
+            {
+                Assert.AreEqual(1,(int)report["parametric"],report.ToString());
+                Assert.AreEqual(1,(int)report["preserved"]);
+                var model = result.GetComponent<UnityShapeModel>();
+                Assert.IsTrue(model.IsHybrid);
+                Assert.IsTrue(model.TryGetTransform("m0.raw",out var raw));
+                var copy = raw.GetComponent<MeshFilter>().sharedMesh;
+                Assert.AreNotSame(mesh,copy);
+                CollectionAssert.AreEqual(indices,copy.GetTriangles(1));
+                Assert.IsEmpty(copy.GetTriangles(0));
+                CollectionAssert.AreEqual(original,copy.vertices);
+                CollectionAssert.AreEqual(mesh.uv,copy.uv);
+                CollectionAssert.AreEqual(mesh.normals,copy.normals);
+                Assert.Throws<ArgumentException>(() => UnityGeometryEdit.Run(result,"{'nodeId':'m0.raw'}"));
+                var edit = UnityGeometryEdit.Run(result,"{'edits':[{'nodeId':'m0.r0','type':'lowpoly/sphere'}]}");
+                UnityEditPreview.Apply(result,(string)JObject.Parse(edit)["ticket"]);
+                CollectionAssert.AreEqual(indices,copy.GetTriangles(1));
+                Undo.PerformUndo();
+            }
+            finally { Undo.PerformUndo(); }
+            Assert.IsTrue(result == null);
+            CollectionAssert.AreEqual(original,mesh.vertices);
+        }
+
+        [Test]
+        public void HybridPreservesWholeColoredMeshAndNestedTransforms()
+        {
+            mesh.colors = Enumerable.Repeat(Color.red,mesh.vertexCount).ToArray();
+            var child = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            child.transform.SetParent(root.transform,false);
+            child.transform.localPosition = Vector3.up*3;
+            child.transform.localRotation = Quaternion.Euler(0,27,0);
+            var report = UnityHybridRecovery.Create(root);
+            var result = Selection.activeGameObject;
+            try
+            {
+                Assert.AreEqual(1,(int)report["parametric"]);
+                Assert.AreEqual(2,(int)report["preserved"]);
+                var model = result.GetComponent<UnityShapeModel>();
+                Assert.IsTrue(model.TryGetTransform("m0.raw",out var raw));
+                Assert.IsTrue(model.TryGetTransform("m1",out var t));
+                Assert.AreEqual(child.transform.localToWorldMatrix,t.localToWorldMatrix);
+                CollectionAssert.AreEqual(mesh.colors,raw.GetComponent<MeshFilter>().sharedMesh.colors);
+            }
+            finally { Undo.PerformUndo(); }
+        }
+
+        [Test]
         public void TaperedBoxRecoversIndependentSectionDimensions()
         {
             var points = mesh.vertices;
