@@ -194,6 +194,10 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityMechanicalFeature.Inspect(Selection.activeGameObject,Read(request.Source)));
                 case "scene-feature":
                     return Result(true, UnityMechanicalFeature.Preview(Selection.activeGameObject,Read(request.Source)));
+                case "scene-repeat-parts":
+                    return Result(true, UnityRepeatParts.Inspect(Selection.activeGameObject));
+                case "scene-mechanical-assembly":
+                    return Result(true, UnityMechanicalAssembly.Inspect(Selection.activeGameObject));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
