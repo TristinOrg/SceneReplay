@@ -86,6 +86,8 @@ def run_document(args: argparse.Namespace) -> int:
         request["other"] = str(Path(args.other).resolve())
     if getattr(args, "argument", None):
         request["argument"] = args.argument
+    if args.command == "scene-relate":
+        request.update(reference=args.reference, tolerance=args.tolerance)
     if args.command == "scene-query":
         request.update(offset=args.offset, limit=args.limit)
     (WORK / "request.json").write_text(json.dumps(request), encoding="utf-8")
@@ -225,6 +227,12 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("other", metavar=other)
         command.add_argument("-o", "--output")
         command.set_defaults(handler=run_document)
+    relate = commands.add_parser("scene-relate", help="Compare world bounds of two model parts")
+    relate.add_argument("argument", metavar="subject")
+    relate.add_argument("reference")
+    relate.add_argument("--tolerance", type=float, default=0.001)
+    relate.add_argument("-o", "--output")
+    relate.set_defaults(handler=run_document)
     preview = commands.add_parser("scene-preview", help="Stage a patch against the selected Unity hierarchy")
     preview.add_argument("source", metavar="patch")
     preview.add_argument("-o", "--output")

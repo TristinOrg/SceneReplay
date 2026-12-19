@@ -77,6 +77,17 @@ class SceneReplayCliTests(unittest.TestCase):
                     request = json.loads((work / "request.json").read_text(encoding="utf-8"))
                     self.assertEqual(request, {"command": command, field: value})
 
+    def test_scene_relation_keeps_ids_and_tolerance(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            args = scenereplay.parser().parse_args(["scene-relate", "a", "b", "--tolerance", "0.05"])
+            with patch.object(scenereplay, "WORK", work), patch.object(
+                scenereplay, "McpClient", FakeDocumentClient
+            ), redirect_stdout(StringIO()):
+                self.assertEqual(args.handler(args), 0)
+            request = json.loads((work / "request.json").read_text(encoding="utf-8"))
+            self.assertEqual(request, {"command": "scene-relate", "argument": "a", "reference": "b", "tolerance": 0.05})
+
     def test_scene_query_forwards_filter_and_page(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

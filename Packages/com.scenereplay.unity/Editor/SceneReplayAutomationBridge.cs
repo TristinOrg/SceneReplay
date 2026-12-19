@@ -73,6 +73,9 @@ namespace SceneReplay.Unity.Editor
             ShapeJsonSerializer serializer = new();
             switch (request.Command)
             {
+                case "scene-relate":
+                    return Result(true, JToken.Parse(UnitySpatialRelations.Compare(Selection.activeGameObject,
+                        request.Argument, request.Reference, request.Tolerance)));
                 case "scene-preview":
                     return Result(true, JToken.Parse(UnityEditPreview.Preview(Selection.activeGameObject, Read(request.Source))));
                 case "scene-apply":
@@ -220,6 +223,8 @@ namespace SceneReplay.Unity.Editor
             public string Source { get; set; }
             public string Other { get; set; }
             public string Argument { get; set; }
+            public string Reference { get; set; }
+            public float Tolerance { get; set; } = 0.001f;
             public int Offset { get; set; }
             public int Limit { get; set; } = 32;
         }

@@ -64,3 +64,7 @@ The Unity runner copies the four packages into a temporary project. It rejects m
 New UnityShapeModel bindings serialize their original name, local position, rotation, scale and active state. Save the scene or prefab as usual to persist those edits. UnityShapeModelGenerator.Regenerate compares the saved baseline, current scene values and the incoming definition per stable ID. Changes to separate fields merge. Competing edits to one field, a missing baseline, changed hierarchy, extra unbound children or removal of an edited target abort replacement. Resolve the reported conflict in the old model or source and retry. A position or scale vector counts as one field.
 
 This protection applies to generated models. It does not transfer arbitrary components, materials, scripts, object references or metadata to replacements. For existing prefabs with custom components, use live edits or the prefab compiler with source metadata and keep the original asset.
+
+## Spatial comparison
+
+Run `python tools/scenereplay.py scene-relate arm torso --tolerance 0.001` with two IDs from the same selection. The result describes the first part relative to the second. It uses world-axis-aligned renderer bounds including descendants. Right, above and front mean +X, +Y and +Z. Distance is the shortest gap between boxes in Unity units. Vertical clearance compares the first bottom to the second top. Adjacent means the boxes meet within tolerance without deep overlap. Containment is inclusive. An overlapping box is a candidate for inspection, not proof of mesh intersection.
