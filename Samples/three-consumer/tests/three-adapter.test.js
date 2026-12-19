@@ -290,6 +290,27 @@ test('profile geometry gallery compiles all five advanced geometry types', async
   }
 });
 
+test('open lathe shells retain both rims and allow folded meridians only when requested', async () => {
+  const definition = await readJson('../examples/profiles.json');
+  const lathe = definition.root.children[3];
+  lathe.profile = [{ x: 1, y: 1 }, { x: 1, y: 0 }, { x: 0.8, y: 0 }, { x: 0.8, y: 1 }];
+  lathe.parameters = { radialSegments: 16 };
+  assert.throws(() => compileShapeDefinition(definition), /strictly increasing/);
+  lathe.parameters.openShell = 1;
+  const root = compileShapeDefinition(definition);
+  const mesh = root.getObjectByProperty('isMesh', true);
+  assert.ok(mesh);
+  let count;
+  root.traverse(part => {
+    if (part.isMesh && part.userData.sceneReplay.type === lathe.type) count = part.geometry.attributes.position.count;
+  });
+  assert.equal(count, 3 * 16 * 6);
+  lathe.profile = [{ x: 1, y: 0 }, { x: 2, y: 1 }, { x: 1, y: 1 }, { x: 2, y: 0 }];
+  assert.throws(() => compileShapeDefinition(definition), /simple open shell/);
+  lathe.parameters.openShell = 2;
+  assert.throws(() => compileShapeDefinition(definition), /openShell/);
+});
+
 test('profile validation rejects inconsistent cage winding and non-finite sweep paths', async () => {
   const definition = await readJson('../examples/profiles.json');
   const cage = definition.root.children[2];

@@ -99,17 +99,25 @@ export function validateLowPolyNode(node, path) {
     }
     case 'lowpoly/lathe-profile': {
       const profile = validateProfile(node.profile, 2, `${path}.profile`, false);
-      let previousHeight = Number.NEGATIVE_INFINITY;
-      profile.forEach((point, index) => {
-        if (point.x < 0 || point.y <= previousHeight) {
-          throw new Error(`${path}.profile[${index}]: lathe radii must be non-negative and heights strictly increasing.`);
-        }
-        previousHeight = point.y;
-      });
+      const open = integerParameter(node, 'openShell', 0, 0, 1, `${path}.parameters.openShell`);
+      if (!open) {
+        profile.forEach((point, index) => {
+          if (point.x < 0 || (index > 0 && point.y <= profile[index - 1].y)) {
+            throw new Error(`${path}.profile[${index}]: lathe radii must be non-negative and heights strictly increasing.`);
+          }
+        });
+      }
       const segments = integerParameter(node, 'radialSegments', 12, 3, 64, `${path}.parameters.radialSegments`);
       const smoothing = integerParameter(node, 'profileSmoothing', 0, 0, 4, `${path}.parameters.profileSmoothing`);
       validateSmoothNormals(node, path);
       assertVertexBudget(profile.length * (2 ** smoothing) * segments * 6, path);
+      if (open) {
+        if ((profile.length * (2 ** smoothing) - 1) * segments * 4 > 60000) {
+          throw new Error(`${path}: open shell exceeds Unity vertex budget.`);
+        }
+        validateOpenMeridian(profile, path);
+        if (smoothing) validateOpenMeridian(smoothOpen(profile, smoothing), path);
+      }
       break;
     }
     case 'lowpoly/profile-sweep': {
@@ -231,6 +239,27 @@ function createProfileCage(node) {
   const subdivisions = integerParameter(node, 'cageSubdivisions', 0, 0, 8);
   return createRingGeometry(interpolateRings(sections, subdivisions), sections[0].profile,
     node.parameters?.smoothNormals > 0);
+}
+
+function validateOpenMeridian(points, path) {
+  const turn = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+  const separate = (a, b, c, d) => Math.max(a, b) < Math.min(c, d) || Math.max(c, d) < Math.min(a, b);
+  const reject = () => { throw new Error(`${path}.profile: expected a simple open shell with positive radii.`); };
+  for (let i = 0; i < points.length; i++) {
+    const b = points[i];
+    if (b.x <= 0) reject();
+    if (!i) continue;
+    const a = points[i - 1];
+    if (a.x === b.x && a.y === b.y) reject();
+    const prev = points[i - 2];
+    if (prev && turn(prev, a, b) === 0 && (prev.x - a.x) * (b.x - a.x) + (prev.y - a.y) * (b.y - a.y) > 0) reject();
+    for (let j = 1; j < i - 1; j++) {
+      const c = points[j - 1];
+      const d = points[j];
+      if (separate(a.x, b.x, c.x, d.x) || separate(a.y, b.y, c.y, d.y)) continue;
+      if (turn(a, b, c) * turn(a, b, d) <= 0 && turn(c, d, a) * turn(c, d, b) <= 0) reject();
+    }
+  }
 }
 
 function createLatheProfile(node) {
