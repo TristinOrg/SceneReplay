@@ -164,6 +164,44 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void HeightGoalRetriesFromGroundAndUndoesBothAttemptsTogether()
+        {
+            Chair();
+            int count=root.scene.rootCount;
+            var report=UnitySemanticModeling.Run(root,"backrest taller 10%");
+            var copy=Selection.activeGameObject;
+            try
+            {
+                Assert.IsTrue((bool)report["accepted"],report.ToString());
+                Assert.AreEqual("quality",(string)report["attempts"][0]["reason"]);
+                Assert.AreEqual("support",(string)report["attempts"][1]["strategy"]);
+                Assert.AreEqual(count+1,root.scene.rootCount);
+                var boxes=copy.GetComponentsInChildren<MeshRenderer>().Select(r=>r.bounds).ToArray();
+                Assert.AreEqual(1.32f,boxes.Max(b=>b.size.y),0.0001f);
+                Assert.AreEqual(0,boxes.Min(b=>b.min.y),0.0001f);
+                Undo.PerformUndo();
+                Assert.AreEqual(count,root.scene.rootCount);
+            }
+            finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
+        }
+
+        [Test]
+        public void LargeAssemblyUsesTwoExactSubstepsInsteadOfDroppingGoal()
+        {
+            Chair();
+            root.transform.localScale=Vector3.one*8;
+            var report=UnitySemanticModeling.Run(root,"chair wider 20%");
+            var copy=Selection.activeGameObject;
+            try
+            {
+                Assert.IsTrue((bool)report["accepted"],report.ToString());
+                Assert.AreEqual("incremental",(string)report["attempts"][1]["strategy"]);
+                Assert.AreEqual(19.2f,copy.GetComponentsInChildren<MeshRenderer>().Max(r=>r.bounds.size.x),0.001f);
+            }
+            finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
+        }
+
+        [Test]
         public void CurvatureSeparatesCylinderCapsAndScalesAsInverseLength()
         {
             var source = GameObject.CreatePrimitive(PrimitiveType.Cylinder);

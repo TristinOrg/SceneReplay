@@ -31,11 +31,69 @@ namespace SceneReplay.Unity.Editor
             int axis = action switch { "加高" or "taller" => 1, "加深" or "deeper" => 2, _ => 0 };
             bool chair = part is "椅子" or "chair";
             if (chair && axis == 1) throw new ArgumentException("Choose seat or backrest height explicitly.");
-            var model = root.GetComponent<UnityShapeModel>();
             var resize = new JObject { ["role"]=role, ["axis"]=axis, ["includeBack"]=chair && axis==0,
                 ["factor"]=1+(action is "缩窄" or "narrower" ? -amount : amount)/100 };
-            return UnityModelTask.Run(root,new JObject { ["hybrid"]=model==null || model.IsImported,
-                ["minSilhouetteIoU"]=0.5, ["steps"]=new JArray(new JObject { ["resize"]=resize }) }.ToString());
+            return Execute(root,new JArray(new JObject { ["resize"]=resize }));
+        }
+
+        // Every candidate preserves the requested final dimensions and the same visual threshold.
+        // UnityModelTask owns rollback, including the copied hierarchy, between attempts.
+        internal static JObject Execute(GameObject root,JArray steps)
+        {
+            var model = root.GetComponent<UnityShapeModel>();
+            bool hybrid = model==null || model.IsImported;
+            var attempts = new JArray();
+            var strategies = new[] { "target", "support", "incremental" };
+            bool vertical = steps.Any(s=>(int?)s["resize"]?["axis"]==1);
+            JObject last = null;
+            foreach (string strategy in strategies)
+            {
+                if (strategy=="support" && !vertical) continue;
+                var plan = new JArray();
+                foreach (var step in steps)
+                {
+                    var copy = step.DeepClone();
+                    if (copy["resize"] is JObject resize)
+                    {
+                        if ((int)resize["axis"]==1 && strategy!="target") resize["supportAnchor"]=true;
+                        if (strategy=="incremental" && resize["factor"]!=null)
+                        {
+                            float factor=(float)resize["factor"];
+                            float first=(1+factor)/2;
+                            resize["factor"]=first;
+                            plan.Add(copy.DeepClone());
+                            resize["factor"]=factor/first;
+                        }
+                    }
+                    plan.Add(copy);
+                }
+                if (plan.Count>12) break;
+                var attempt=new JObject { ["strategy"]=strategy, ["steps"]=plan.Count };
+                attempts.Add(attempt);
+                try
+                {
+                    last=UnityModelTask.Run(root,new JObject { ["hybrid"]=hybrid,
+                        ["minSilhouetteIoU"]=0.5, ["steps"]=plan }.ToString());
+                    attempt["accepted"]=last["accepted"];
+                    attempt["minIoU"]=last["silhouetteIoU"].Min(x=>(float)x);
+                    attempt["qualityPassed"]=last["verification"]["passed"];
+                    if ((bool)last["accepted"]) break;
+                    attempt["reason"]=(bool)attempt["qualityPassed"] ? "silhouette" : "quality";
+                    // Smaller increments cannot fix a final-view mismatch.
+                    if (!vertical || strategy=="support") break;
+                }
+                catch (InvalidOperationException e) when (e.Message.StartsWith("shape.assembly.limit:",StringComparison.Ordinal)
+                    || e.Message.StartsWith("shape.assembly.overlap:",StringComparison.Ordinal))
+                {
+                    attempt["accepted"]=false;
+                    attempt["reason"]=e.Message;
+                    last=new JObject { ["accepted"]=false };
+                }
+            }
+            if (last==null) throw new ArgumentException("Plan exceeds the action budget.");
+            last["attempts"]=attempts;
+            last["requestedSteps"]=steps.Count;
+            return last;
         }
 
         internal static JObject Resize(GameObject root,JObject request)
@@ -79,10 +137,11 @@ namespace SceneReplay.Unity.Editor
             if (!assembly["links"].Any(l => (string)l["a"]==anchor || (string)l["b"]==anchor))
                 throw new ArgumentException("No supporting contacts for this role.");
             new UnityModelEdit(root,patch).Apply();
-            var fit = JObject.Parse(UnityAssembly.Fit(root,assembly.ToString(),anchor));
+            string fixedId=(bool?)request["supportAnchor"]==true ? null : anchor;
+            var fit = JObject.Parse(UnityAssembly.Fit(root,assembly.ToString(),fixedId));
             int moves = (int)fit["moves"];
             if (moves>0) UnityEditPreview.Apply(root,(string)fit["preview"]["ticket"]);
-            if ((int)JObject.Parse(UnityAssembly.Fit(root,assembly.ToString(),anchor))["moves"]!=0)
+            if ((int)JObject.Parse(UnityAssembly.Fit(root,assembly.ToString(),fixedId))["moves"]!=0)
                 throw new InvalidOperationException("Unresolved assembly constraints.");
             return new JObject { ["action"]="resize", ["scaled"]=scaled, ["moves"]=moves,
                 ["factor"]=factor, ["contacts"]=assembly["links"].Count() };
