@@ -222,7 +222,9 @@ Run `scene-vertices edit.json` with `{"region":"r0","translate":[0,0.1,0],"scale
 
 ## Reconstruct an imported model
 
-For one static MeshFilter, run `scene-fit-report` then `scene-reconstruct -o model.json`, followed by `scene-create model.json`. Use --focus ID for a specific filter. The result uses local coordinates and dimensions, independent of importer and parent transforms. Preserve the source for comparison. Each island becomes a lowpoly box, vertical cylinder or ellipsoid with yaw, per-axis scale, role and first material color. UVs, textures and rigging are outside this approximation.
+For one static MeshFilter, run `scene-fit-report` then `scene-reconstruct -o model.json`, followed by `scene-create model.json`. Use --focus ID for a specific filter. The result uses local coordinates and dimensions, independent of importer and parent transforms. Preserve the source for comparison. Each island becomes a lowpoly box, rectangular frustum, vertical cylinder or ellipsoid with yaw, per-axis scale, role and first material color. UVs, textures and rigging are outside this approximation.
+
+A centered rectangular taper produces four independent parameters (topWidth, topDepth, bottomWidth and bottomDepth). Each is relative to the corresponding overall dimension. The fit report includes these parameters for accepted frustums. Candidate orientations come from sampled side normals around the Y axis.
 
 Fits compare vertices and triangle centroids to normalized primitive surfaces. RMS must be at most 0.035, peak residual at most 0.10 and relative signed-volume magnitude error at most 0.12. These sampled residuals are dimensionless, not guaranteed distances. The entire export fails on any rejected region or unmatched directed edge. Check the report for unsupported forms or open surfaces.
 

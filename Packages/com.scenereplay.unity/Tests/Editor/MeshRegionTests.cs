@@ -73,6 +73,33 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void TaperedBoxRecoversIndependentSectionDimensions()
+        {
+            var points = mesh.vertices;
+            for (int i = 0; i < points.Length; i++)
+            {
+                var p = points[i];
+                if (p.y == 0.5f && i < points.Length/2)
+                    points[i] = new Vector3(p.x*0.6f,p.y,p.z*0.3f);
+            }
+            mesh.vertices = points;
+            var report = UnityPrimitiveFit.Run(root,report:true);
+            var row = report["parts"][0];
+            Assert.AreEqual("lowpoly/frustum",(string)row["type"],report.ToString());
+            Assert.AreEqual(0.6f,(float)row["parameters"]["topWidth"],0.0001f);
+            Assert.AreEqual(0.3f,(float)row["parameters"]["topDepth"],0.0001f);
+            var copy = UnitySceneAssets.Create(UnityPrimitiveFit.Run(root).ToString());
+            try
+            {
+                Assert.IsTrue(copy.GetComponent<UnityShapeModel>().TryGetTransform("r0",out var target));
+                var vertices = target.GetComponent<MeshFilter>().sharedMesh.vertices;
+                Assert.AreEqual(0.3f,vertices.Where(v => v.y > 0).Max(v => v.x),0.0001f);
+                Assert.AreEqual(0.5f,vertices.Where(v => v.y < 0).Max(v => v.x),0.0001f);
+            }
+            finally { Object.DestroyImmediate(copy); }
+        }
+
+        [Test]
         public void HardSurfaceEditMovesSeamCopiesOnASingleSolid()
         {
             var source = GameObject.CreatePrimitive(PrimitiveType.Cube);

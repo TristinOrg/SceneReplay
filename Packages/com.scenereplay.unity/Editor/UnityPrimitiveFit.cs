@@ -15,6 +15,7 @@ namespace SceneReplay.Unity.Editor
             internal string Type;
             internal Vector3 Center, Size;
             internal float Angle, Rms, Max, VolumeError;
+            internal Vector2 Top, Bottom;
             internal float Score => Rms + VolumeError * 0.25f;
         }
 
@@ -37,7 +38,7 @@ namespace SceneReplay.Unity.Editor
                 Edge(a,b); Edge(b,c); Edge(c,a);
                 volume += Vector3.Dot(a-origin, Vector3.Cross(b-origin,c-origin)) / 6.0;
                 var n = Vector3.Cross(b-a,c-a).normalized;
-                if (directions.Count < 8 && Mathf.Abs(n.y) < 0.001f)
+                if (directions.Count < 8 && Mathf.Abs(n.y) < 0.99f)
                     directions.Add(Mathf.RoundToInt(Mathf.Atan2(n.x,n.z)*Mathf.Rad2Deg*100) % 9000);
             }
             closed = edges.All(e => e.Value == 1 && edges.ContainsKey((e.Key.Item2,e.Key.Item1)));
@@ -52,8 +53,18 @@ namespace SceneReplay.Unity.Editor
                 if (Mathf.Min(s.x,s.y,s.z) < 0.00001f) continue;
                 var center = origin + rotation * box.center;
                 var inv = new Vector3(2/s.x,2/s.y,2/s.z);
-                double[] sums = new double[3];
-                float[] maxima = new float[3];
+                Vector2 top = Vector2.zero, bottom = Vector2.zero;
+                foreach (int i in part.Vertices)
+                {
+                    var v = Vector3.Scale(inverse * (scan.Points[i]-center),inv);
+                    var width = new Vector2(Mathf.Abs(v.x),Mathf.Abs(v.z));
+                    if (v.y > 0.9999f) top = Vector2.Max(top,width);
+                    if (v.y < -0.9999f) bottom = Vector2.Max(bottom,width);
+                }
+                bool tapered = Mathf.Min(top.x,top.y,bottom.x,bottom.y) > 0.01f &&
+                    (top-bottom).magnitude > 0.001f;
+                double[] sums = new double[4];
+                float[] maxima = new float[4];
                 int samples = 0;
                 void Accumulate(int k, float distance)
                 {
@@ -69,16 +80,21 @@ namespace SceneReplay.Unity.Editor
                     Accumulate(0, Mathf.Max(x,Mathf.Max(y,z))-1);
                     Accumulate(1, Mathf.Max(Mathf.Sqrt(x*x+z*z), y)-1);
                     Accumulate(2, p.magnitude-1);
+                    if (tapered)
+                    {
+                        var section = Vector2.Lerp(bottom,top,(p.y+1)*0.5f);
+                        Accumulate(3, Mathf.Max(y-1,Mathf.Max(x-section.x,z-section.y)));
+                    }
                 }
                 foreach (int i in part.Vertices) Sample(scan.Points[i]);
                 foreach (var f in part.Faces) Sample((scan.Points[f.a]+scan.Points[f.b]+scan.Points[f.c])/3);
                 void Consider(int k, string type, double fraction)
                 {
                     // Avoid arbitrary rotations of round cross-sections and inflated renderer AABBs.
-                    if (angle != 0 && k != 0 && Mathf.Abs(s.x-s.z) < 0.02f*Mathf.Max(s.x,s.z)) return;
+                    if (angle != 0 && (k == 1 || k == 2) && Mathf.Abs(s.x-s.z) < 0.02f*Mathf.Max(s.x,s.z)) return;
                     var candidate = new Candidate
                     {
-                        Type = type, Center = center, Size = s, Angle = angle/100f,
+                        Type = type, Center = center, Size = s, Angle = angle/100f, Top = top, Bottom = bottom,
                         Rms = (float)Math.Sqrt(sums[k]/samples), Max = maxima[k],
                         VolumeError = (float)Math.Abs(1-Math.Abs(volume)/(fraction*s.x*s.y*s.z))
                     };
@@ -87,6 +103,9 @@ namespace SceneReplay.Unity.Editor
                 Consider(0, "lowpoly/cube", 1);
                 Consider(1, "lowpoly/cylinder", Math.PI/4);
                 Consider(2, "lowpoly/sphere", Math.PI/6);
+                // Integral of the product of two linearly varying cross-section dimensions.
+                if (tapered) Consider(3, "lowpoly/frustum",
+                    (2*bottom.x*bottom.y + top.x*bottom.y + bottom.x*top.y + 2*top.x*top.y)/6.0);
             }
             return best;
         }
@@ -111,6 +130,14 @@ namespace SceneReplay.Unity.Editor
                 node.Transform.Position = new(fit.Center.x,fit.Center.y,fit.Center.z);
                 node.Transform.EulerAngles = new(0,fit.Angle,0);
                 node.Transform.Scale = new(fit.Size.x,fit.Size.y * (fit.Type == "lowpoly/cylinder" ? 0.5f : 1),fit.Size.z);
+                if (fit.Type == "lowpoly/frustum")
+                {
+                    node.Parameters["topWidth"] = fit.Top.x;
+                    node.Parameters["topDepth"] = fit.Top.y;
+                    node.Parameters["bottomWidth"] = fit.Bottom.x;
+                    node.Parameters["bottomDepth"] = fit.Bottom.y;
+                    rows.Last["parameters"] = JObject.FromObject(node.Parameters);
+                }
                 node.Appearance.ColorRole = part.Role;
                 int slot = part.Faces[0].slot;
                 var m = slot < materials.Length ? materials[slot] : null;
