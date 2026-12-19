@@ -8,6 +8,40 @@ namespace SceneReplay.Tests
     public sealed class ShapePatchApplierTests
     {
         [Test]
+        public void RepeatedUndoRedoRestoresOrderingAndAuthoredValues()
+        {
+            ShapeNode root = new("root", "Root", ShapeTypes.Group);
+            root.Add(new ShapeNode("part", "Original", ShapeTypes.Group));
+            ShapeDefinition current = new("Model", root);
+            var undo = new System.Collections.Generic.Stack<ShapePatchDocument>();
+            var redo = new System.Collections.Generic.Stack<ShapePatchDocument>();
+            ShapePatchApplier applier = new();
+            for (int i = 0; i < 50; i++)
+            {
+                ShapePatchDocument patch = new();
+                patch.Operations.Add(new() { Kind = ShapePatchOperationKind.AddNode, ParentId = "root",
+                    Node = new ShapeNode($"node-{i}", "Extra", ShapeTypes.Group), SiblingIndex = 0 });
+                patch.Operations.Add(new() { Kind = ShapePatchOperationKind.UpdateNode, NodeId = "part",
+                    Update = new ShapeNodeUpdate { Name = $"Revision {i}" } });
+                var step = applier.ApplyWithInverse(current, patch);
+                current = step.Definition;
+                undo.Push(step.InversePatch);
+            }
+            while (undo.Count > 0)
+            {
+                var step = applier.ApplyWithInverse(current, undo.Pop());
+                current = step.Definition;
+                redo.Push(step.InversePatch);
+                Assert.AreEqual(undo.Count + 1, current.Root.Children.Count);
+            }
+            Assert.AreEqual("Original", current.Root.Children[0].Name);
+            while (redo.Count > 0) current = applier.Apply(current, redo.Pop());
+            for (int i = 0; i < 50; i++) Assert.AreEqual($"node-{49 - i}", current.Root.Children[i].Id);
+            Assert.AreEqual("Revision 49", current.Root.Children[50].Name);
+            Assert.AreEqual("Original", root.Children[0].Name);
+        }
+
+        [Test]
         public void LargeHierarchyPatchBenchmark()
         {
             ShapeNode root = new("root", "Root", ShapeTypes.Group);
