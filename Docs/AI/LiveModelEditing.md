@@ -120,3 +120,13 @@ Checkpoints live in the project-local, Git-ignored UserSettings/SceneReplayHisto
 3. Review the translations and apply the preview ticket. A second fit should return zero moves. Use native Undo for the entire fit.
 
 World-axis-aligned boxes describe face contact on X, Y or Z. Offsets preserve in-plane center spacing while allowing the face distance to follow resized extents. Support points from lower to upper, side contacts from negative to positive. These are editable geometric hypotheses, not mesh proofs or physics joints. The solver is explicit, never a per-frame driver. It rejects inconsistent cycles, missing contacts, nested renderer movement, new overlaps, excessive shifts and stale previews. Limits are 512 active mesh renderers, 1,024 contacts and 64 moves. Generated stable IDs can be reused across sessions. Temporary Unity IDs cannot.
+
+## Atomic resize and assembly fit
+
+Add an optional fit object to scene-geometry to infer the current contacts first. The solver projects the replacement meshes into world space and stages all required translations alongside the geometry changes.
+
+```json
+{"edits":[{"nodeId":"base","parameters":{"topWidth":1.4}}],"fit":{"anchor":"base","tolerance":0.001,"maxCorrection":1}}
+```
+
+The anchor must belong to a contact. Review the inferred contact count and moves. Applying the ticket checks all active mesh bounds against the prediction. A failed verification rolls the group back. An empty fit object uses default anchors and limits. Omit fit for independent edits.

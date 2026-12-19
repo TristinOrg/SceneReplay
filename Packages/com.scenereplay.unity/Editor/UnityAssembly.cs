@@ -85,9 +85,22 @@ namespace SceneReplay.Unity.Editor
 
         /// <summary>Solves each connected component from an anchor and stages one verified transaction.</summary>
         public static string Fit(GameObject root, string json, string anchor = null, float maxCorrection = 1)
+            => Solve(root, json, anchor, maxCorrection, null, null);
+
+        internal static string Solve(GameObject root, string json, string anchor, float maxCorrection,
+            UnityGeometryEdit.Plan geometry, JArray changes)
         {
             UnityEditPreview.Clear();
-            var parts = Snapshot(root);
+            var original = Snapshot(root);
+            var parts = geometry == null ? original : Snapshot(root);
+            if (geometry != null)
+            {
+                var boxes = geometry.ProjectedBounds();
+                foreach (var part in parts.Values)
+                    if (boxes.TryGetValue(part.Target, out var updated)) part.Box = updated;
+                if (boxes.Keys.Any(t => !parts.Values.Any(part => part.Target == t)))
+                    throw new ArgumentException("shape.assembly.inactive: all resized parts must have active mesh renderers.");
+            }
             var doc = JObject.Parse(json, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
             if ((string)doc["schema"] != Schema || (string)doc["root"] != RootId(root) ||
                 (string)doc["basis"] != "worldAabb" || doc["links"] is not JArray links || links.Count > 1024 ||
@@ -157,12 +170,6 @@ namespace SceneReplay.Unity.Editor
                     if (part == other) continue;
                     if (other.Target.IsChildOf(t))
                         throw new InvalidOperationException("shape.assembly.nested: moving the parent would also move a renderer.");
-                    var next = part.Box;
-                    next.center = entry.Value;
-                    var remaining = other.Box;
-                    if (desired.TryGetValue(other, out var target)) remaining.center = target;
-                    if (Penetrates(next, remaining) && !Penetrates(part.Box, other.Box))
-                        throw new InvalidOperationException($"shape.assembly.overlap: '{part.Id}' would intersect '{other.Id}'.");
                 }
                 Vector3 world = t.position + shift;
                 patch.Operations.Add(new ShapePatchOperation
@@ -174,6 +181,59 @@ namespace SceneReplay.Unity.Editor
                         EulerAngles = t.localEulerAngles.ToForge(), Scale = t.localScale.ToForge()
                     } }
                 });
+            }
+            Bounds Project(Part p)
+            {
+                var box = p.Box;
+                if (desired.TryGetValue(p, out var center)) box.center = center;
+                return box;
+            }
+            var ordered = parts.Values.ToArray();
+            for (int i = 0; i < ordered.Length; i++)
+            for (int j = i + 1; j < ordered.Length; j++)
+            {
+                var a = ordered[i];
+                var b = ordered[j];
+                if (Penetrates(Project(a), Project(b)) && !Penetrates(original[a.Id].Box, original[b.Id].Box))
+                    throw new InvalidOperationException($"shape.assembly.overlap: '{a.Id}' would intersect '{b.Id}'.");
+            }
+            if (patch.Operations.Count > 64)
+                throw new InvalidOperationException("shape.assembly.limit: split the assembly into smaller selections.");
+            if (geometry != null)
+            {
+                var fields = new UnityModelEdit(root, patch);
+                foreach (var op in patch.Operations)
+                {
+                    var target = parts[op.NodeId].Target;
+                    var local = op.Update.Transform.Position;
+                    changes.Add(new JObject { ["id"] = op.NodeId, ["before"] = UnityModelInventory.Local(target)["position"],
+                        ["after"] = new JObject { ["x"] = local.X, ["y"] = local.Y, ["z"] = local.Z } });
+                }
+                var preview = JObject.Parse(UnityEditPreview.Stage(root, changes, fields.AffectedTransformCount, () =>
+                {
+                    Verify(root, original);
+                    geometry.Check();
+                    fields.Check();
+                    UnityModelEdit.Commit(() =>
+                    {
+                        geometry.Write();
+                        fields.Write();
+                        var actual = Snapshot(root);
+                        foreach (var part in parts.Values)
+                        {
+                            var expected = Project(part);
+                            var box = actual[part.Id].Box;
+                            if (Vector3.Distance(box.center, expected.center) > Epsilon ||
+                                Vector3.Distance(box.extents, expected.extents) > Epsilon)
+                                throw new InvalidOperationException("shape.assembly.verify: unexpected bounds after fit.");
+                        }
+                    });
+                    return geometry.Count + fields.ChangedCount;
+                }));
+                preview["anchors"] = anchors;
+                preview["contacts"] = links.Count;
+                preview["moves"] = patch.Operations.Count;
+                return preview.ToString(Formatting.None);
             }
             var result = new JObject { ["anchors"] = anchors, ["contacts"] = links.Count, ["moves"] = patch.Operations.Count };
             if (patch.Operations.Count > 0)

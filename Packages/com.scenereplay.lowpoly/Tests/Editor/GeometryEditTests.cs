@@ -49,6 +49,41 @@ namespace SceneReplay.LowPoly.Tests
             UnityGeometryEdit.Run(root, "{'edits':[" + edit + "]}")).ticket;
         private const string Widen = "{'nodeId':'roof','parameters':{'topWidth':2}}";
 
+        private const string ResizeAndFit = "{'edits':[{'nodeId':'roof','parameters':{'topWidth':2}}]," +
+            "'fit':{'anchor':'roof','maxCorrection':1}}";
+
+        [Test]
+        public void MeshResizeAndContactFitShareOneVerifiedUndo()
+        {
+            Filter(1).transform.localPosition = Vector3.left * 4;
+            var wall = Filter(2).transform;
+            wall.localPosition = Vector3.right;
+            var initial = Filter().sharedMesh;
+            string report = UnityGeometryEdit.Run(root, ResizeAndFit);
+            Assert.AreSame(initial, Filter().sharedMesh);
+            Assert.AreEqual(Vector3.right, wall.localPosition);
+            UnityEditPreview.Apply(root, JsonUtility.FromJson<Preview>(report).ticket);
+            Assert.AreEqual(1.5f, wall.localPosition.x, 0.001f);
+            Assert.AreEqual(2, Filter().sharedMesh.bounds.size.x, 0.001f);
+            Undo.PerformUndo();
+            Assert.AreSame(initial, Filter().sharedMesh);
+            Assert.AreEqual(Vector3.right, wall.localPosition);
+        }
+
+        [Test]
+        public void FailedFitDoesNotLeaveResizedGeometry()
+        {
+            Filter(1).transform.localPosition = Vector3.left * 4;
+            Filter(2).transform.localPosition = Vector3.right;
+            var initial = Filter().sharedMesh;
+            Assert.Throws<System.InvalidOperationException>(() =>
+                UnityGeometryEdit.Run(root, ResizeAndFit.Replace("Correction':1", "Correction':0.1")));
+            var plan = JsonUtility.FromJson<Preview>(UnityGeometryEdit.Run(root, ResizeAndFit));
+            Filter(2).transform.localPosition = Vector3.forward;
+            Assert.Throws<System.InvalidOperationException>(() => UnityEditPreview.Apply(root, plan.ticket));
+            Assert.AreSame(initial, Filter().sharedMesh);
+        }
+
         [Test]
         public void RestoreAfterReopeningUsesStableIdsAndOneUndo()
         {

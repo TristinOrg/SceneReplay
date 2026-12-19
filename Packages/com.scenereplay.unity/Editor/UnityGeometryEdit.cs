@@ -34,10 +34,22 @@ namespace SceneReplay.Unity.Editor
                 }.ToString(Formatting.None);
             }
             UnityEditPreview.Clear();
-            if (request.Count != 1 || request["edits"] is not JArray edits)
+            if (request["edits"] is not JArray edits || request.Properties().Any(p => p.Name != "edits" && p.Name != "fit"))
                 throw new ArgumentException("shape.geometry.request: supply nodeId or edits.");
             var changes = new JArray();
             var plan = new Plan(root, edits, changes);
+            if (request["fit"] != null)
+            {
+                if (request["fit"] is not JObject fit ||
+                    fit.Properties().Any(p => p.Name != "anchor" && p.Name != "maxCorrection" && p.Name != "tolerance") ||
+                    (fit["anchor"] != null && fit["anchor"].Type != JTokenType.String) ||
+                    (fit["maxCorrection"] != null && !Numeric(fit["maxCorrection"])) ||
+                    (fit["tolerance"] != null && !Numeric(fit["tolerance"])))
+                    throw new ArgumentException("shape.geometry.fit: check anchor, tolerance and maxCorrection.");
+                string assembly = UnityAssembly.Infer(root, (float?)fit["tolerance"] ?? 0.001f);
+                return UnityAssembly.Solve(root, assembly, (string)fit["anchor"],
+                    (float?)fit["maxCorrection"] ?? 1f, plan, changes);
+            }
             return UnityEditPreview.Stage(root, changes, 0, () =>
             {
                 plan.Check();
@@ -67,6 +79,8 @@ namespace SceneReplay.Unity.Editor
             private readonly UnityShapeModel model;
             private readonly List<Swap> swaps = new();
             internal int Count => swaps.Count;
+            internal Dictionary<Transform, Bounds> ProjectedBounds() =>
+                swaps.ToDictionary(s => s.Target, s => s.ProjectedBounds());
 
             internal Plan(GameObject root, JArray edits, JArray changes, bool replace = false)
             {
@@ -225,6 +239,21 @@ namespace SceneReplay.Unity.Editor
             private readonly string before, after;
             private readonly MeshCollider[] colliders;
             internal readonly Mesh Old;
+            internal Transform Target => filter.transform;
+
+            internal Bounds ProjectedBounds()
+            {
+                var local = next.bounds;
+                var m = Target.localToWorldMatrix;
+                var bounds = new Bounds(m.MultiplyPoint3x4(local.center), Vector3.zero);
+                for (int i = 0; i < 8; i++)
+                {
+                    var corner = new Vector3((i & 1) == 0 ? local.min.x : local.max.x,
+                        (i & 2) == 0 ? local.min.y : local.max.y, (i & 4) == 0 ? local.min.z : local.max.z);
+                    bounds.Encapsulate(m.MultiplyPoint3x4(corner));
+                }
+                return bounds;
+            }
 
             internal Swap(Transform target, UnityPartSemantics data, Mesh next, string after)
             {
