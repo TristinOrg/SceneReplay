@@ -181,30 +181,17 @@ namespace SceneReplay.Unity.Editor
                     {
                         int i = Array.IndexOf(new[] { "x", "y", "z" },rule.Name);
                         if (i < 0 || i == axis) throw new ArgumentException("Align only in-plane axes.");
-                        float difference = a.Box.extents[i]-b.Box.extents[i];
-                        // A fractional anchor preserves relative placement as either span changes.
-                        if (rule.Value.Type is JTokenType.Float or JTokenType.Integer)
-                        {
-                            float ratio = (float)rule.Value;
-                            if (!Finite(ratio) || Mathf.Abs(ratio) > 1)
-                                throw new ArgumentException("Expected fractional alignment in [-1,1].");
-                            delta[i] = ratio*difference;
-                            continue;
-                        }
-                        delta[i] = (string)rule.Value switch
-                        {
-                            "min" => -difference,
-                            "center" => 0,
-                            "max" => difference,
-                            _ => throw new ArgumentException("Expected min, center or max alignment.")
-                        };
                     }
+                }
+                for (int i=0;i<3;i++)
+                {
+                    var (left,right,offset)=UnityContactExpressions.Coefficients(edge,i);
+                    delta[i]=left*a.Box.size[i]+right*b.Box.size[i]+offset;
                 }
                 var span = a.Box.extents + b.Box.extents;
                 for (int i = 0; i < 3; i++)
                     if (i != axis && Mathf.Abs(delta[i]) >= span[i])
                         throw new InvalidOperationException("shape.assembly.disjoint: contact faces no longer overlap.");
-                delta[axis] = span[axis]+gap;
                 a.Links.Add((b, delta));
                 b.Links.Add((a, -delta));
             }

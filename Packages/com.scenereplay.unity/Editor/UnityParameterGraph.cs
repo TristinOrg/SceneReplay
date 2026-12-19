@@ -24,7 +24,7 @@ namespace SceneReplay.Unity.Editor
             var links = new JArray();
             var evidence = new JArray();
             var report = new JObject { ["graph"] = new JObject { ["links"] = links },
-                ["assembly"] = assembly, ["proposed"] = 0, ["evidence"] = evidence };
+                ["constraints"] = UnityContactExpressions.Describe(assembly), ["assembly"] = assembly, ["proposed"] = 0, ["evidence"] = evidence };
             var model = root.GetComponent<UnityShapeModel>();
             if ((model == null || model.IsImported) && root.GetComponentsInChildren<MeshFilter>(true).Length==1)
             {
@@ -65,6 +65,9 @@ namespace SceneReplay.Unity.Editor
                     }
                 }
             }
+            UnityContactExpressions.Propose(model,assembly,occupied,links,evidence);
+            if (links.Count+existing.Count>256 || links.Concat(existing).Select(l=>((string)l["to"]).Substring(0,((string)l["to"]).LastIndexOf('/'))).Distinct().Count()>64)
+                throw new ArgumentException("Narrow selection before inferring dependencies.");
             report["graph"]["links"] = new JArray(existing.Concat(links));
             report["proposed"] = evidence.Count;
             return report;

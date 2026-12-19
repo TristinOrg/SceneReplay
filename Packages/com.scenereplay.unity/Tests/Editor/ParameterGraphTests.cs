@@ -38,6 +38,41 @@ namespace SceneReplay.Unity.Tests
         private float Depth() => (float)JObject.Parse(UnityGeometryEdit.Run(root,"{'nodeId':'c'}"))["geometry"]["parameters"]["topDepth"];
         private void Install() => UnityEditPreview.Apply(root,(string)UnityParameterGraph.Preview(root,Chain)["ticket"]);
 
+        [TestCase(0f,2)]
+        [TestCase(0.05f,0)]
+        public void CoincidentCapsGenerateScaledEquationsAndRejectMisalignment(float offset,int expected)
+        {
+            var group = new ShapeNode("stack","Stack",ShapeTypes.Group);
+            var lower = new ShapeNode("base","Base","lowpoly/frustum");
+            lower.Parameters["topWidth"]=0.4f;
+            lower.Parameters["topDepth"]=0.7f;
+            lower.Transform.Scale=new ForgeVector3(2,1,1);
+            var upper = new ShapeNode("tip","Tip","lowpoly/frustum");
+            upper.Transform.Position=new ForgeVector3(offset,1,0);
+            upper.Transform.EulerAngles=new ForgeVector3(0,90,0);
+            upper.Parameters["bottomDepth"]=0.8f;
+            upper.Parameters["bottomWidth"]=0.7f;
+            group.Add(lower); group.Add(upper);
+            var stack=UnitySceneAssets.Create(new ShapeJsonSerializer().Serialize(new ShapeDefinition("Stack",group)));
+            try
+            {
+                var inferred=UnityParameterGraph.Infer(stack);
+                Assert.AreEqual(expected,(int)inferred["proposed"],inferred.ToString());
+                Assert.AreEqual(3,((JArray)inferred["constraints"]).Count);
+                Assert.AreEqual(0.5f,(float)inferred["constraints"][1]["terms"]["tip/size.y"]);
+                if (expected==0) return;
+                var preview=UnityParameterGraph.Preview(stack,inferred["graph"].ToString());
+                UnityEditPreview.Apply(stack,(string)preview["ticket"]);
+                var edit=JObject.Parse(UnityGeometryEdit.Run(stack,"{'edits':[{'nodeId':'base','parameters':{'topWidth':0.6}}]}"));
+                UnityEditPreview.Apply(stack,(string)edit["ticket"]);
+                float DepthNow() => (float)JObject.Parse(UnityGeometryEdit.Run(stack,"{'nodeId':'tip'}"))["geometry"]["parameters"]["bottomDepth"];
+                Assert.AreEqual(1.2f,DepthNow(),0.0001f);
+                Undo.PerformUndo();
+                Assert.AreEqual(0.8f,DepthNow(),0.0001f);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(stack); }
+        }
+
         [Test]
         public void VirtualAlternativesOnlyStageWinnerAndRespectWorstView()
         {
