@@ -239,3 +239,5 @@ Use `scene-refine request.json` with `{"region":"r2","reference":"r3","passes":5
 ## Gate edits with a baseline
 
 Run `scene-score -o baseline.json` on a bound model and `scene-regress baseline.json` after edits. A missing renderer ID, newly hidden part, new bounds/support finding or worsened magnitude above 0.001 triggers failure even when the aggregate improves. Score starts at 100, subtracts 20 per finding and 30 per unseen part divided by renderer count, and floors at zero. Uses four 256px views and at most 100 findings. It is a heuristic for placement and visibility. Intentional overlaps can be accepted by capturing a reviewed baseline.
+
+Use `scene-persist` after splitting or editing to store temporary meshes in a new asset under Assets/SceneReplay/Generated. Matching MeshColliders are updated. Save the Unity scene separately to retain references. Undo restores prior references and leaves the new asset available. Existing imported and persistent meshes are skipped.

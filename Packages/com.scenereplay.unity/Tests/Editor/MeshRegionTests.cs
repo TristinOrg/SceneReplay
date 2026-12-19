@@ -73,6 +73,26 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void PersistentCopiesRewireCollidersAndUndoLeavesAssetAvailable()
+        {
+            var collider = root.AddComponent<MeshCollider>();
+            collider.sharedMesh = mesh;
+            var result = UnityGeneratedModelAssetStore.PersistSelection(root);
+            string path = (string)result["asset"];
+            try
+            {
+                Assert.AreEqual(path, AssetDatabase.GetAssetPath(collider.sharedMesh));
+                Assert.AreSame(root.GetComponent<MeshFilter>().sharedMesh, collider.sharedMesh);
+                Assert.AreEqual(0, (int)UnityGeneratedModelAssetStore.PersistSelection(root)["changed"]);
+                Undo.PerformUndo();
+                Assert.AreSame(mesh, collider.sharedMesh);
+                Assert.AreSame(mesh, root.GetComponent<MeshFilter>().sharedMesh);
+                Assert.IsNotNull(AssetDatabase.LoadAssetAtPath<Mesh>(path));
+            }
+            finally { AssetDatabase.DeleteAsset(path); }
+        }
+
+        [Test]
         public void SilhouetteIterationsImproveAndStopAtAnExactMatch()
         {
             Chair();

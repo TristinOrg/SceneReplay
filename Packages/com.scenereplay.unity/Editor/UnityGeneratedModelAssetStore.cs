@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
+using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
 
@@ -11,6 +13,45 @@ namespace SceneReplay.Unity.Editor
     /// </summary>
     public static class UnityGeneratedModelAssetStore
     {
+        /// <summary>Persist mesh edits and split parts without writing the scene or replacing source assets.</summary>
+        public static JObject PersistSelection(GameObject root)
+        {
+            UnityModelEdit.RequireScene(root);
+            var filters = root.GetComponentsInChildren<MeshFilter>(true)
+                .Where(f => f.sharedMesh != null && !AssetDatabase.Contains(f.sharedMesh)).ToArray();
+            if (filters.Length == 0) return new JObject { ["changed"] = 0 };
+            var sources = filters.Select(f => f.sharedMesh).ToArray();
+            var colliders = root.GetComponentsInChildren<MeshCollider>(true)
+                .Where(c => c.sharedMesh != null && sources.Contains(c.sharedMesh)).ToArray();
+            string path = null;
+            try
+            {
+                UnityModelEdit.Commit(() =>
+                {
+                    Undo.RegisterCompleteObjectUndo(filters, "Persist mesh edits");
+                    if (colliders.Length > 0) Undo.RegisterCompleteObjectUndo(colliders, "Persist collision geometry");
+                    path = PersistMeshes(root);
+                    var mapping = new Dictionary<Mesh,Mesh>();
+                    for (int i = 0; i < filters.Length; i++)
+                    {
+                        mapping[sources[i]] = filters[i].sharedMesh;
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(filters[i]);
+                    }
+                    foreach (var c in colliders)
+                    {
+                        c.sharedMesh = mapping[c.sharedMesh];
+                        PrefabUtility.RecordPrefabInstancePropertyModifications(c);
+                    }
+                });
+            }
+            catch
+            {
+                if (path != null) AssetDatabase.DeleteAsset(path);
+                throw;
+            }
+            return new JObject { ["asset"] = path, ["changed"] = filters.Length, ["colliders"] = colliders.Length };
+        }
+
         private const string DefaultFolder = "Assets/SceneReplay/Generated";
 
         /// <summary>
@@ -75,7 +116,7 @@ namespace SceneReplay.Unity.Editor
                         filters[index].sharedMesh = persistent;
                 }
 
-                AssetDatabase.SaveAssets();
+                AssetDatabase.SaveAssetIfDirty(persistentMeshes[sources[0]]);
                 AssetDatabase.ImportAsset(assetPath, ImportAssetOptions.ForceSynchronousImport);
                 return assetPath;
             }

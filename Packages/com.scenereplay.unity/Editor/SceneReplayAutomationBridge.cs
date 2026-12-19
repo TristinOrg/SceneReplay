@@ -134,6 +134,8 @@ namespace SceneReplay.Unity.Editor
                     var comparison = UnityQualityBaseline.Compare(Selection.activeGameObject, Read(request.Source));
                     return Result((bool)comparison["passed"], comparison);
                 }
+                case "scene-persist":
+                    return Result(true, UnityGeneratedModelAssetStore.PersistSelection(Selection.activeGameObject));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
