@@ -253,6 +253,21 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void AgentExplainsUnrecoverableRegionsAndRestoresSelection()
+        {
+            mesh.triangles=new[]{0,1,2};
+            Selection.activeGameObject=root;
+            int count=root.scene.rootCount;
+            var report=UnityModelAgent.Run(root,"{}");
+            Assert.AreEqual(1,(int)report["diagnostics"]["counts"]["boundary"],report.ToString());
+            var item=report["diagnostics"]["examples"][0];
+            Assert.AreEqual("m0.raw",(string)item["focus"]);
+            StringAssert.Contains("winding",(string)item["next"]);
+            Assert.AreSame(root,Selection.activeGameObject);
+            Assert.AreEqual(count,root.scene.rootCount);
+        }
+
+        [Test]
         public void OneAgentCallAnalyzesThenEditsAStaticSelectionWithNoIntermediateObjects()
         {
             Chair();

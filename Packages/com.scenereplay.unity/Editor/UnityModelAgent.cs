@@ -10,6 +10,39 @@ namespace SceneReplay.Unity.Editor
     /// <summary>Inspect, recover and edit a selected static model as one reversible operation.</summary>
     public static class UnityModelAgent
     {
+        private static JObject Diagnose(JObject mapping)
+        {
+            var counts=new JObject();
+            var examples=new JArray();
+            int total=0;
+            foreach (var row in mapping["parts"].Where(p=>(string)p["mode"]=="original"))
+            {
+                string reason=(string)row["reason"];
+                string decision=(string)row["decision"];
+                var rejected=row["candidates"]?.Where(c=>c["reason"]!=null).ToArray() ?? Array.Empty<JToken>();
+                var (code,next)=reason switch
+                {
+                    "renderer or mesh layout" => ("layout","inspect renderer, blend shapes and mesh limits"),
+                    "unsupported topology" => ("topology","inspect topology and submeshes"),
+                    _ when decision?.Contains("budget")==true => ("budget","select a smaller source subtree"),
+                    _ when (bool?)row["closed"]==false => ("boundary","inspect boundary loops and winding before local deformation"),
+                    _ when rejected.Any(c=>(bool?)c["correspondence"]==false) =>
+                        ("correspondence","retain seams and edit the source vertices"),
+                    _ when reason=="material or vertex attributes" => ("attributes","preserve the original surface"),
+                    _ when (bool?)row["accepted"]==true => ("precision","retain source and inspect fit residuals"),
+                    _ => ("fit","inspect regions and local mechanical features")
+                };
+                counts[code]=((int?)counts[code] ?? 0)+1;
+                total++;
+                if (examples.Count>=32) continue;
+                examples.Add(new JObject { ["region"]=row["id"],["focus"]=row["target"]??row["id"],
+                    ["code"]=code,["evidence"]=decision??reason,["next"]=next,
+                    ["rejections"]=new JArray(rejected.Take(3).Select(c=>new JObject {
+                        ["type"]=c["type"],["reason"]=c["reason"] })) });
+            }
+            return new JObject { ["counts"]=counts,["examples"]=examples,["truncated"]=total>examples.Count };
+        }
+
         private static JObject Analyze(GameObject root)
         {
             var model=root.GetComponent<UnityShapeModel>();
@@ -99,6 +132,7 @@ namespace SceneReplay.Unity.Editor
                     root=Selection.activeGameObject;
                     var views=original.Compare(new UnityReviewRender(root,256,true));
                     trace["recoveryViews"]=new JArray(views);
+                    trace["diagnostics"]=Diagnose(mapping);
                     trace["fitted"]=mapping["parametric"];
                     trace["preserved"]=mapping["preserved"];
                     if (views.Min()<0.93f)
