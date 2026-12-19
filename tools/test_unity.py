@@ -61,6 +61,8 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
     editor_dir.mkdir(exist_ok=True)
     shutil.copy2(ROOT / "tools/SceneReplayAgentSmoke.cs", editor_dir)
     shutil.copy2(ROOT / "Samples/three-consumer/examples/japanese-town.json", project / "town.json")
+    for name in ("town-roof.json", "town-roof-name.json"):
+        shutil.copy2(ROOT / "Samples/agent" / name, project / name)
     for phase in ("Save", "Restore"):
         log = run / f"agent-{phase}.log"
         subprocess.run([

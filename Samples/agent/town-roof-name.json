@@ -1,0 +1,10 @@
+{
+  "schema": "scenereplay.patch/1.0",
+  "operations": [
+    {
+      "kind": "updateNode",
+      "nodeId": "town.building.ramen.roof.front",
+      "update": { "name": "Modified roof" }
+    }
+  ]
+}

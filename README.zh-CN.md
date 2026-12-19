@@ -99,6 +99,32 @@ if (model.TryGetTarget("robot.head.pivot", out IShapeTransformTarget head))
     head.LocalEulerAngles = new Vector3(0f, 25f, 0f);
 ```
 
+## 在 Unity 里编辑拉面店屋顶
+
+打开本工程的普通场景，保持编辑模式，连接 Unity MCP。在仓库根目录运行以下命令。若同时打开多个工程，在子命令前加 `--instance 实例名`。先用一份新场景测试，以下操作不会自动保存场景。
+
+```sh
+python tools/scenereplay.py scene-create Samples/three-consumer/examples/japanese-town.json
+python tools/scenereplay.py scene-context --filter town.building.ramen.roof --budget 2048
+python tools/scenereplay.py scene-save --label original
+python tools/scenereplay.py scene-geometry Samples/agent/town-roof.json
+```
+
+核对预览中的源 ID、顶点数和局部尺寸，把下一条命令中的 TICKET 替换成预览返回的一次性凭据。屋顶会从立方体变成顶宽 1.5 的锥台，顶宽使用网格局部单位。保留原对象、材质和已有变换。
+
+```sh
+python tools/scenereplay.py scene-apply TICKET
+python tools/scenereplay.py scene-preview Samples/agent/town-roof-name.json
+python tools/scenereplay.py scene-apply NEW_TICKET
+python tools/scenereplay.py scene-save --label modified
+python tools/scenereplay.py scene-export edited-town.glb
+python tools/scenereplay.py validate-glb edited-town.glb
+```
+
+第二次应用请使用改名预览返回的新凭据。导出路径必须尚不存在。用 `scene-history` 查询版本，再用 `scene-restore 版本ID` 预览回滚。历史只保存在本工程的 UserSettings/SceneReplayHistory 目录，换电脑前记得备份。通过 `scene-assembly -o links.json` 记录接触关系后，可在改尺寸后运行 `scene-fit links.json` 预览重新装配。约束采用世界坐标包围盒，旋转和不规则部件需要复核。
+
+无需 MCP 也能在临时工程里复验完整示例。运行 `python tools/test_unity.py --editor "Unity.exe 的完整路径" --agent-smoke`，测试完成后可在输出目录查看场景导出文件和日志。
+
 ## 面向 AI 的编辑流程
 
 SceneReplay 文档是普通的版本化 JSON。Schema 和 Core 会在适配器创建原生对象之前，验证结构、能力、ID、引用和安全限制。工具可以读取诊断信息，生成小型补丁，然后再次验证：

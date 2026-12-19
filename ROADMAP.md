@@ -177,7 +177,7 @@ MCP must remain a thin orchestration surface, not a second implementation of Sce
 
 The first live workflow supports bounded selection queries, local name and transform previews, stale-edit detection and native Unity Undo for ordinary scene instances and SceneReplay models. See [the command guide](Docs/AI/LiveModelEditing.md).
 
-Prioritize repeatable edits to existing assets. Measure unintended changes, restoration after undo, edit latency and context size per request. Unity now preserves bound field edits through regeneration, compares world bounds, stages semantic batch edits and previews conservative ground and support corrections. Next verify these workflows on production assets and extend shared replay fixtures across adapters. Keep Unreal dependent on a real consumer.
+Prioritize repeatable edits to existing assets. Measure unintended changes, restoration after undo, edit latency and context size per request. Unity now preserves bound field edits through regeneration, compares world bounds, stages semantic batch edits and previews conservative ground and support corrections. The Unity agent workflow now supports parametric mesh swaps, sparse profile updates, bounded context pages, disk checkpoints, contact inference, joint resize and fit, and live GLB export. Two separate Unity sessions exercise a Japanese Town edit and verify the restored GLB through `tools/test_unity.py --agent-smoke`. Next measure real artist workflows, interoperability on imported assets and replay across adapters. Keep Unreal dependent on a real consumer.
 
 ## Adapter and export continuation
 

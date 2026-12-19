@@ -1,0 +1,9 @@
+{
+  "edits": [
+    {
+      "nodeId": "town.building.ramen.roof.front",
+      "type": "lowpoly/frustum",
+      "parameters": { "topWidth": 1.5 }
+    }
+  ]
+}

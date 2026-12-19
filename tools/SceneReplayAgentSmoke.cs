@@ -34,14 +34,8 @@ public static class SceneReplayAgentSmoke
     public static void Save()
     {
         Create();
-        var geometry = new { edits = new[] { new { nodeId = Target, type = "lowpoly/frustum",
-            parameters = new { topWidth = 1.5 } } } };
-        File.WriteAllText("geometry.json", JObject.FromObject(geometry).ToString());
-        Run("scene-apply", (string)Run("scene-geometry", source: "geometry.json")["ticket"]);
-        var patch = new { schema = "scenereplay.patch/1.0", operations = new[] {
-            new { kind = "updateNode", nodeId = Target, update = new { name = "Modified roof" } } } };
-        File.WriteAllText("rename.json", JObject.FromObject(patch).ToString());
-        Run("scene-apply", (string)Run("scene-preview", source: "rename.json")["ticket"]);
+        Run("scene-apply", (string)Run("scene-geometry", source: "town-roof.json")["ticket"]);
+        Run("scene-apply", (string)Run("scene-preview", source: "town-roof-name.json")["ticket"]);
         var saved = Run("scene-save", "Town smoke");
         File.WriteAllText("revision.txt", (string)saved["revision"]);
         Debug.Log("AGENT_PASS Save");

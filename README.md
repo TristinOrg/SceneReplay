@@ -99,6 +99,10 @@ if (model.TryGetTarget("robot.head.pivot", out IShapeTransformTarget head))
     head.LocalEulerAngles = new Vector3(0f, 25f, 0f);
 ```
 
+## Live editing example
+
+In Edit Mode with Unity MCP connected, use `scene-create Samples/three-consumer/examples/japanese-town.json` and then `scene-geometry Samples/agent/town-roof.json` with the Python CLI. Apply the preview ticket, then try `scene-preview Samples/agent/town-roof-name.json` with a second ticket. See the [command reference](Docs/AI/LiveModelEditing.md) for focused queries, sparse coordinates, checkpoints, assembly fitting and exporting the current selection. To run the sample end to end without MCP, use `python tools/test_unity.py --editor "<Unity executable>" --agent-smoke`.
+
 ## The authoring loop
 
 SceneReplay documents are ordinary versioned JSON. Schema and Core validate structure, capabilities, IDs, references, and safety limits before an adapter allocates native objects. A tool can request diagnostics, author a small patch, and validate the result again:
