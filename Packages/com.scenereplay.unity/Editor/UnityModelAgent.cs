@@ -101,6 +101,7 @@ namespace SceneReplay.Unity.Editor
         {
             var request=JObject.Parse(json,new JsonLoadSettings { DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error });
             if ((string)request["mode"]=="apply") return UnityAgentPreview.Apply(selection,request);
+            request=UnityModelRecipe.Expand(request);
             UnityEditConversation.Resolve(selection,request);
             if ((string)request["mode"]=="preview") return UnityAgentPreview.Preview(selection,request);
             return Execute(selection,request,false);
@@ -196,6 +197,7 @@ namespace SceneReplay.Unity.Editor
                     }
                 }
                 if ((bool?)request["review"]==true) trace["review"]=UnityVisualReview.Snapshot(root);
+                if (mode=="edit") trace["recipe"]=UnityModelRecipe.Export(request);
                 if (!trial && remember && mode=="edit") UnityEditConversation.Remember(root,trace);
                 keep=!trial && (mode=="edit" || mode=="reconstruct" && recover);
                 trace["applied"]=keep;

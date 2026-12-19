@@ -295,6 +295,31 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void PortableRecipeReevaluatesRolesOnASecondChairAndRejectsVersionDrift()
+        {
+            Chair();
+            var first=UnityModelAgent.Run(root,"{'mode':'preview','instruction':'backrest taller 10%','review':true}");
+            var recipe=(JObject)first["recipe"];
+            Assert.AreEqual(2,recipe.Count);
+            Assert.AreEqual(1,(int)recipe["version"]);
+            var other=Object.Instantiate(root);
+            try
+            {
+                other.transform.localScale=Vector3.one*2;
+                var next=new JObject { ["mode"]="preview",["recipe"]=recipe };
+                var result=UnityModelAgent.Run(other,next.ToString());
+                var back=result["after"]["parts"].Single(p=>(string)p["role"]=="furniture.back");
+                Assert.AreEqual(2.64f,(float)back["size"][1],0.001f);
+                next["recipe"]["version"]=2;
+                Assert.Throws<ArgumentException>(()=>UnityModelAgent.Run(other,next.ToString()));
+                next["recipe"]["version"]=1;
+                next["recipe"]["ticket"]="invalid";
+                Assert.Throws<ArgumentException>(()=>UnityModelAgent.Run(other,next.ToString()));
+            }
+            finally { Object.DestroyImmediate(other); }
+        }
+
+        [Test]
         public void ProtectedBackrestCannotBeSilentlyScaledWithTheChair()
         {
             Chair();
