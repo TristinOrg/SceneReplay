@@ -105,7 +105,9 @@ namespace SceneReplay.Unity.Editor
         public static JObject Run(GameObject selection,string json)
         {
             var request=JObject.Parse(json,new JsonLoadSettings { DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error });
-            if ((string)request["mode"]=="character") return UnityCharacterAgent.Run(selection,request);
+            if ((string)request["mode"]=="character")
+                return (string)request["action"] is "design" or "create" or "save"
+                    ? UnityCharacterAssets.Run(selection,request) : UnityCharacterAgent.Run(selection,request);
             if (((string)request["mode"]??"analyze")=="analyze" && selection!=null &&
                 selection.GetComponentInChildren<SkinnedMeshRenderer>(true)!=null)
             {
