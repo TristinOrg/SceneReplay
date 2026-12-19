@@ -96,6 +96,42 @@ namespace SceneReplay.Unity.Editor
                 ["renderers"] = parts.Length, ["links"] = links }.ToString(Formatting.None);
         }
 
+        /// <summary>Close a small face gap by moving one part without rewriting either mesh.</summary>
+        public static JObject Seam(GameObject root,string json)
+        {
+            var request = JObject.Parse(json);
+            string fixedId = (string)request["anchor"], moving = (string)request["moving"];
+            float limit = (float?)request["maxGap"] ?? 0.01f;
+            if (!Finite(limit) || limit <= Epsilon || limit > 0.1f)
+                throw new ArgumentException("Use a gap limit above 0.0001 and at most 0.1.");
+            var doc = JObject.Parse(Infer(root,limit));
+            var link = doc["links"].SingleOrDefault(l => ((string)l["a"]==fixedId && (string)l["b"]==moving) ||
+                ((string)l["b"]==fixedId && (string)l["a"]==moving)) ?? throw new ArgumentException("No matching seam.");
+            var parts = Snapshot(root);
+            var a = parts[fixedId];
+            var b = parts[moving];
+            int axis = "xyz".IndexOf((string)link["axis"],StringComparison.Ordinal);
+            float gap = UnitySpatialRelations.SignedGap(a.Box,b.Box)[axis];
+            if (gap <= Epsilon) throw new ArgumentException("Expected a positive seam gap.");
+            var shift = Vector3.zero;
+            shift[axis] = Mathf.Sign(a.Box.center[axis]-b.Box.center[axis])*gap;
+            int remaining = 40000;
+            var first = UnityMeshContacts.Read(a.Target.GetComponent<MeshRenderer>(),ref remaining);
+            var second = UnityMeshContacts.Read(b.Target.GetComponent<MeshRenderer>(),ref remaining);
+            if ((long)first.Length*second.Length > 4000000) throw new ArgumentException("Seam comparison budget exceeded.");
+            bool Matches(UnityMeshContacts.Triangle face)
+            {
+                var moved = new UnityMeshContacts.Triangle(face.A+shift,face.B+shift,face.C+shift,face.Index);
+                return first.Any(f => UnityMeshContacts.Intersects(f,moved,1e-5f));
+            }
+            if (!second.Any(Matches)) throw new ArgumentException("No triangle contact at the fitted position.");
+            doc["links"] = new JArray(link.DeepClone());
+            var result = JObject.Parse(Fit(root,doc.ToString(),fixedId,limit+Epsilon));
+            result["gap"] = gap;
+            result["translation"] = UnityMeshRegions.Vec(shift);
+            return result;
+        }
+
         /// <summary>Solves each connected component from an anchor and stages one verified transaction.</summary>
         public static string Fit(GameObject root, string json, string anchor = null, float maxCorrection = 1)
             => Solve(root, json, anchor, maxCorrection, null, null);

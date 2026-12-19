@@ -166,6 +166,8 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityMeshRegions.Inspect(Selection.activeGameObject, request.Argument, segments:true));
                 case "scene-infer":
                     return Result(true, UnityParameterGraph.Infer(Selection.activeGameObject));
+                case "scene-seam":
+                    return Result(true, UnityAssembly.Seam(Selection.activeGameObject,Read(request.Source)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

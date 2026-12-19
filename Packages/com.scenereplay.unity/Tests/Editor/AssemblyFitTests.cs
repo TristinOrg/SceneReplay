@@ -37,6 +37,22 @@ namespace SceneReplay.Unity.Tests
         private string Preview() => (string)JObject.Parse(UnityAssembly.Fit(root, plan, Id(bottom)))["preview"]["ticket"];
 
         [Test]
+        public void SeamPreviewClosesGapWithoutReplacingMeshes()
+        {
+            var original = top.GetComponent<MeshFilter>().sharedMesh;
+            top.position += Vector3.up*0.005f;
+            var request = new JObject { ["anchor"] = Id(middle), ["moving"] = Id(top) };
+            var result = UnityAssembly.Seam(root,request.ToString());
+            Assert.AreEqual(2.005f,top.position.y,0.00001f);
+            UnityEditPreview.Apply(root,(string)result["preview"]["ticket"]);
+            Assert.AreEqual(2,top.position.y,0.00001f);
+            Assert.AreSame(original,top.GetComponent<MeshFilter>().sharedMesh);
+            Assert.Throws<ArgumentException>(() => UnityAssembly.Seam(root,request.ToString()));
+            UnityEditor.Undo.PerformUndo();
+            Assert.AreEqual(2.005f,top.position.y,0.00001f);
+        }
+
+        [Test]
         public void InfersSupportAnchorAndPreservesFractionOnResize()
         {
             middle.localScale = new Vector3(2,1,1);

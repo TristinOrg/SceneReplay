@@ -85,7 +85,7 @@ namespace SceneReplay.Unity.Editor
             return Mathf.Min(x.high,y.high)-Mathf.Max(x.low,y.low) > tolerance;
         }
 
-        private static bool Intersects(in Triangle a, in Triangle b, float tolerance)
+        internal static bool Intersects(in Triangle a, in Triangle b, float tolerance)
         {
             if (Separates(a, b, a.Normal, tolerance) || Separates(a, b, b.Normal, tolerance)) return false;
             for (int i = 0; i < 3; i++)
