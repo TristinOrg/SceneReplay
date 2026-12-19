@@ -14,6 +14,8 @@ namespace SceneReplay.Unity
         [SerializeField] private List<string>    parentIds  = new();
         [SerializeField] private List<Transform> targets    = new();
 
+        [SerializeField, HideInInspector] private List<GeneratedNodeState> generated = new();
+
         private Dictionary<string, Transform> targetsById;
         private Dictionary<string, string> parentIdsById;
 
@@ -64,6 +66,7 @@ namespace SceneReplay.Unity
             nodeIds.Add(nodeId);
             parentIds.Add(parentNodeId ?? string.Empty);
             targets.Add(target);
+            generated.Add(new GeneratedNodeState(target));
             targetsById = null;
             parentIdsById = null;
         }
@@ -89,6 +92,30 @@ namespace SceneReplay.Unity
             }
             nodeId = null;
             return false;
+        }
+
+        internal void RestoreEdits(UnityShapeModel replacement)
+        {
+            if (generated == null || generated.Count != targets.Count)
+                throw new UnityShapeGenerationException("shape.edit.baseline: original generation state is unavailable.");
+            var bound = new HashSet<Transform>(targets);
+            foreach (var child in GetComponentsInChildren<Transform>(true))
+                if (!bound.Contains(child))
+                    throw new UnityShapeGenerationException($"shape.edit.unbound: preserve additional child '{child.name}' before regenerating.");
+
+            for (int i = 0; i < targets.Count; i++)
+            {
+                string id = nodeIds[i];
+                var live = targets[i];
+                if (live == null || (live != transform &&
+                    (!TryGetTransform(parentIds[i], out var parent) || live.parent != parent)))
+                    throw new UnityShapeGenerationException($"shape.edit.hierarchy: '{id}' was deleted or reparented.");
+                if (!generated[i].Changed(live)) continue;
+                if (!replacement.TryGetTransform(id, out var next) ||
+                    !replacement.TryGetParentNodeId(id, out var nextParent) || nextParent != parentIds[i])
+                    throw new UnityShapeGenerationException($"shape.edit.target: edited node '{id}' was removed or moved.");
+                generated[i].Merge(id, live, next);
+            }
         }
 
         private void EnsureLookup()

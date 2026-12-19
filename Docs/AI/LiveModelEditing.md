@@ -40,7 +40,7 @@ python tools/scenereplay.py scene-query --filter Forearm
 
 Replace the placeholder with the actual ticket. A new preview invalidates the previous ticket. The selection must match at apply time. A modified target field, missing target or changed direct parent aborts the operation before any writes. Query again and review a fresh preview if this happens. A ticket is consumed when execution starts, even on conflict.
 
-The operation creates one native Unity Undo group and records prefab instance overrides. Scene and prefab files are never saved automatically. These are scene-instance edits. They do not rewrite the portable definition, update embedded source metadata or regenerate geometry. Use the document patch and compilation APIs for structural edits. Regeneration can overwrite live overrides.
+The operation creates one native Unity Undo group and records prefab instance overrides. Scene and prefab files are never saved automatically. These are scene-instance edits. They do not rewrite the portable definition, update embedded source metadata or regenerate geometry. Use the document patch and compilation APIs for structural edits. See the regeneration rules below.
 
 ## Resource and validation boundaries
 
@@ -58,3 +58,9 @@ python tools/test_unity.py --editor "<path-to-Unity-executable>"
 ```
 
 The Unity runner copies the four packages into a temporary project. It rejects missing suites, skipped cases and failed tests. XML and logs are retained under `Library/SceneReplayTests`. The 2,001-node benchmark reports 20 reversible document patches after warm-up. Compare repeated runs on the same host. It does not measure rendering or network round trips.
+
+## Regeneration protection
+
+New UnityShapeModel bindings serialize their original name, local position, rotation, scale and active state. Save the scene or prefab as usual to persist those edits. UnityShapeModelGenerator.Regenerate compares the saved baseline, current scene values and the incoming definition per stable ID. Changes to separate fields merge. Competing edits to one field, a missing baseline, changed hierarchy, extra unbound children or removal of an edited target abort replacement. Resolve the reported conflict in the old model or source and retry. A position or scale vector counts as one field.
+
+This protection applies to generated models. It does not transfer arbitrary components, materials, scripts, object references or metadata to replacements. For existing prefabs with custom components, use live edits or the prefab compiler with source metadata and keep the original asset.

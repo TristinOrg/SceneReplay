@@ -70,7 +70,16 @@ namespace SceneReplay.Unity
             Transform  parent            = existingTransform.parent;
             int        siblingIndex       = existingTransform.GetSiblingIndex();
             GameObject replacement        = GeneratePrepared(definition, parent);
-            replacement.transform.SetSiblingIndex(siblingIndex);
+            try
+            {
+                existingModel.RestoreEdits(replacement.GetComponent<UnityShapeModel>());
+                replacement.transform.SetSiblingIndex(siblingIndex);
+            }
+            catch
+            {
+                DestroyGeneratedObject(replacement);
+                throw;
+            }
             DestroyGeneratedObject(existingModel.gameObject);
             return replacement;
         }
