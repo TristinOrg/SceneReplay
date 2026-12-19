@@ -107,6 +107,8 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityAssetLibrary.Get(request.Argument));
                 case "library-place":
                     return Result(true, UnityAssetLibrary.Place(request.Argument));
+                case "scene-import-fbx":
+                    return Result(true, JToken.Parse(UnityNativeBinding.ImportFbx(request.Source)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

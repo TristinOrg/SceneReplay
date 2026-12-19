@@ -189,3 +189,10 @@ Accepted steps form a single Unity Undo operation. No scene save is performed.
 Entries are project-local files in `UserSettings/SceneReplayAssets`. Adding a new snapshot leaves earlier IDs intact.
 Native links resolve by Unity GUID across moves, report missing assets, and require the original project.
 The library does not capture unsaved scene overrides. Use scene-save for instance edits.
+
+## Import a standalone FBX from disk
+
+`scene-import-fbx D:/Models/Chair.fbx` copies one trusted mesh-bearing FBX to a unique path under
+`Assets/`, runs the Unity importer, and selects a linked, bound scene instance. The report includes
+the final asset path. Undo removes the instance only. No texture sidecars are copied.
+For models already in the project use `scene-bind --asset Assets/Chair.fbx` to preserve their GUID.

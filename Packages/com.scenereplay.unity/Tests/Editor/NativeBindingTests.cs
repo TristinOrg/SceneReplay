@@ -23,6 +23,46 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void ExternalFbxCopiesWithoutReplacingAnExistingProjectFile()
+        {
+            string name = Guid.NewGuid().ToString("N") + ".fbx";
+            string source = Path.Combine(Path.GetTempPath(), name);
+            string existing = "Assets/" + name;
+            string asset = null;
+            try
+            {
+                File.WriteAllText(source, Chair);
+                File.WriteAllText(existing, Chair);
+                AssetDatabase.ImportAsset(existing, ImportAssetOptions.ForceSynchronousImport);
+                var result = JObject.Parse(UnityNativeBinding.ImportFbx(source));
+                asset = (string)result["asset"];
+                root = Selection.activeGameObject;
+                Assert.AreNotEqual(existing, asset);
+                Assert.AreEqual(Chair, File.ReadAllText(source));
+                Assert.AreEqual(Chair, File.ReadAllText(asset));
+                Assert.IsTrue(PrefabUtility.IsPartOfPrefabInstance(root));
+                Assert.Greater((int)result["meshes"], 0);
+                Undo.PerformUndo();
+                Assert.IsTrue(root == null);
+                Assert.IsTrue(File.Exists(asset));
+                Assert.IsTrue(File.Exists(existing));
+            }
+            finally
+            {
+                if (!string.IsNullOrEmpty(asset)) AssetDatabase.DeleteAsset(asset);
+                AssetDatabase.DeleteAsset(existing);
+                File.Delete(source);
+            }
+        }
+
+        [Test]
+        public void ExternalImportRejectsWrongExtensionOrMissingSource()
+        {
+            Assert.Throws<ArgumentException>(() => UnityNativeBinding.ImportFbx("seat.obj"));
+            Assert.Throws<ArgumentException>(() => UnityNativeBinding.ImportFbx(Guid.NewGuid() + ".fbx"));
+        }
+
+        [Test]
         public void LibraryTracksPrefabMovesAndDeletion()
         {
             string label = Guid.NewGuid().ToString("N");

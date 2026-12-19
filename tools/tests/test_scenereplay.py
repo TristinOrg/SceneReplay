@@ -99,6 +99,7 @@ class SceneReplayCliTests(unittest.TestCase):
                     (["library-list", "--filter", "A"], {"argument": "A", "offset": 0, "limit": 32}),
                     (["library-get", "id"], {"argument": "id"}),
                     (["library-place", "id"], {"argument": "id"}),
+                    (["scene-import-fbx", "seat.fbx"], {"source": str(Path("seat.fbx").resolve())}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),

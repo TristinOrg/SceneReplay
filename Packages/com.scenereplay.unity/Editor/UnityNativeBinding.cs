@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.IO;
 using Newtonsoft.Json.Linq;
 using UnityEditor;
 using UnityEngine;
@@ -10,6 +11,34 @@ namespace SceneReplay.Unity.Editor
     /// <summary>Adopts native scene objects and linked model instances without unpacking their prefab.</summary>
     public static class UnityNativeBinding
     {
+        /// <summary>Copies a standalone FBX into a new project asset and binds its linked instance.</summary>
+        public static string ImportFbx(string source)
+        {
+            if (string.IsNullOrWhiteSpace(source) ||
+                !string.Equals(Path.GetExtension(source), ".fbx", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("shape.native.fbx: supply a local FBX file.");
+            string full = Path.GetFullPath(source);
+            if (!File.Exists(full) || new FileInfo(full).Length == 0)
+                throw new ArgumentException("shape.native.file: expected a nonempty FBX.");
+            string path = AssetDatabase.GenerateUniqueAssetPath("Assets/" + Path.GetFileName(full));
+            File.Copy(full, path, false);
+            try
+            {
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+                var model = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (model == null || AssetImporter.GetAtPath(path) is not ModelImporter ||
+                    (!model.GetComponentsInChildren<MeshFilter>(true).Any(m => m.sharedMesh != null) &&
+                    !model.GetComponentsInChildren<SkinnedMeshRenderer>(true).Any(m => m.sharedMesh != null)))
+                    throw new InvalidDataException("shape.native.mesh: no mesh in the imported FBX.");
+                return Bind(null, path);
+            }
+            catch
+            {
+                if (!AssetDatabase.DeleteAsset(path) && File.Exists(path)) File.Delete(path);
+                throw;
+            }
+        }
+
         /// <summary>Binds the selection or instantiates a project-local prefab asset. Rebinding preserves surviving IDs.</summary>
         public static string Bind(GameObject selected, string asset = null)
         {
