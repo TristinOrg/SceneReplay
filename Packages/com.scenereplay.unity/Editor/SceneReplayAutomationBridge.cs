@@ -178,6 +178,10 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnitySemanticModeling.Plan(Selection.activeGameObject,request.Argument));
                 case "scene-model":
                     return Result(true, UnitySemanticModeling.Run(Selection.activeGameObject,request.Argument));
+                case "scene-deform":
+                    return Result(true, UnitySurfaceField.Preview(Selection.activeGameObject,Read(request.Source)));
+                case "scene-field":
+                    return Result(true, UnitySurfaceField.Inspect(Selection.activeGameObject,Read(request.Source)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
