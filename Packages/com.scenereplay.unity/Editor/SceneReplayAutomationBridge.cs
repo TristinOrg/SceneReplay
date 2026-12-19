@@ -83,6 +83,17 @@ namespace SceneReplay.Unity.Editor
                 case "scene-contacts":
                     return Result(true, JToken.Parse(UnityMeshContacts.Scan(Selection.activeGameObject,
                         request.Tolerance, request.Argument)));
+                case "template":
+                {
+                    foreach (var provider in ShapeAutomationCatalogRegistry.GetProviders())
+                    {
+                        if (provider is not IParametricModelFactory factory) continue;
+                        var shape = factory.Create(request.Argument, request.Width, request.Height,
+                            request.ModelDepth, request.Rows, request.Bays);
+                        if (shape != null) return Result(true, JToken.Parse(serializer.Serialize(shape)));
+                    }
+                    throw new ArgumentException("shape.template.unknown: no provider for the requested template.");
+                }
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
@@ -264,6 +275,11 @@ namespace SceneReplay.Unity.Editor
             public string Source { get; set; }
             public string Other { get; set; }
             public string Argument { get; set; }
+            public float Width { get; set; }
+            public float Height { get; set; }
+            public float ModelDepth { get; set; }
+            public int Rows { get; set; }
+            public int Bays { get; set; }
             public string Focus { get; set; }
             public int Budget { get; set; } = 4096;
             public int Depth { get; set; } = 64;

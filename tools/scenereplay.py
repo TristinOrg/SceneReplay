@@ -86,6 +86,8 @@ def run_document(args: argparse.Namespace) -> int:
         request["other"] = str(Path(args.other).resolve())
     if getattr(args, "argument", None):
         request["argument"] = args.argument
+    if args.command == "template":
+        request.update(width=args.width, height=args.height, modelDepth=args.depth, rows=args.rows, bays=args.bays)
     if args.command == "scene-export":
         request["argument"] = str(Path(args.argument).resolve())
         if args.output and Path(args.output).resolve() == Path(request["argument"]):
@@ -268,6 +270,14 @@ def parser() -> argparse.ArgumentParser:
     cmd = commands.add_parser("scene-contacts")
     cmd.add_argument("--focus", dest="argument", help="One visible mesh ID")
     cmd.add_argument("--tolerance", type=float, default=0.00001)
+    cmd.add_argument("-o", "--output")
+    cmd.set_defaults(handler=run_document)
+    cmd = commands.add_parser("template")
+    cmd.add_argument("argument", choices=["house", "chair", "table", "bookshelf"])
+    for dimension in ("width", "height", "depth"):
+        cmd.add_argument("--" + dimension, type=float, default=0)
+    cmd.add_argument("--rows", type=int, default=0)
+    cmd.add_argument("--bays", type=int, default=0)
     cmd.add_argument("-o", "--output")
     cmd.set_defaults(handler=run_document)
     create = commands.add_parser("scene-create", help="Create and select a new model from ShapeDefinition JSON")

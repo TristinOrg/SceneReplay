@@ -9,7 +9,7 @@ namespace SceneReplay.LowPoly.Editor
     [InitializeOnLoad]
     public sealed class LowPolyAutomationCatalogProvider :
         IShapeAutomationCatalogProvider,
-        IShapeAutomationModelCompiler
+        IShapeAutomationModelCompiler, IParametricModelFactory
     {
         static LowPolyAutomationCatalogProvider()
         {
@@ -40,6 +40,10 @@ namespace SceneReplay.LowPoly.Editor
             });
             return generator.Generate(definition);
         }
+
+        /// <inheritdoc />
+        public ShapeDefinition Create(string kind, float width, float height, float depth, int rows, int bays) =>
+            LowPolyParametricModels.Create(kind, width, height, depth, rows, bays);
 
         private static bool Supports(ShapeNode node)
         {

@@ -90,6 +90,8 @@ class SceneReplayCliTests(unittest.TestCase):
                     (["scene-unbind"], {}),
                     (["scene-recognize"], {"offset": 0, "limit": 32}),
                     (["scene-contacts", "--focus", "a"], {"argument": "a", "tolerance": 0.00001}),
+                    (["template", "house", "--height", "8", "--rows", "2"], {"argument": "house",
+                        "width": 0, "height": 8, "modelDepth": 0, "rows": 2, "bays": 0}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),
