@@ -9,7 +9,7 @@ namespace SceneReplay.Unity.Editor
     /// <summary>Tests actual world-space triangles, including coplanar contacts, without creating colliders.</summary>
     public static class UnityMeshContacts
     {
-        private readonly struct Triangle
+        internal readonly struct Triangle
         {
             internal readonly Vector3 A, B, C, Normal;
             internal readonly Bounds Box;
@@ -71,7 +71,7 @@ namespace SceneReplay.Unity.Editor
             return true;
         }
 
-        private static Triangle[] Read(Renderer renderer, ref int remaining)
+        internal static Triangle[] Read(Renderer renderer, ref int remaining)
         {
             Mesh temporary = null;
             try

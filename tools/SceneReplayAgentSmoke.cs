@@ -51,6 +51,8 @@ public static class SceneReplayAgentSmoke
         if ((string)Run("scene-query", Target)["parts"][0]["name"] != "Modified roof")
             throw new Exception("Wrong restored name.");
         Run("scene-export", "town.glb");
+        if ((int)Run("scene-review", "town.png")["renderers"] < 10)
+            throw new Exception("Incomplete visual review.");
         Undo.PerformUndo();
         if ((string)Run("scene-query", Target)["parts"][0]["name"] == "Modified roof")
             throw new Exception("Failed to undo restoration.");

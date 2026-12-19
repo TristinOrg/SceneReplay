@@ -94,6 +94,9 @@ namespace SceneReplay.Unity.Editor
                     }
                     throw new ArgumentException("shape.template.unknown: no provider for the requested template.");
                 }
+                case "scene-review":
+                    return Result(true, JToken.Parse(UnityVisualReview.Run(Selection.activeGameObject, request.Argument,
+                        request.Passes, request.Resolution, request.GroundY, request.MaxCorrection)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
@@ -275,6 +278,8 @@ namespace SceneReplay.Unity.Editor
             public string Source { get; set; }
             public string Other { get; set; }
             public string Argument { get; set; }
+            public int Passes { get; set; }
+            public int Resolution { get; set; } = 384;
             public float Width { get; set; }
             public float Height { get; set; }
             public float ModelDepth { get; set; }

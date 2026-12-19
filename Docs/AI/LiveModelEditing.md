@@ -164,3 +164,17 @@ The command does not edit meshes or inspect self-intersections within one render
 ## Parametric buildings and furniture
 
 Use `template house --width 10 --height 9 --depth 6 --rows 3 --bays 4 -o house.json` then `scene-create house.json`. Templates produce editable ShapeDefinition documents. Width, height and depth are overall dimensions in metres. Omitted or zero values select defaults. Houses and bookshelves support rows and bays. Tables and chairs support dimensions only. House floor heights and bay spacing, shelf clearance and finite dimensions are validated before scene creation. Panels, legs, posts and roof parts use stable IDs and palette roles.
+
+## Inspect visibility and iterate
+
+Run `scene-review review.png` for a read-only 2x2 geometry sheet (isometric, front, top, right).
+Use a new filename each time. `--resolution 256` sets pixels per side per view (128–512).
+The CPU depth buffer works without a GPU, uses flat first-material colors and opaque triangles,
+and samples enabled mesh and skinned renderers. It omits textures, transparency and scene lighting.
+An unseen ID may be occluded or smaller than one pixel. Disabled objects are excluded.
+Budgets are 200,000 triangles and 120 million candidate pixels per sheet.
+
+`scene-review corrected.png --iterate 2 --ground-y 0 --max-correction 0.1` opts into scene changes.
+Up to five support correction passes use quality previews. A pass must reduce the issue count,
+keep the renderer count and introduce no newly unseen IDs. The first rejected step is reverted.
+Accepted steps form a single Unity Undo operation. No scene save is performed.

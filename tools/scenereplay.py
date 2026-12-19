@@ -88,7 +88,9 @@ def run_document(args: argparse.Namespace) -> int:
         request["argument"] = args.argument
     if args.command == "template":
         request.update(width=args.width, height=args.height, modelDepth=args.depth, rows=args.rows, bays=args.bays)
-    if args.command == "scene-export":
+    if args.command == "scene-review":
+        request.update(passes=args.iterate, resolution=args.resolution, groundY=args.ground_y, maxCorrection=args.max_correction)
+    if args.command in ("scene-export", "scene-review"):
         request["argument"] = str(Path(args.argument).resolve())
         if args.output and Path(args.output).resolve() == Path(request["argument"]):
             return fail("Choose a separate path for the JSON report.")
@@ -278,6 +280,14 @@ def parser() -> argparse.ArgumentParser:
         cmd.add_argument("--" + dimension, type=float, default=0)
     cmd.add_argument("--rows", type=int, default=0)
     cmd.add_argument("--bays", type=int, default=0)
+    cmd.add_argument("-o", "--output")
+    cmd.set_defaults(handler=run_document)
+    cmd = commands.add_parser("scene-review")
+    cmd.add_argument("argument", metavar="new.png")
+    cmd.add_argument("--iterate", type=int, default=0, help="Apply up to 5 verified support fixes as one Undo group")
+    cmd.add_argument("--resolution", type=int, default=384)
+    cmd.add_argument("--ground-y", type=float, default=0)
+    cmd.add_argument("--max-correction", type=float, default=0.25)
     cmd.add_argument("-o", "--output")
     cmd.set_defaults(handler=run_document)
     create = commands.add_parser("scene-create", help="Create and select a new model from ShapeDefinition JSON")

@@ -29,7 +29,7 @@ def prepare(project: Path) -> None:
         "dependencies": {
             "com.unity.test-framework": "1.1.33",
             "com.unity.nuget.newtonsoft-json": "3.2.1",
-            **{f"com.unity.modules.{name}": "1.0.0" for name in ("physics", "jsonserialize", "animation", "imgui")},
+            **{f"com.unity.modules.{name}": "1.0.0" for name in ("physics", "jsonserialize", "animation", "imgui", "imageconversion")},
         },
         "testables": names,
     }
@@ -71,6 +71,7 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
         ], timeout=timeout, check=True)
         if f"AGENT_PASS {phase}" not in log.read_text(encoding="utf-8", errors="replace"):
             raise SystemExit(f"Smoke step did not complete. See {log}")
+    shutil.copy2(project / "town.png", run / "edited-town.png")
     asset = run / "edited-town.glb"
     shutil.copy2(project / "town.glb", asset)
     report = validate_glb(asset)
