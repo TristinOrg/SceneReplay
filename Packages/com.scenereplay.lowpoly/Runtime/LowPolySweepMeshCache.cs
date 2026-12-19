@@ -1,3 +1,4 @@
+using SceneReplay.Unity;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -54,6 +55,12 @@ namespace SceneReplay.LowPoly
                 pathSmoothing,
                 smoothNormals,
                 mesh));
+            UnityResourceCache.Retain(mesh, () =>
+            {
+                entries.RemoveAll(entry => ReferenceEquals(entry.Mesh, mesh));
+                if (entries.Count == 0 && Meshes.TryGetValue(hash, out var bucket) && ReferenceEquals(bucket, entries))
+                    Meshes.Remove(hash);
+            });
             return mesh;
         }
 

@@ -1,3 +1,4 @@
+using SceneReplay.Unity;
 using System;
 using System.Collections.Generic;
 using UnityEngine;
@@ -88,6 +89,12 @@ namespace SceneReplay.LowPoly
                 bevel,
                 bevelSegments);
             entries.Add(new(points, depth, bevel, bevelSegments, smoothing, mesh));
+            UnityResourceCache.Retain(mesh, () =>
+            {
+                entries.RemoveAll(entry => ReferenceEquals(entry.Mesh, mesh));
+                if (entries.Count == 0 && ProfileMeshes.TryGetValue(hash, out var bucket) && ReferenceEquals(bucket, entries))
+                    ProfileMeshes.Remove(hash);
+            });
             return mesh;
         }
 
@@ -140,6 +147,12 @@ namespace SceneReplay.LowPoly
                 subdivisions,
                 smoothNormals);
             entries.Add(new(points, loft, subdivisions, smoothNormals, smoothing, mesh));
+            UnityResourceCache.Retain(mesh, () =>
+            {
+                entries.RemoveAll(entry => ReferenceEquals(entry.Mesh, mesh));
+                if (entries.Count == 0 && LoftMeshes.TryGetValue(hash, out var bucket) && ReferenceEquals(bucket, entries))
+                    LoftMeshes.Remove(hash);
+            });
             return mesh;
         }
 
@@ -179,6 +192,12 @@ namespace SceneReplay.LowPoly
                 radialSegments,
                 smoothNormals);
             entries.Add(new(points, radialSegments, smoothNormals, smoothing, mesh));
+            UnityResourceCache.Retain(mesh, () =>
+            {
+                entries.RemoveAll(entry => ReferenceEquals(entry.Mesh, mesh));
+                if (entries.Count == 0 && LatheMeshes.TryGetValue(hash, out var bucket) && ReferenceEquals(bucket, entries))
+                    LatheMeshes.Remove(hash);
+            });
             return mesh;
         }
 
@@ -219,6 +238,12 @@ namespace SceneReplay.LowPoly
             CageSection[] snapshot = CopyCageSections(sections);
             Mesh          mesh     = CreateProfileCage(snapshot, subdivisions, smoothNormals, smoothing);
             entries.Add(new(snapshot, subdivisions, smoothNormals, smoothing, mesh));
+            UnityResourceCache.Retain(mesh, () =>
+            {
+                entries.RemoveAll(entry => ReferenceEquals(entry.Mesh, mesh));
+                if (entries.Count == 0 && CageMeshes.TryGetValue(hash, out var bucket) && ReferenceEquals(bucket, entries))
+                    CageMeshes.Remove(hash);
+            });
             return mesh;
         }
 
@@ -459,6 +484,11 @@ namespace SceneReplay.LowPoly
 
             mesh = create();
             Meshes.Add(key, mesh);
+            UnityResourceCache.Retain(mesh, () =>
+            {
+                if (Meshes.TryGetValue(key, out var cached) && ReferenceEquals(cached, mesh))
+                    Meshes.Remove(key);
+            });
             return mesh;
         }
 

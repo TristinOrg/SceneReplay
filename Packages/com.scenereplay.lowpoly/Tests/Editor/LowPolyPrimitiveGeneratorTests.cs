@@ -19,6 +19,37 @@ namespace SceneReplay.LowPoly.Tests
         }
 
         [Test]
+        public void EvictionPreservesSharedLiveMeshesAndCountsInactiveConsumers()
+        {
+            int original = UnityResourceCache.Capacity;
+            try
+            {
+                UnityResourceCache.Clear();
+                UnityResourceCache.Capacity = 2;
+                var generator = new UnityShapeModelGenerator(new IUnityShapeGenerator[] { new LowPolyPrimitiveGenerator() });
+                ShapeNode root = new("root", "Root", ShapeTypes.Group);
+                root.Add(CreateFrustum("a", "A", 0.45f));
+                root.Add(CreateFrustum("b", "B", 0.45f));
+                root.Add(CreateFrustum("c", "C", 0.65f));
+                root.Add(CreateFrustum("d", "D", 0.85f));
+                generatedRoot = generator.Generate(new("Model", root));
+                generatedRoot.SetActive(false);
+                var mesh = generatedRoot.transform.GetChild(0).GetComponent<MeshFilter>().sharedMesh;
+                Assert.AreEqual(2, UnityResourceCache.Count);
+                Assert.AreEqual(2, UnityResourceCache.CountReferences(mesh));
+                UnityResourceCache.Clear();
+                Assert.AreEqual(0, UnityResourceCache.Count);
+                Assert.Greater(mesh.vertexCount, 0);
+                Object.DestroyImmediate(generatedRoot);
+                Assert.AreEqual(0, UnityResourceCache.CountReferences(mesh));
+            }
+            finally
+            {
+                UnityResourceCache.Capacity = original;
+            }
+        }
+
+        [Test]
         public void GenerateCreatesRenderableCubeWithoutPhysicsDependency()
         {
             ShapeNode cube = new("cube", "Cube", LowPolyShapeTypes.Cube);

@@ -38,6 +38,11 @@ namespace SceneReplay.Unity
                 material.SetColor(BaseColorProperty, color);
 
             Materials[key] = material;
+            UnityResourceCache.Retain(material, () =>
+            {
+                if (Materials.TryGetValue(key, out var cached) && ReferenceEquals(cached, material))
+                    Materials.Remove(key);
+            });
             return material;
         }
 
@@ -66,7 +71,7 @@ namespace SceneReplay.Unity
             {
                 unchecked
                 {
-                    return ((material != null ? material.GetInstanceID() : 0) * 397) ^ color.GetHashCode();
+                    return ((ReferenceEquals(material, null) ? 0 : material.GetInstanceID()) * 397) ^ color.GetHashCode();
                 }
             }
         }
