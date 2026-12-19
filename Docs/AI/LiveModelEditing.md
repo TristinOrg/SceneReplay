@@ -136,3 +136,7 @@ The anchor must belong to a contact. Review the inferred contact count and moves
 In a regular Unity scene in Edit Mode, use `python tools/scenereplay.py scene-create Samples/three-consumer/examples/japanese-town.json`. This adds one generated model, selects it and records a creation Undo group. Use scene-context to inspect it. No scene or mesh asset is saved automatically.
 
 Run `python tools/scenereplay.py scene-export edited-town.glb` to export the selected hierarchy with its actual geometry and transforms, then `python tools/scenereplay.py validate-glb edited-town.glb`. The destination must be new. GLB is a delivery format. Keep the original definition and a local checkpoint for further edits. Persist transient meshes through the Unity asset store before saving a standalone prefab.
+
+## Full isolated workflow check
+
+Run `python tools/test_unity.py --editor "<Unity executable>" --agent-smoke`. After the normal EditMode suite, two separate Editor processes use the real menu and file bridge in a temporary project. They create the town from JSON, query one roof, change its type and name, save a checkpoint, restore it in the next process, export a GLB and exercise Undo. The Python reader checks the exported roof ID, name and width. The run directory retains the GLB and logs. This test does not require a running MCP server or test its network connection.

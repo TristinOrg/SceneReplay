@@ -53,11 +53,45 @@ def verify(path: Path) -> None:
         raise SystemExit(f"Incomplete EditMode run. Missing suites: {sorted(missing)}")
 
 
+def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None:
+    """Use two fresh Editor processes, the actual menu bridge, and an independent GLB readback."""
+    from scenereplay_glb_validate import _read_glb, validate_glb
+
+    editor_dir = project / "Assets/Editor"
+    editor_dir.mkdir(exist_ok=True)
+    shutil.copy2(ROOT / "tools/SceneReplayAgentSmoke.cs", editor_dir)
+    shutil.copy2(ROOT / "Samples/three-consumer/examples/japanese-town.json", project / "town.json")
+    for phase in ("Save", "Restore"):
+        log = run / f"agent-{phase}.log"
+        subprocess.run([
+            str(editor.resolve()), "-batchmode", "-nographics", "-projectPath", str(project),
+            "-executeMethod", f"SceneReplayAgentSmoke.{phase}", "-quit", "-logFile", str(log),
+        ], timeout=timeout, check=True)
+        if f"AGENT_PASS {phase}" not in log.read_text(encoding="utf-8", errors="replace"):
+            raise SystemExit(f"Smoke step did not complete. See {log}")
+    asset = run / "edited-town.glb"
+    shutil.copy2(project / "town.glb", asset)
+    report = validate_glb(asset)
+    if not report["valid"]:
+        raise SystemExit(report["errors"])
+    document, _ = _read_glb(asset)
+    roofs = [node for node in document["nodes"]
+             if node.get("extras", {}).get("scenereplayNodeId") == "town.building.ramen.roof.front"]
+    if len(roofs) != 1 or roofs[0]["name"] != "Modified roof":
+        raise SystemExit("Missing or ambiguous exported roof binding.")
+    primitive = document["meshes"][roofs[0]["mesh"]]["primitives"][0]
+    positions = document["accessors"][primitive["attributes"]["POSITION"]]
+    if abs(positions["max"][0] - positions["min"][0] - 1.5) > 1e-4:
+        raise SystemExit("Roof width did not survive cross-session export.")
+    print("Agent smoke passed:", report["summary"])
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--editor", type=Path, required=True)
     parser.add_argument("--results", type=Path, default=ROOT / "Library/SceneReplayTests")
     parser.add_argument("--timeout", type=int, default=900)
+    parser.add_argument("--agent-smoke", action="store_true", help="Also exercise two Editor sessions and exported GLB")
     args = parser.parse_args()
     args.results.mkdir(exist_ok=True, parents=True)
     run = Path(tempfile.mkdtemp(dir=args.results.resolve(), prefix="run-"))
@@ -74,6 +108,8 @@ def main() -> None:
             raise SystemExit(f"No results, see {run / 'unity.log'}")
         verify(result)
         process.check_returncode()
+        if args.agent_smoke:
+            exercise_agent(project, run, args.editor, args.timeout)
 
 
 if __name__ == "__main__":
