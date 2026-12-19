@@ -24,6 +24,9 @@ jobs:
       - name: Validate packages and contracts
         run: python .github/scripts/validate_repository.py
 
+      - name: Test Python automation
+        run: python -m unittest discover -s tools/tests
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
