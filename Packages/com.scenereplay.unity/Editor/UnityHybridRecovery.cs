@@ -30,7 +30,9 @@ namespace SceneReplay.Unity.Editor
         }
 
         /// <summary>Reconstruct static meshes while preserving unfitted triangles, channels and material slots.</summary>
-        public static JObject Create(GameObject root)
+        public static JObject Create(GameObject root) => Create(root,false);
+
+        internal static JObject Create(GameObject root,bool retainFeatures)
         {
             UnityModelEdit.RequireScene(root);
             if (UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage() != null ||
@@ -74,6 +76,8 @@ namespace SceneReplay.Unity.Editor
                 if (!renderer.enabled || mesh.blendShapeCount != 0 || mesh.vertexCount > 600000 ||
                     renderer.HasPropertyBlock() || slots.Length > mesh.subMeshCount)
                 { Preserve("renderer or mesh layout"); return; }
+                // A procedural extrusion may remove the source loops needed for a feature edit.
+                if (retainFeatures) { Preserve("feature editing"); return; }
                 UnityMeshRegions scan;
                 try { scan = new UnityMeshRegions(filter.gameObject,"unity:" + filter.transform.GetInstanceID()); }
                 catch (ArgumentException) { Preserve("unsupported topology"); return; }

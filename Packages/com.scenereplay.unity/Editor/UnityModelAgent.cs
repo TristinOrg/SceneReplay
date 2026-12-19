@@ -22,6 +22,7 @@ namespace SceneReplay.Unity.Editor
                 var rejected=row["candidates"]?.Where(c=>c["reason"]!=null).ToArray() ?? Array.Empty<JToken>();
                 var (code,next)=reason switch
                 {
+                    "feature editing" => ("feature","edit the original contour using the measured feature ID"),
                     "renderer or mesh layout" => ("layout","inspect renderer, blend shapes and mesh limits"),
                     "unsupported topology" => ("topology","inspect topology and submeshes"),
                     _ when decision?.Contains("budget")==true => ("budget","select a smaller source subtree"),
@@ -99,13 +100,19 @@ namespace SceneReplay.Unity.Editor
         {
             var request=JObject.Parse(json,new JsonLoadSettings { DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error });
             string mode=(string)request["mode"] ?? "analyze";
+            var geometric=request["goal"] as JObject;
+            bool retain=UnityAgentGoal.Retain(geometric);
             if (selection==null || mode is not ("analyze" or "reconstruct" or "edit") ||
-                request.Properties().Any(p=>p.Name is not ("mode" or "instruction" or "review" or "minSilhouetteIoU")) ||
+                request.Properties().Any(p=>p.Name is not ("mode" or "instruction" or "review" or "minSilhouetteIoU" or "goal" or "mechanical")) ||
                 request["review"]!=null && request["review"].Type!=JTokenType.Boolean ||
-                (mode=="edit" ? request["instruction"]?.Type!=JTokenType.String :
+                request["mechanical"]!=null && (mode!="analyze" || request["mechanical"].Type!=JTokenType.Boolean) ||
+                request["goal"]!=null && (geometric==null || request["instruction"]!=null || mode!="edit") ||
+                request["minSilhouetteIoU"]!=null && (request["minSilhouetteIoU"].Type is not (JTokenType.Float or JTokenType.Integer)
+                    || !float.IsFinite((float)request["minSilhouetteIoU"]) || (float)request["minSilhouetteIoU"]<0.5f || (float)request["minSilhouetteIoU"]>1) ||
+                (mode=="edit" ? geometric==null && request["instruction"]?.Type!=JTokenType.String :
                     request["instruction"]!=null || request["minSilhouetteIoU"]!=null))
                 throw new ArgumentException("Select a model. Use analyze, reconstruct or edit with an instruction.");
-            if (mode=="edit") UnityModelLanguage.Compile((string)request["instruction"]);
+            if (mode=="edit" && geometric==null) UnityModelLanguage.Compile((string)request["instruction"]);
             var previous=Selection.activeObject;
             Undo.IncrementCurrentGroup();
             int group=Undo.GetCurrentGroup();
@@ -127,7 +134,7 @@ namespace SceneReplay.Unity.Editor
                 if (recover)
                 {
                     var original=new UnityReviewRender(root,256,true);
-                    var mapping=UnityHybridRecovery.Create(root);
+                    var mapping=UnityHybridRecovery.Create(root,retain || (bool?)request["mechanical"]==true);
                     var source=root;
                     root=Selection.activeGameObject;
                     var views=original.Compare(new UnityReviewRender(root,256,true));
@@ -144,11 +151,19 @@ namespace SceneReplay.Unity.Editor
                     if (asset) Undo.DestroyObjectImmediate(source);
                 }
                 trace["analysis"]=Analyze(root);
+                if ((bool?)request["mechanical"]==true)
+                {
+                    trace["features"]=UnityAgentGoal.Features(root,(JObject)trace["analysis"]);
+                    trace["assembly"]=UnityMechanicalAssembly.Inspect(root);
+                }
+                try { trace["repeats"]=UnityRepeatParts.Inspect(root); }
+                catch (ArgumentException e) { trace["repeatLimit"]=e.Message; }
                 if (mode=="edit")
                 {
                     var goal=new JObject { ["instruction"]=request["instruction"] };
                     if (request["minSilhouetteIoU"]!=null) goal["minSilhouetteIoU"]=request["minSilhouetteIoU"];
-                    var result=UnityPlanSearch.Run(root,goal.ToString());
+                    var result=geometric==null ? UnityPlanSearch.Run(root,goal.ToString()) :
+                        UnityAgentGoal.Execute(root,geometric,trace,(float?)request["minSilhouetteIoU"]??0.5f);
                     trace["attempts"]=result["attempts"];
                     trace["selected"]=result["selected"];
                     trace["accepted"]=result["accepted"];

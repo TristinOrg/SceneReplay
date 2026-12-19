@@ -47,7 +47,7 @@ namespace SceneReplay.Integration.Editor
     {
         public class Parameters
         {
-            [ToolParameter("JSON string with mode analyze (default), reconstruct, or edit. Edit requires instruction and accepts minSilhouetteIoU >=0.5. Set review true for four views.")]
+            [ToolParameter("JSON string. Analyze with mechanical=true for features and joints. Reconstruct or edit with instruction or goal {kind: firstRadius/throughHole/chamfer/fillet, factor, optional select: largest}. Set review true for four views.")]
             public string json { get; set; }
         }
 

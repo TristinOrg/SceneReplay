@@ -81,6 +81,18 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void AutonomousGoalChoosesLiveLatheAndVerifiesChangedRadius()
+        {
+            Strip(new[]{new Vector2(1,0),new Vector2(1,1),new Vector2(1,2)});
+            var result=UnityModelAgent.Run(source,"{'mode':'edit','goal':{'kind':'firstRadius','factor':0.9}}");
+            rebuilt=Selection.activeGameObject;
+            Assert.AreEqual("geometry",(string)result["selected"],result.ToString());
+            Assert.AreEqual(0.9f,(float)result["route"]["actual"],0.0001f);
+            Undo.PerformUndo();
+            Assert.IsTrue(rebuilt==null);
+        }
+
+        [Test]
         public void ImportedShellRadiusEditKeepsIndicesColorsUvAndMaterials()
         {
             Strip(new Vector2[] {new(1,0),new(0.75f,1),new(0.9f,2)});

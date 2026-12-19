@@ -110,6 +110,28 @@ namespace SceneReplay.Unity.Tests
             Assert.AreSame(mesh,filter.sharedMesh);
         }
 
+        [TestCase("throughHole",0.5f)]
+        [TestCase("fillet",0.4f)]
+        [TestCase("chamfer",0.3f)]
+        public void AgentSelectsFeatureFromSourceLoopsAndReadsBack(string kind,float before)
+        {
+            Plate(kind=="throughHole");
+            var report=UnityModelAgent.Run(root,"{'mechanical':true}");
+            Assert.IsTrue(report["features"].Any(f=>(string)f["kind"]==kind));
+            var result=UnityModelAgent.Run(root,"{'mode':'edit','goal':{'kind':'"+kind+"','factor':1.1}}");
+            var copy=Selection.activeGameObject;
+            try
+            {
+                Assert.IsTrue((bool)result["applied"],result.ToString());
+                Assert.AreEqual("feature",(string)result["selected"]);
+                Assert.AreEqual(before*1.1f,(float)result["route"]["actual"],0.0001f);
+                Assert.AreSame(mesh,filter.sharedMesh);
+                Undo.PerformUndo();
+                Assert.IsTrue(copy==null);
+            }
+            finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void NonCircularOrOpenContoursAreNotThroughHoles(bool cut)
