@@ -58,7 +58,7 @@ namespace SceneReplay.Unity.Editor
                     throw new InvalidOperationException("shape.character.asset: prefab creation failed.");
                 var check=prefab.GetComponentsInChildren<SkinnedMeshRenderer>(true);
                 if (check.Length!=skins.Length || check.Any(r=>r.sharedMesh==null || !EditorUtility.IsPersistent(r.sharedMesh)) ||
-                    !(bool)UnityCharacterSkin.Analyze(prefab)["valid"])
+                    !(bool)UnityCharacterSkin.Analyze(prefab,false)["valid"])
                     throw new InvalidOperationException("shape.character.asset: incomplete saved skin.");
                 response["prefab"]=path;
                 response["applied"]=true;

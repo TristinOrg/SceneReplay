@@ -40,6 +40,25 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void BindPoseDetailsAreOptInWithoutBypassingSkinAudit()
+        {
+            Save("create");
+            var summary=UnityModelAgent.Run(instance,"{}")["analysis"]["skin"];
+            var full=UnityModelAgent.Run(instance,"{'mode':'character','includeBindings':true}")["analysis"]["skin"];
+            Assert.IsFalse((bool)summary["bindingsIncluded"]);
+            Assert.IsTrue((bool)full["bindingsIncluded"]);
+            Assert.IsNull(summary["skins"][0]["bones"]);
+            Assert.AreEqual(16,full["skins"][0]["bones"][0]["bindPose"].Count());
+            Assert.IsTrue(JToken.DeepEquals(summary["skins"][0]["weights"],full["skins"][0]["weights"]));
+            Assert.Less(summary.ToString().Length*2,full.ToString().Length);
+            var skin=instance.GetComponentInChildren<SkinnedMeshRenderer>();
+            var bones=skin.bones;
+            bones[0]=null;
+            skin.bones=bones;
+            Assert.IsFalse((bool)UnityModelAgent.Run(instance,"{}")["analysis"]["skin"]["valid"]);
+        }
+
+        [Test]
         public void DesignLeavesNoSceneObjectOrAsset()
         {
             int before=Object.FindObjectsOfType<SkinnedMeshRenderer>().Length;

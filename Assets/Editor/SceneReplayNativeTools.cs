@@ -47,7 +47,7 @@ namespace SceneReplay.Integration.Editor
     {
         public class Parameters
         {
-            [ToolParameter("JSON string. Modes: character (action design/create with options height, build and jacketColor, save to new prefab, analyze, preview, edit, apply; edits [{kind: armLength/legLength/torsoLength/shoulderWidth, factor}, {kind: pose, bone, euler, mirror}, {kind: blendShape, name, weight}], optional maxDisplacement and review), analyze (mechanical=true for features/joints), reconstruct, preview/edit (instruction or goal {kind: firstRadius/latheRadius/tubeRadius/throughHole/chamfer/fillet, factor, optional select: largest} or recipe, optional checks/review/context), apply (ticket), batch (multi-selection, recipe, commit and atomic default false).")]
+            [ToolParameter("JSON string. Modes: character (action design/create with options height, build and jacketColor, save to new prefab, analyze with optional includeBindings=true, preview, edit, apply; edits [{kind: armLength/legLength/torsoLength/shoulderWidth, factor}, {kind: pose, bone, euler, mirror}, {kind: blendShape, name, weight}], optional maxDisplacement and review), analyze (mechanical=true for features/joints), reconstruct, preview/edit (instruction or goal {kind: firstRadius/latheRadius/tubeRadius/throughHole/chamfer/fillet, factor, optional select: largest} or recipe, optional checks/review/context), apply (ticket), batch (multi-selection, recipe, commit and atomic default false).")]
             public string json { get; set; }
         }
 

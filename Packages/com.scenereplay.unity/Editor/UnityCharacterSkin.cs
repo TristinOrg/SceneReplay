@@ -21,7 +21,7 @@ namespace SceneReplay.Unity.Editor
             }
         }
 
-        public static JObject Analyze(GameObject root)
+        public static JObject Analyze(GameObject root,bool includeBindings=true)
         {
             if (root==null) throw new ArgumentNullException(nameof(root));
             var renderers=root.GetComponentsInChildren<SkinnedMeshRenderer>(true);
@@ -37,7 +37,7 @@ namespace SceneReplay.Unity.Editor
                 var bones=new JArray();
                 row["issues"]=issues;
                 row["blendShapes"]=shapes;
-                row["bones"]=bones;
+                if (includeBindings) row["bones"]=bones;
                 var mesh=renderer.sharedMesh;
                 if (mesh==null) issues.Add("missing mesh");
                 else
@@ -68,23 +68,30 @@ namespace SceneReplay.Unity.Editor
                         {
                             var target=i<targets.Length ? targets[i] : null;
                             bool inside=target!=null && target.IsChildOf(root.transform);
-                            var bone=inside ? Describe(target,root.transform) : new JObject();
-                            bone["index"]=i;
+                            JObject bone=null;
+                            if (includeBindings)
+                            {
+                                bone=inside ? Describe(target,root.transform) : new JObject();
+                                bone["index"]=i;
+                                bones.Add(bone);
+                            }
                             if (target==null) issues.Add("missing bone "+i);
                             else if (!inside) issues.Add("bone outside selection "+i);
                             if (i<poses.Length)
                             {
                                 var pose=poses[i];
-                                var values=new JArray();
-                                for (int r=0;r<4;r++)
-                                    for (int c=0;c<4;c++)
-                                        values.Add(Number(pose[r,c]));
-                                bone["bindPose"]=values;
+                                if (includeBindings)
+                                {
+                                    var values=new JArray();
+                                    for (int r=0;r<4;r++)
+                                        for (int c=0;c<4;c++)
+                                            values.Add(Number(pose[r,c]));
+                                    bone["bindPose"]=values;
+                                }
                                 if (!float.IsFinite(pose.determinant) || pose.determinant==0 ||
                                     Mathf.Abs(pose.m30)+Mathf.Abs(pose.m31)+Mathf.Abs(pose.m32)+Mathf.Abs(pose.m33-1)>1e-5f)
                                     issues.Add("invalid bind pose "+i);
                             }
-                            bones.Add(bone);
                         }
                         row["weights"]=InspectWeights(mesh,targets.Length,count>0,issues,budget);
                         if (count==0 && shapes.Count==0) issues.Add("no skin or blend shape channels");
@@ -98,7 +105,7 @@ namespace SceneReplay.Unity.Editor
                 valid &= issues.Count==0;
                 skins.Add(row);
             }
-            return new JObject { ["valid"]=valid, ["skins"]=skins };
+            return new JObject { ["valid"]=valid, ["skins"]=skins, ["bindingsIncluded"]=includeBindings };
         }
 
         private static JObject Describe(Transform t,Transform root) => new() {

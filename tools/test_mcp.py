@@ -328,6 +328,13 @@ async def check_character(project, call, imported):
     if (source["mode"] != "character" or not info["skin"]["valid"] or not info["rig"]["valid"]
             or not info["rig"]["complete"] or source["asset"] != imported):
         raise RuntimeError(f"Character analysis failed: {info['rig']['risks']}")
+    if info["skin"]["bindingsIncluded"] or any("bones" in row for row in info["skin"]["skins"]):
+        raise RuntimeError("A compact query included repeated bind matrices")
+    full = (await character("analyze", includeBindings=True))["analysis"]["skin"]
+    if not full["bindingsIncluded"] or not full["valid"] or not any(
+            row["bones"] and len(row["bones"][0]["bindPose"]) == 16 for row in full["skins"]):
+        raise RuntimeError("Missing bind pose detail on request")
+    print("Skin report bytes", label, len(json.dumps(info["skin"])), len(json.dumps(full)), flush=True)
     before = info["rig"]["measurements"]
     edits = [{"kind": "armLength", "factor": 1.06}, {"kind": "legLength", "factor": 1.08},
              {"kind": "pose", "bone": "LeftUpperArm", "euler": [0, 0, 42], "mirror": True},

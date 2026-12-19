@@ -21,10 +21,10 @@ namespace SceneReplay.Unity.Editor
                 throw new ArgumentException("shape.character.request: unsupported character field.");
         }
 
-        internal static JObject Inspect(GameObject root)
+        internal static JObject Inspect(GameObject root,bool includeBindings=false)
         {
             var rig=UnityCharacterRig.Analyze(root);
-            var skin=UnityCharacterSkin.Analyze(root);
+            var skin=UnityCharacterSkin.Analyze(root,includeBindings);
             return new JObject { ["rig"]=rig,["skin"]=skin };
         }
 
@@ -47,7 +47,12 @@ namespace SceneReplay.Unity.Editor
                 if (stamp!=UnitySelectionStamp.Capture(source))
                     throw new InvalidOperationException("shape.character.changed: preview the updated selection.");
             }
-            else if (action=="analyze") Fields(request,"review");
+            else if (action=="analyze")
+            {
+                Fields(request,"review","includeBindings");
+                if (request["includeBindings"]!=null && request["includeBindings"].Type!=JTokenType.Boolean)
+                    throw new ArgumentException("shape.character.bindings: use a boolean includeBindings.");
+            }
             else if (action=="edit" || action=="preview")
             {
                 Fields(request,"edits","review","maxDisplacement");
@@ -84,7 +89,7 @@ namespace SceneReplay.Unity.Editor
                     root=(GameObject)PrefabUtility.InstantiatePrefab(source);
                     Undo.RegisterCreatedObjectUndo(root,"Instantiate character");
                 }
-                var analysis=Inspect(root);
+                var analysis=Inspect(root,(bool?)request["includeBindings"]==true);
                 result["analysis"]=analysis;
                 if (edit)
                 {
