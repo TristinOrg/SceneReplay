@@ -64,6 +64,17 @@ class SceneReplayCliTests(unittest.TestCase):
         ):
             self.assertIn(command, help_text)
 
+    def test_scene_query_forwards_filter_and_page(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            args = scenereplay.parser().parse_args(["scene-query", "--filter", "roof", "--limit", "3", "--offset", "2"])
+            with patch.object(scenereplay, "WORK", work), patch.object(
+                scenereplay, "McpClient", FakeDocumentClient
+            ), redirect_stdout(StringIO()):
+                self.assertEqual(args.handler(args), 0)
+            request = json.loads((work / "request.json").read_text(encoding="utf-8"))
+            self.assertEqual(request, {"command": "scene-query", "argument": "roof", "offset": 2, "limit": 3})
+
     def test_document_command_writes_requested_output(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

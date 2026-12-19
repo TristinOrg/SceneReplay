@@ -18,6 +18,22 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void QueryFiltersStableBindingsAndPaginatesInactiveMeshes()
+        {
+            ShapeNode root = new("root", "Root", ShapeTypes.Group);
+            root.Add(new ShapeNode("arm.left", "Hand", TestGenerator.Type));
+            root.Add(new ShapeNode("arm.right", "Hand", TestGenerator.Type));
+            generatedRoot = new UnityShapeModelGenerator(new IUnityShapeGenerator[] { new CubeGenerator() })
+                .Generate(new ShapeDefinition("Test", root));
+            generatedRoot.transform.GetChild(1).gameObject.SetActive(false);
+            string page = SceneReplay.Unity.Editor.UnityModelInventory.Query(generatedRoot, "ARM", 1, 1);
+            StringAssert.Contains("arm.right", page);
+            StringAssert.DoesNotContain("arm.left", page);
+            StringAssert.Contains("worldBounds", page);
+            StringAssert.Contains("false", page);
+        }
+
+        [Test]
         public void PreviewWritesOnlySelectedFieldsAndSupportsNativeUndoRedo()
         {
             ShapeNode root = new("root", "Root", ShapeTypes.Group);

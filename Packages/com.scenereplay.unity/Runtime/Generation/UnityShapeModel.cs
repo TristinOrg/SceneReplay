@@ -25,6 +25,13 @@ namespace SceneReplay.Unity
         /// </summary>
         public int BindingCount => nodeIds.Count;
 
+        /// <summary>Enumerates stable IDs in binding order without repeated reverse lookups.</summary>
+        public IEnumerable<KeyValuePair<Transform, string>> EnumerateBindings()
+        {
+            for (int i = 0; i < targets.Count; i++)
+                if (targets[i] != null) yield return new(targets[i], nodeIds[i]);
+        }
+
         /// <inheritdoc />
         public bool TryGetTarget(string nodeId, out IShapeTransformTarget target)
         {

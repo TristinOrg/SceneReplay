@@ -86,6 +86,8 @@ def run_document(args: argparse.Namespace) -> int:
         request["other"] = str(Path(args.other).resolve())
     if getattr(args, "argument", None):
         request["argument"] = args.argument
+    if args.command == "scene-query":
+        request.update(offset=args.offset, limit=args.limit)
     (WORK / "request.json").write_text(json.dumps(request), encoding="utf-8")
     client = McpClient(args.instance)
     response = client.call("execute_menu_item", {"menu_path": "SceneReplay/Automation/Process Request"})
@@ -223,6 +225,12 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("other", metavar=other)
         command.add_argument("-o", "--output")
         command.set_defaults(handler=run_document)
+    query = commands.add_parser("scene-query", help="Inspect parts of the selected scene model")
+    query.add_argument("--filter", dest="argument")
+    query.add_argument("--offset", type=int, default=0)
+    query.add_argument("--limit", type=int, default=32)
+    query.add_argument("-o", "--output")
+    query.set_defaults(handler=run_document)
     plan = commands.add_parser("plan")
     plan.add_argument("source")
     plan.add_argument("-o", "--output")

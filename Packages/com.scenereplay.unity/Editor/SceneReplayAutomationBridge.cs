@@ -44,6 +44,9 @@ namespace SceneReplay.Unity.Editor
             ShapeJsonSerializer serializer = new();
             switch (request.Command)
             {
+                case "scene-query":
+                    return Result(true, JToken.Parse(UnityModelInventory.Query(Selection.activeGameObject,
+                        request.Argument, request.Offset, request.Limit)));
                 case "validate":
                 {
                     ShapeDefinition definition = JsonConvert.DeserializeObject<ShapeDefinition>(Read(request.Source), Settings);
@@ -181,6 +184,8 @@ namespace SceneReplay.Unity.Editor
             public string Source { get; set; }
             public string Other { get; set; }
             public string Argument { get; set; }
+            public int Offset { get; set; }
+            public int Limit { get; set; } = 32;
         }
 
         [Serializable]
