@@ -64,6 +64,34 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void RemovedSurfaceInvalidatesPendingGeometryEdit()
+        {
+            Build(false);
+            UnityHybridRecovery.Create(root);
+            copy=Selection.activeGameObject;
+            var filter=copy.GetComponentInChildren<MeshFilter>();
+            var old=filter.sharedMesh;
+            var preview=JObject.Parse(UnityGeometryEdit.Run(copy,"{'edits':[{'nodeId':'m0.r0','coordinates':{'/path/6/y':0.01}}]}"));
+            Object.DestroyImmediate(filter.GetComponent<UnitySurfaceBinding>());
+            Assert.Throws<InvalidOperationException>(()=>UnityEditPreview.Apply(copy,(string)preview["ticket"]));
+            Assert.AreSame(old,filter.sharedMesh);
+        }
+
+        [Test]
+        public void SweepReferenceAxisChangeCannotTwistSourceSeams()
+        {
+            Build(false);
+            UnityHybridRecovery.Create(root);
+            copy=Selection.activeGameObject;
+            var filter=copy.GetComponentInChildren<MeshFilter>();
+            var old=filter.sharedMesh;
+            var error=Assert.Throws<InvalidOperationException>(()=>UnityGeometryEdit.Run(copy,
+                "{'edits':[{'nodeId':'m0.r0','coordinates':{'/path/0/y':0.95}}]}"));
+            StringAssert.Contains("shape.surface.frame",error.Message);
+            Assert.AreSame(old,filter.sharedMesh);
+        }
+
+        [Test]
         public void TubeGoalScalesTheSectionButKeepsTheSpine()
         {
             Build(false);

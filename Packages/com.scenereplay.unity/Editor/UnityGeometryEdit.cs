@@ -397,6 +397,8 @@ namespace SceneReplay.Unity.Editor
                 if (surface != null)
                 {
                     var recipe=JObject.Parse(after);
+                    if (surface.UsesSweepSamples && UsesRightAxis(JObject.Parse(before))!=UsesRightAxis(recipe))
+                        throw new InvalidOperationException("shape.surface.frame: the first spine segment would switch the sweep reference axis.");
                     if (surface.UsesRadialSamples)
                         surface.ValidateProfile((recipe["profile"] as JArray)?.Count ?? 0,
                             (int?)recipe["parameters"]?["openShell"]==1);
@@ -407,12 +409,23 @@ namespace SceneReplay.Unity.Editor
                 colliders = target.GetComponents<MeshCollider>().Where(c => c.sharedMesh == Old).ToArray();
             }
 
+            // Keep the initial reference frame from LowPolySweepMeshCache.CreateFrames.
+            // Switching axes discontinuously rotates the preserved seam and flattened ends.
+            private static bool UsesRightAxis(JObject geometry)
+            {
+                var path=geometry["path"];
+                Vector3 Point(int i)=>new((float)path[i]["x"],(float)path[i]["y"],(float)path[i]["z"]);
+                return Mathf.Abs((Point(1)-Point(0)).normalized.y)>=0.95f;
+            }
+
             internal void Check(UnityShapeModel owner, Dictionary<Transform, UnityPartSemantics> current)
             {
                 if (filter == null || Old == null || next == null || filter.sharedMesh != Old ||
+                    !ReferenceEquals(surface,filter.GetComponent<UnitySurfaceBinding>()) ||
                     !filter.transform.IsChildOf(owner.transform) || !current.TryGetValue(filter.transform, out var now) ||
                     now != data || data.Geometry != before || colliders.Any(c => c == null || c.sharedMesh != Old))
                     throw new InvalidOperationException("shape.edit.conflict: geometry changed after preview.");
+                if (surface!=null) surface.Validate(Old,next,(string)JObject.Parse(after)["type"]);
             }
 
             internal void Write()
