@@ -77,6 +77,11 @@ public static class SmokeBridge
                 Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/CeilingLamp_Lamp_01.fbx");
                 File.WriteAllText("equipment.done","ok");
             }
+            if (File.Exists("turntable.request") && !File.Exists("turntable.done"))
+            {
+                Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/platform_Turntable.fbx");
+                File.WriteAllText("turntable.done","ok");
+            }
             if (File.Exists("stop.txt") || EditorApplication.timeSinceStartup > deadline)
             {
                 StdioBridgeHost.Stop();
@@ -279,17 +284,49 @@ async def exercise(project, env, server):
                     raise RuntimeError(str(batch))
                 print("Batch", batch["passed"], batch["failed"], batch["committed"], flush=True)
                 if (project / "Assets/CeilingLamp_Lamp_01.fbx").is_file():
-                    (project / "equipment.request").touch()
-                    for _ in range(120):
-                        if (project / "equipment.done").exists():
-                            break
-                        await asyncio.sleep(0.25)
-                    else:
-                        raise TimeoutError("Equipment selection failed")
-                    await check_equipment(project, call)
+                    for tag, check in (("equipment", check_equipment), ("turntable", check_turntable)):
+                        (project / f"{tag}.request").touch()
+                        for _ in range(120):
+                            if (project / f"{tag}.done").exists():
+                                break
+                            await asyncio.sleep(0.25)
+                        else:
+                            raise TimeoutError(f"Selection failed for {tag}")
+                        await check(project, call)
                 if set(names) != called:
                     raise RuntimeError(f"Tool coverage mismatch: {set(names) ^ called}")
                 print("All native tools passed including scene reload, goal search and mixed FBX editing", flush=True)
+
+
+async def check_turntable(project, call):
+    """Round-trip a sampled multi-ring profile through a preview and native ticket."""
+    source = await call("agent", json='{"mode":"reconstruct","review":true}')
+    (part,) = [p for p in source["analysis"]["parts"] if p.get("binding") == "radialSamples"]
+    if min(source["recoveryViews"]) < 0.999 or part["triangles"] / source["analysis"]["meshTriangles"] < 0.88:
+        raise RuntimeError("Turntable reconstruction lost source coverage")
+
+    async def profile():
+        return (await call("geometry", json=json.dumps({"nodeId": part["id"]})))["geometry"]["profile"]
+
+    before = await profile()
+    factor = 0.86
+    request = {"mode": "preview", "goal": {"kind": "latheRadius", "factor": factor},
+               "review": True, "minSilhouetteIoU": 0.8}
+    preview = await call("agent", json=json.dumps(request))
+    if not preview["accepted"] or preview["applied"] or await profile() != before:
+        raise RuntimeError(f"Turntable preview failed: {preview.get('attempts')}")
+    result = await call("agent", json=json.dumps({"mode": "apply", "ticket": preview["ticket"]}))
+    after = await profile()
+    if (not result["applied"] or result["after"] != preview["after"] or len(before) != len(after)
+            or len(before) < 3 or result["route"]["nodeId"] != part["id"]
+            or abs(result["route"]["actual"] - part["radius"] * factor) > 1e-6):
+        raise RuntimeError("Turntable edit did not reproduce the verified preview")
+    for p, q in zip(before, after):
+        if abs(q["x"] - p["x"] * factor) > 1e-6 or q["y"] != p["y"]:
+            raise RuntimeError(f"Incorrect ring: {p} -> {q}")
+    for label, data in (("before", source), ("after", result)):
+        (project / f"turntable-{label}.png").write_bytes(base64.b64decode(data["review"]["imageBase64"], validate=True))
+    print("Turntable", len(before), "rings", part["radius"], result["route"]["actual"], result["editViews"], flush=True)
 
 
 async def check_equipment(project, call):
@@ -325,19 +362,22 @@ def main():
     parser = argparse.ArgumentParser()
     for flag in ("editor", "project", "provider", "server"):
         parser.add_argument("--" + flag, type=Path, required=True)
-    parser.add_argument("--equipment", action="store_true", help="Also edit the local Unity HDRP ceiling lamp sample")
+    parser.add_argument("--equipment", action="store_true", help="Also edit the local Unity ceiling lamp and turntable samples")
     args = parser.parse_args()
     if args.equipment:
         from benchmark_fbx import INDUSTRIAL
-        lamp = next(path for path in INDUSTRIAL if path.endswith("/CeilingLamp_Lamp_01.fbx"))
-        source = args.editor.resolve().parent / "Data/Resources/PackageManager/BuiltInPackages" / lamp
-        if not source.is_file():
-            parser.error(f"Missing Unity HDRP sample: {source}")
+        packages = args.editor.resolve().parent / "Data/Resources/PackageManager/BuiltInPackages"
+        samples = [packages / next(path for path in INDUSTRIAL if path.endswith("/" + name))
+                   for name in ("CeilingLamp_Lamp_01.fbx", "platform_Turntable.fbx")]
+        for source in samples:
+            if not source.is_file():
+                parser.error(f"Missing Unity sample: {source}")
     project = args.project.resolve()
     project.mkdir(parents=True, exist_ok=False)
     prepare(project)
     if args.equipment:
-        shutil.copy2(source, project / "Assets")
+        for source in samples:
+            shutil.copy2(source, project / "Assets")
     shutil.copy2(ROOT / "Samples/agent/merged-chair.fbx", project / "Assets")
     shutil.copy2(ROOT / "Samples/agent/hybrid-lamp.fbx", project / "Assets")
     shutil.copytree(ROOT / "Assets/Editor", project / "Assets/Editor")
