@@ -100,6 +100,7 @@ namespace SceneReplay.Unity.Editor
         {
             var request=JObject.Parse(json,new JsonLoadSettings { DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error });
             string mode=(string)request["mode"] ?? "analyze";
+            UnityEditConversation.Resolve(selection,request);
             var geometric=request["goal"] as JObject;
             bool retain=UnityAgentGoal.Retain(geometric);
             if (selection==null || mode is not ("analyze" or "reconstruct" or "edit") ||
@@ -174,6 +175,7 @@ namespace SceneReplay.Unity.Editor
                     trace["after"]=Analyze(root);
                 }
                 if ((bool?)request["review"]==true) trace["review"]=UnityVisualReview.Snapshot(root);
+                if (mode=="edit") UnityEditConversation.Remember(root,trace);
                 keep=mode=="edit" || mode=="reconstruct" && recover;
                 trace["applied"]=keep;
                 if (keep) Selection.activeGameObject=root;

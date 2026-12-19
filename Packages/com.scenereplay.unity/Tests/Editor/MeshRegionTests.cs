@@ -252,6 +252,29 @@ namespace SceneReplay.Unity.Tests
             finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
         }
 
+        [TestCase("再把它加高10%")]
+        [TestCase("make it taller 10%")]
+        public void FollowUpIsScopedToTheEditedPartAndLatestSuccessfulRequest(string follow)
+        {
+            Chair();
+            var first=UnityModelAgent.Run(root,"{'mode':'edit','instruction':'把靠背加高10%'}");
+            var copy=Selection.activeGameObject;
+            try
+            {
+                Assert.IsNotNull(first["context"],first.ToString());
+                string json=new JObject { ["mode"]="edit",["context"]=first["context"],["instruction"]=follow }.ToString();
+                Assert.Throws<ArgumentException>(()=>UnityModelAgent.Run(root,json));
+                var second=UnityModelAgent.Run(copy,json);
+                Assert.AreEqual((string)first["focus"],(string)second["focus"]);
+                Assert.AreEqual(1.452f,(float)second["after"]["parts"].Single(p=>(string)p["id"]==(string)first["focus"])["size"][1],0.001f);
+                Assert.Throws<ArgumentException>(()=>UnityModelAgent.Run(copy,json));
+                Undo.PerformUndo();
+                Undo.PerformUndo();
+                Assert.IsTrue(copy==null);
+            }
+            finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
+        }
+
         [Test]
         public void AgentExplainsUnrecoverableRegionsAndRestoresSelection()
         {
