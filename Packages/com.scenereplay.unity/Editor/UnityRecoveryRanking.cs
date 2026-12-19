@@ -18,11 +18,11 @@ namespace SceneReplay.Unity.Editor
         }
 
         internal static ShapeNode Choose(UnityMeshRegions scan,Part part,ShapeNode primitive,
-            JObject row,ref int budget)
+            JObject row,ref int budget,bool retainSurface)
         {
             var candidates = new JArray();
             row["candidates"] = candidates;
-            if (primitive != null && (float)row["max"] < 0.00001f && (float)row["volumeError"] < 0.00001f)
+            if (primitive != null && (!retainSurface || primitive.Type=="lowpoly/cube") && (float)row["max"] < 0.00001f && (float)row["volumeError"] < 0.00001f)
             {
                 row["decision"] = "primitive within exact-fit tolerance";
                 candidates.Add(new JObject { ["type"] = primitive.Type, ["residual"] = row["max"] });
@@ -52,6 +52,16 @@ namespace SceneReplay.Unity.Editor
                 try
                 {
                     temp = compiler.Compile(definition);
+                    if (retainSurface)
+                    {
+                        bool matched=UnitySurfaceTransfer.Attach(scan,part,temp.transform,node.Type,probe:true);
+                        report["correspondence"]=matched;
+                        if (!matched)
+                        {
+                            report["reason"]="source vertex correspondence failed";
+                            continue;
+                        }
+                    }
                     int remaining = 20000;
                     var faces = UnityMeshContacts.Read(temp.GetComponent<MeshRenderer>(),ref remaining);
                     var views = new UnityReviewRender(original).Compare(new UnityReviewRender(faces));

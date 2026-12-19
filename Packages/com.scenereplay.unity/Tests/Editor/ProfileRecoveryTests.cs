@@ -69,6 +69,29 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void ColoredProfileRequiresSourceCorrespondenceBeforeRankingAndAfterEdit()
+        {
+            Prism();
+            source.colors = source.vertices.Select((p,i)=>new Color(i/12f,0.5f,0.3f)).ToArray();
+            var report=UnityHybridRecovery.Create(root);
+            rebuilt=UnityEditor.Selection.activeGameObject;
+            var row=report["parts"][0];
+            Assert.AreEqual("source",(string)row["surface"],row.ToString());
+            Assert.IsTrue(row["candidates"].Any(c=>(bool?)c["correspondence"]==true));
+            var filter=rebuilt.GetComponentInChildren<MeshFilter>();
+            var original=filter.sharedMesh;
+            CollectionAssert.AreEquivalent(source.colors,original.colors);
+            var plan=JObject.Parse(UnityGeometryEdit.Run(rebuilt,
+                "{'edits':[{'nodeId':'m0.r0','parameters':{'profileDepth':0.83}}]}"));
+            UnityEditPreview.Apply(rebuilt,(string)plan["ticket"]);
+            Assert.AreEqual(0.83f,filter.sharedMesh.bounds.size.z,0.001f);
+            CollectionAssert.AreEqual(original.colors,filter.sharedMesh.colors);
+            CollectionAssert.AreEqual(original.triangles,filter.sharedMesh.triangles);
+            UnityEditor.Undo.PerformUndo();
+            Assert.AreSame(original,filter.sharedMesh);
+        }
+
+        [Test]
         public void RecoversVariablePolygonSectionsFromStrips()
         {
             var node = new ShapeNode("shell","Shell","lowpoly/profile-cage");

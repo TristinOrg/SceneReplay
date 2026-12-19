@@ -186,7 +186,13 @@ namespace SceneReplay.Unity.Editor
                         node.Parameters["bottomDepth"] = fit.Bottom.y;
                     }
                 }
-                var chosen = UnityRecoveryRanking.Choose(scan,part,node,row,ref budget);
+                int slot = part.Faces[0].slot;
+                var material = slot < materials.Length ? materials[slot] : null;
+                bool retain = hybrid && (part.Faces.Any(f=>f.slot!=slot) ||
+                    scan.Mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color) ||
+                    (material!=null && material.GetTexturePropertyNames().Any(n=>material.GetTexture(n)!=null)));
+                if (retain) row["requiresSurface"]=true;
+                var chosen = UnityRecoveryRanking.Choose(scan,part,node,row,ref budget,retain);
                 row["accepted"] = chosen != null;
                 if (chosen == null) { rejected++; continue; }
                 if (chosen != node)

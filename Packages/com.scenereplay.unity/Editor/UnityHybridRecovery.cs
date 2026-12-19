@@ -89,14 +89,13 @@ namespace SceneReplay.Unity.Editor
                     string id = group.Id + "." + part.Id;
                     var row = (JObject)byId[part.Id];
                     row["id"] = id;
-                    int slot = part.Faces[0].slot;
-                    var material = slot < slots.Length ? slots[slot] : null;
-                    bool detailed = row["openShell"] != null || part.Faces.Any(f => f.slot != slot) ||
-                        (material != null && material.GetTexturePropertyNames().Any(n => material.GetTexture(n) != null));
+                    bool detailed = row["openShell"] != null || row["requiresSurface"] != null;
                     bool accurate = row["max"] == null || row["max"].Type == JTokenType.Null ||
                         ((float)row["max"] <= 0.01f && (float)row["volumeError"] <= 0.03f);
-                    if (accurate && (row["openShell"] != null || !mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color)) &&
-                        nodes.TryGetValue(part.Id,out var node) && (!detailed || row["openShell"] != null || CanTransfer(node,scan,part)))
+                    bool colored = mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color);
+                    if (accurate && nodes.TryGetValue(part.Id,out var node) &&
+                        (!colored || node.Profile.Count>0 || node.ProfileCageSections.Count>0) &&
+                        (!detailed || row["openShell"] != null || CanTransfer(node,scan,part)))
                     {
                         node.Id = id;
                         group.Add(node);
