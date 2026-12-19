@@ -116,12 +116,43 @@ namespace SceneReplay.Unity.Editor
             return last;
         }
 
+        private static Transform Resolve(UnityShapeModel model,string selector,out string id)
+        {
+            if (string.IsNullOrWhiteSpace(selector)) throw new ArgumentException("Expected a part selector.");
+            var matches=model.EnumerateSemantics().Where(p=>p.Key.TryGetComponent<MeshRenderer>(out var r) &&
+                r.enabled && r.gameObject.activeInHierarchy &&
+                (selector[0]=='#' ? model.TryGetNodeId(p.Key,out var key) && key==selector.Substring(1) :
+                    p.Value.RoleOverride==selector || string.IsNullOrEmpty(p.Value.RoleOverride) &&
+                    (p.Value.ColorRole==selector || UnityPartRecognition.Identify(p.Key,p.Value).Role==selector))).ToArray();
+            if (matches.Length!=1 || !model.TryGetNodeId(matches[0].Key,out id))
+                throw new ArgumentException("Expected one "+selector+", found "+matches.Length);
+            return matches[0].Key;
+        }
+
+        internal static JObject Align(GameObject root,JObject request)
+        {
+            var model=root.GetComponent<UnityShapeModel>() ?? throw new ArgumentException("Reconstruct the model first.");
+            Resolve(model,(string)request["target"],out string target);
+            Resolve(model,(string)request["reference"],out string reference);
+            var assembly=JObject.Parse(UnityAssembly.Infer(root,proportional:true));
+            var link=assembly["links"].SingleOrDefault(l=>((string)l["a"]==target && (string)l["b"]==reference) ||
+                ((string)l["b"]==target && (string)l["a"]==reference)) ?? throw new ArgumentException("Align touching parts only.");
+            string axis=(string)request["axis"];
+            if (axis is not ("x" or "z") || (string)link["axis"]==axis) throw new ArgumentException("Expected an in-plane alignment.");
+            if (link["align"]==null) link["align"]=new JObject();
+            link["align"][axis]=request["edge"] ?? throw new ArgumentException("Specify an edge.");
+            var fit=JObject.Parse(UnityAssembly.Fit(root,assembly.ToString(),reference));
+            if ((int)fit["moves"]>0) UnityEditPreview.Apply(root,(string)fit["preview"]["ticket"]);
+            return new JObject { ["action"]="align", ["target"]=target, ["reference"]=reference,
+                ["axis"]=axis, ["edge"]=request["edge"], ["moves"]=fit["moves"] };
+        }
+
         internal static JObject Resize(GameObject root,JObject request)
         {
             var model = root.GetComponent<UnityShapeModel>() ?? throw new ArgumentException("Reconstruct the model first.");
             int axis = (int)request["axis"];
             float factor = (float?)request["factor"] ?? 0;
-            if (axis<0 || axis>2 || new[] { "factor","delta","length" }.Count(k=>request[k]!=null)!=1)
+            if (axis<0 || axis>2 || new[] { "factor","delta","length","ratio" }.Count(k=>request[k]!=null)!=1)
                 throw new ArgumentException("Choose one resize mode.");
             var assembly = JObject.Parse(UnityAssembly.Infer(root,proportional:true));
             var patch = new ShapePatchDocument();
@@ -129,21 +160,20 @@ namespace SceneReplay.Unity.Editor
             string Add(string role)
             {
                 string node = scaled.Count==0 ? (string)request["nodeId"] : null;
-                var matches = model.EnumerateSemantics().Where(p => p.Key.TryGetComponent<MeshRenderer>(out _) &&
-                    (node!=null ? model.TryGetNodeId(p.Key,out string key) && key==node :
-                        !string.IsNullOrEmpty(role) && (p.Value.RoleOverride==role ||
-                        string.IsNullOrEmpty(p.Value.RoleOverride) && (p.Value.ColorRole==role ||
-                        UnityPartRecognition.Identify(p.Key,p.Value).Role==role)))).ToArray();
-                if (matches.Length!=1 || !model.TryGetNodeId(matches[0].Key,out string id))
-                    throw new ArgumentException("Expected one "+role+", found "+matches.Length);
-                var t = matches[0].Key;
+                var t=Resolve(model,node!=null?"#"+node:role,out string id);
                 var renderer=t.GetComponent<MeshRenderer>();
                 if (!renderer.enabled || !t.gameObject.activeInHierarchy)
                     throw new ArgumentException("Resize active parts only.");
                 if (scaled.Count==0 && request["factor"]==null)
                 {
                     float current=renderer.bounds.size[axis];
-                    factor=request["length"]!=null ? (float)request["length"]/current : 1+(float)request["delta"]/current;
+                    if (request["ratio"]!=null)
+                    {
+                        var reference=Resolve(model,(string)request["reference"],out var other);
+                        if (other==id) throw new ArgumentException("Choose distinct parts.");
+                        factor=reference.GetComponent<MeshRenderer>().bounds.size[axis]*(float)request["ratio"]/current;
+                    }
+                    else factor=request["length"]!=null ? (float)request["length"]/current : 1+(float)request["delta"]/current;
                 }
                 if (!float.IsFinite(factor) || factor<0.5f || factor>1.5f || factor==1)
                     throw new ArgumentException("Each resize must change the span by at most 50%.");

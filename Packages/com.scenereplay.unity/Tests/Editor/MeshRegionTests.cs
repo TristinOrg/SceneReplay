@@ -201,6 +201,26 @@ namespace SceneReplay.Unity.Tests
             Assert.AreSame(root,Selection.activeGameObject);
         }
 
+        [TestCase("把靠背宽度设为椅面的90%，再把靠背与椅面左对齐")]
+        [TestCase("set the backrest width to 90% of the seat then align backrest right with seat")]
+        public void SpatialInstructionsUseLiveDimensionsAndKeepTheContact(string text)
+        {
+            Chair();
+            var report=UnitySemanticModeling.Run(root,text);
+            var copy=Selection.activeGameObject;
+            try
+            {
+                Assert.IsTrue((bool)report["accepted"],report.ToString());
+                var back=copy.GetComponentsInChildren<MeshRenderer>().Select(r=>r.bounds).Single(b=>b.size.y>1);
+                Assert.AreEqual(1.8f,back.size.x,0.0001f);
+                Assert.AreEqual(text.Contains("right")?0.1f:-0.1f,back.center.x,0.0001f);
+                Assert.AreEqual(1.1f,back.min.y,0.0001f);
+                Undo.PerformUndo();
+                Assert.IsTrue(copy==null);
+            }
+            finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
+        }
+
         [Test]
         public void HeightGoalRetriesFromGroundAndUndoesBothAttemptsTogether()
         {

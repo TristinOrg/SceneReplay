@@ -18,6 +18,57 @@ namespace SceneReplay.Unity.Editor
         private static Match Parse(string text,string pattern) => Regex.Match(text,pattern,
             RegexOptions.IgnoreCase|RegexOptions.CultureInvariant,TimeSpan.FromMilliseconds(100));
 
+        private static string Selector(string token) => token[0] switch
+        {
+            '#' => token, '@' => token.Substring(1),
+            _=>token.ToLowerInvariant() switch
+            {
+                "椅子" or "chair" or "seat" or "座面" or "椅面"=>"furniture.seat",
+                "桌面" or "tabletop"=>"furniture.top", "靠背" or "backrest"=>"furniture.back",
+                "地板" or "floor"=>"building.floor", "墙体" or "墙" or "wall"=>"building.wall",
+                "立柱" or "column"=>"building.column", "横梁" or "beam"=>"building.beam",
+                "法兰" or "flange"=>"mechanical.flange", "转轴" or "shaft"=>"mechanical.shaft",
+                _=>throw new ArgumentException("Unknown part.")
+            }
+        };
+
+        private static JObject Relative(string item)
+        {
+            string other=Target.Replace("<target>","<other>");
+            var match=Parse(item,Prefix+Target+@"(?:的)?"+Dimension+@"(?:设为|改为|设置为|to)"+other+@"的"+Number+@"%$");
+            if (!match.Success) match=Parse(item,Prefix+Target+Dimension+@"to"+Number+@"%of(?:the)?"+other+"$");
+            bool ratio=match.Success;
+            if (!ratio)
+            {
+                match=Parse(item,Prefix+Target+@"(?:与|和|相对)"+other+@"(?<side>靠左|靠右|左|右|水平居中|左右居中|前|后)(?:对齐)?$");
+                if (!match.Success) match=Parse(item,@"^align(?:the)?"+Target+@"(?<side>left|right|center|front|back)with(?:the)?"+other+"$");
+            }
+            if (!match.Success) return null;
+            string target=Selector(match.Groups["target"].Value);
+            string reference=Selector(match.Groups["other"].Value);
+            if (target==reference) throw new ArgumentException("Expected different parts.");
+            if (ratio)
+            {
+                float fraction=Value(match)/100;
+                if (fraction<=0 || fraction>10) throw new ArgumentException("Invalid dimension ratio.");
+                string dim=match.Groups["dim"].Value.ToLowerInvariant();
+                var resize=new JObject { ["reference"]=reference, ["ratio"]=fraction,
+                    ["axis"]=dim is "height" or "高" or "高度"?1:dim is "depth" or "深" or "深度"?2:0 };
+                if (target[0]=='#') resize["nodeId"]=target.Substring(1);
+                else resize["role"]=target;
+                return new JObject { ["resize"]=resize };
+            }
+            string side=match.Groups["side"].Value.ToLowerInvariant();
+            string align=side switch
+            {
+                "left" or "靠左" or "左" or "front" or "前"=>"min",
+                "right" or "靠右" or "右" or "back" or "后"=>"max",
+                _=>"center"
+            };
+            return new JObject { ["align"]=new JObject { ["target"]=target, ["reference"]=reference,
+                ["axis"]=side is "front" or "back" or "前" or "后"?"z":"x", ["edge"]=align } };
+        }
+
         internal static JArray Compile(string instruction)
         {
             if (string.IsNullOrWhiteSpace(instruction) || instruction.Length>768)
@@ -43,6 +94,8 @@ namespace SceneReplay.Unity.Editor
                     continue;
                 }
                 if (steps.Count>=6) throw new ArgumentException("At most six modeling actions.");
+                var relative=Relative(item);
+                if (relative!=null) { steps.Add(relative); continue; }
                 var parameter=Parse(item,Prefix+@"#(?<id>[a-z0-9_./:-]+?)(?:的|:)(?<param>[a-z][a-z0-9_]*?|/profile/[0-9]+/[xy])(?:设为|改为|=|to)(?<value>-?[0-9]+(?:\.[0-9]+)?)$");
                 if (parameter.Success)
                 {
@@ -68,14 +121,7 @@ namespace SceneReplay.Unity.Editor
                 if (chair && axis==1) throw new ArgumentException("Specify seat or backrest height.");
                 var request=new JObject { ["axis"]=axis, ["includeBack"]=chair && axis==0 };
                 if (target[0]=='#') request["nodeId"]=target.Substring(1);
-                else request["role"]=target.ToLowerInvariant() switch
-                {
-                    "桌面" or "tabletop"=>"furniture.top", "靠背" or "backrest"=>"furniture.back",
-                    "地板" or "floor"=>"building.floor", "墙体" or "墙" or "wall"=>"building.wall",
-                    "立柱" or "column"=>"building.column", "横梁" or "beam"=>"building.beam",
-                    "法兰" or "flange"=>"mechanical.flange", "转轴" or "shaft"=>"mechanical.shaft",
-                    _=>target[0]=='@' ? target.Substring(1) : "furniture.seat"
-                };
+                else request["role"]=Selector(target);
                 float value=Value(match);
                 if (value<=0) throw new ArgumentException("Expected a positive amount.");
                 if (action is "缩窄" or "变窄" or "变浅" or "降低" or "narrower" or "shallower" or "shorter")
