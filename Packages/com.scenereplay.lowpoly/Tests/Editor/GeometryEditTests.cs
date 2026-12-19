@@ -53,6 +53,37 @@ namespace SceneReplay.LowPoly.Tests
             "'fit':{'anchor':'roof','maxCorrection':1}}";
 
         [Test]
+        public void SparseEditChangesOnlySpecifiedProfileCoordinateAndReplays()
+        {
+            const string triangle = "{'nodeId':'roof','type':'lowpoly/extruded-profile','profile':" +
+                "[{'x':0,'y':0},{'x':1,'y':0},{'x':0,'y':1}]}";
+            UnityEditPreview.Apply(root, Stage(triangle));
+            string query = "{'nodeId':'roof','coordinates':['/profile/2/y','/profile/1/x']}";
+            string initial = UnityGeometryEdit.Run(root, query);
+            string report = UnityGeometryEdit.Run(root, "{'edits':[{'nodeId':'roof','coordinates':{'/profile/2/y':2.75}}]}");
+            StringAssert.DoesNotContain("profileSections", report);
+            Assert.AreEqual(initial, UnityGeometryEdit.Run(root, query));
+            UnityEditPreview.Apply(root, JsonUtility.FromJson<Preview>(report).ticket);
+            Assert.AreEqual(2.75f, Filter().sharedMesh.bounds.size.y, 0.001f);
+            Assert.AreEqual(1, Filter().sharedMesh.bounds.size.x, 0.001f);
+            StringAssert.Contains("2.75", UnityGeometryEdit.Run(root, query));
+            root = generator.Regenerate(root.GetComponent<UnityShapeModel>(), definition);
+            Assert.AreEqual(2.75f, Filter(1).sharedMesh.bounds.size.y, 0.001f);
+        }
+
+        [TestCase("/profile/99/x")]
+        [TestCase("/parameters/topWidth")]
+        [TestCase("/path/-1/z")]
+        [TestCase("/profile/1/__invalid")]
+        public void SparseEditsCannotCreateMissingCoordinates(string path)
+        {
+            var original = Filter().sharedMesh;
+            Assert.Throws<System.ArgumentException>(() =>
+                Stage("{'nodeId':'roof','coordinates':{'" + path + "':1}}"));
+            Assert.AreSame(original, Filter().sharedMesh);
+        }
+
+        [Test]
         public void LiveExportIncludesEditedNameAndGeometryAndRefusesOverwrite()
         {
             var previous = Selection.activeObject;

@@ -18,6 +18,14 @@ namespace SceneReplay.Unity.Editor
         {
             UnityModelEdit.RequireScene(root);
             var request = JObject.Parse(json, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
+            if (request.Count == 2 && request["nodeId"]?.Type == JTokenType.String &&
+                request["coordinates"] is JArray paths)
+            {
+                var data = Resolve(RequireModel(root), (string)request["nodeId"]);
+                if (paths.Any(p => p.Type != JTokenType.String))
+                    throw new ArgumentException("shape.geometry.coordinate: supply coordinate paths.");
+                return Coordinates(JObject.Parse(data.Geometry), paths.Values<string>()).ToString(Formatting.None);
+            }
             if (request.Count == 1 && request["nodeId"]?.Type == JTokenType.String)
             {
                 var model = RequireModel(root);
@@ -109,10 +117,14 @@ namespace SceneReplay.Unity.Editor
                         if (vertices > 4000000) throw new ArgumentException("shape.limit.vertices: split this edit.");
                         swaps.Add(new Swap(pair.Key, pair.Value, mesh, after.ToString(Formatting.None)));
                     }
+                    var coordinates = edit["coordinates"] as JObject;
+                    var keys = coordinates?.Properties().Select(p => p.Name);
                     changes.Add(new JObject
                     {
                         ["sourceId"] = source.SourceId, ["instances"] = swaps.Count - start,
-                        ["before"] = before, ["after"] = after, ["oldVertices"] = swaps[start].Old.vertexCount,
+                        ["before"] = keys == null ? before : Coordinates(before, keys),
+                        ["after"] = keys == null ? after : Coordinates(after, keys),
+                        ["oldVertices"] = swaps[start].Old.vertexCount,
                         ["newVertices"] = mesh.vertexCount, ["triangles"] = (long)mesh.GetIndexCount(0) / 3,
                         ["localSize"] = new JArray(mesh.bounds.size.x, mesh.bounds.size.y, mesh.bounds.size.z)
                     });
@@ -135,6 +147,39 @@ namespace SceneReplay.Unity.Editor
             }
         }
 
+        private static JToken Coordinate(JObject geometry, string path)
+        {
+            string[] keys = path.Split('/');
+            if (keys.Length < 4 || keys.Length > 6 || keys[0].Length != 0 || !Arrays.Contains(keys[1]))
+                throw new ArgumentException($"shape.geometry.coordinate: invalid path '{path}'.");
+            JToken value = geometry[keys[1]];
+            for (int i = 2; i < keys.Length; i++)
+            {
+                string key = keys[i];
+                if (value is JArray list && int.TryParse(key, out int index) && index >= 0 &&
+                    index.ToString() == key && index < list.Count)
+                    value = list[index];
+                else if (value is JObject obj && obj[key] != null)
+                    value = obj[key];
+                else throw new ArgumentException($"shape.geometry.coordinate: unknown coordinate '{path}'.");
+            }
+            if (!Numeric(value)) throw new ArgumentException($"shape.geometry.coordinate: expected a number at '{path}'.");
+            return value;
+        }
+
+        private static JObject Coordinates(JObject geometry, IEnumerable<string> paths)
+        {
+            var result = new JObject();
+            foreach (string path in paths)
+            {
+                if (result.Count >= 64 || result[path] != null)
+                    throw new ArgumentException("shape.geometry.coordinate: supply 1 to 64 distinct coordinates.");
+                result[path] = Coordinate(geometry, path).DeepClone();
+            }
+            if (result.Count == 0) throw new ArgumentException("shape.geometry.coordinate: no coordinates supplied.");
+            return result;
+        }
+
         private static JObject Recipe(JObject before, JObject edit, bool replace)
         {
             string type = (string)(edit["type"] ?? before["type"]);
@@ -146,6 +191,17 @@ namespace SceneReplay.Unity.Editor
             foreach (var field in edit.Properties())
             {
                 if (field.Name == "nodeId" || field.Name == "type") continue;
+                if (field.Name == "coordinates" && field.Value is JObject points)
+                {
+                    if (edit.Count != 2 || points.Count == 0 || points.Count > 64 || replace)
+                        throw new ArgumentException("shape.geometry.coordinate: edit 1 to 64 coordinates separately from topology.");
+                    foreach (var entry in points.Properties())
+                    {
+                        if (!Numeric(entry.Value)) throw new ArgumentException("shape.geometry.coordinate: finite values required.");
+                        Coordinate(result, entry.Name).Replace(new JValue((float)entry.Value));
+                    }
+                    continue;
+                }
                 if (field.Name == "parameters" && field.Value is JObject values)
                 {
                     foreach (var entry in values.Properties())

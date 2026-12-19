@@ -140,3 +140,7 @@ Run `python tools/scenereplay.py scene-export edited-town.glb` to export the sel
 ## Full isolated workflow check
 
 Run `python tools/test_unity.py --editor "<Unity executable>" --agent-smoke`. After the normal EditMode suite, two separate Editor processes use the real menu and file bridge in a temporary project. They create the town from JSON, query one roof, change its type and name, save a checkpoint, restore it in the next process, export a GLB and exercise Undo. The Python reader checks the exported roof ID, name and width. The run directory retains the GLB and logs. This test does not require a running MCP server or test its network connection.
+
+## Sparse profile and path changes
+
+Read selected numbers with `{"nodeId":"roof","coordinates":["/profile/2/y","/profile/1/x"]}`. To move a single point, use `{"edits":[{"nodeId":"roof","coordinates":{"/profile/2/y":2.75}}]}`. Both use scene-geometry. The preview returns just the requested values and mesh statistics. Paths are zero-based and must exist. Other examples include /path/1/z, /profileSections/0/scale/x and /profileCageSections/1/profile/2/y. Each source supports up to 64 coordinate changes per request. Change topology or numeric parameters in a separate step.
