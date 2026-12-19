@@ -133,12 +133,14 @@ namespace SceneReplay.Unity.Editor
                 var fit = Fit(scan, part, out bool closed);
                 bool ok = closed && fit != null && fit.Rms <= 0.035f && fit.Max <= 0.10f && fit.VolumeError <= 0.12f;
                 var profile = closed && !ok ? UnityProfileRecovery.Lathe(scan,part) ??
-                    UnityProfileRecovery.Extrusion(scan,part) : null;
+                    UnityProfileRecovery.Extrusion(scan,part) ?? UnitySweepRecovery.Recover(scan,part) : null;
                 if (profile != null)
                 {
                     rows.Add(new JObject { ["id"] = part.Id, ["role"] = part.Role, ["closed"] = true,
                         ["type"] = profile.Type, ["accepted"] = true, ["points"] = profile.Profile.Count,
                         ["parameters"] = JObject.FromObject(profile.Parameters) });
+                    if (profile.Path.Count > 0)
+                        rows.Last["path"] = new JArray(profile.Path.Select(p => new JArray(p.X,p.Y,p.Z)));
                     Decorate(profile,part);
                     group.Add(profile);
                     continue;

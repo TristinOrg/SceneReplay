@@ -69,6 +69,28 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void BentCableRoundTripsCenterlineAndProfile()
+        {
+            var node = new ShapeNode("wire","Wire","lowpoly/profile-sweep");
+            for (int i=0;i<12;i++)
+                node.Profile.Add(new(0.1f*Mathf.Cos(i*Mathf.PI/6),0.1f*Mathf.Sin(i*Mathf.PI/6)));
+            node.Path.Add(new(0,0,0)); node.Path.Add(new(0,1,0));
+            node.Path.Add(new(0.4f,1.8f,0.2f)); node.Path.Add(new(1.4f,2,0.4f));
+            var wire = UnitySceneAssets.Create(new ShapeJsonSerializer().Serialize(new ShapeDefinition("Wire",node)));
+            try
+            {
+                var row = UnityPrimitiveFit.Run(wire,report:true)["parts"][0];
+                Assert.AreEqual("lowpoly/profile-sweep",(string)row["type"],row.ToString());
+                Assert.AreEqual(4,row["path"].Count());
+                rebuilt = UnitySceneAssets.Create(UnityPrimitiveFit.Run(wire).ToString());
+                var positions = rebuilt.GetComponentInChildren<MeshFilter>().sharedMesh.vertices;
+                foreach (var p in wire.GetComponentInChildren<MeshFilter>().sharedMesh.vertices)
+                    Assert.Less(positions.Min(q => (q-p).magnitude),0.0001f);
+            }
+            finally { Object.DestroyImmediate(wire); }
+        }
+
+        [Test]
         public void MultiMaterialPrismRetainsTextureAndUvThroughDepthChange()
         {
             Prism();
