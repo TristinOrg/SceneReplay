@@ -39,6 +39,7 @@ namespace SceneReplay.Unity.Editor
             internal string Id;
             internal Bounds Bounds;
             internal Triangle[] Faces;
+            internal bool Moving;
         }
 
         private static bool Separates(in Triangle a, in Triangle b, Vector3 axis, float tolerance)
@@ -99,7 +100,7 @@ namespace SceneReplay.Unity.Editor
             return true;
         }
 
-        internal static Triangle[] Read(Renderer renderer, ref int remaining, Mesh projected = null)
+        internal static Triangle[] Read(Renderer renderer, ref int remaining, Mesh projected = null, Matrix4x4? motion = null)
         {
             Mesh temporary = null;
             try
@@ -123,7 +124,7 @@ namespace SceneReplay.Unity.Editor
                 }
                 var vertices = mesh.vertices;
                 var indices = mesh.triangles;
-                var matrix = renderer.localToWorldMatrix;
+                var matrix = (motion ?? Matrix4x4.identity)*renderer.localToWorldMatrix;
                 for (int i = 0; i < vertices.Length; i++)
                 {
                     vertices[i] = matrix.MultiplyPoint3x4(vertices[i]);
@@ -168,7 +169,11 @@ namespace SceneReplay.Unity.Editor
         }
 
         /// <summary>Returns mesh pairs and sample triangle indices. Contact includes tangency and coplanar overlap.</summary>
-        public static string Scan(GameObject root, float tolerance = 0.00001f, string focus = null)
+        public static string Scan(GameObject root, float tolerance = 0.00001f, string focus = null) =>
+            Project(root,null,Matrix4x4.identity,tolerance,focus).ToString();
+
+        internal static JObject Project(GameObject root,Transform moving,Matrix4x4 motion,
+            float tolerance=0.00001f,string focus=null)
         {
             UnityModelEdit.RequireScene(root);
             UnitySpatialRelations.ValidateTolerance(tolerance);
@@ -180,11 +185,12 @@ namespace SceneReplay.Unity.Editor
             {
                 if (!renderer.enabled || (renderer is not MeshRenderer && renderer is not SkinnedMeshRenderer)) continue;
                 Transform t = renderer.transform;
-                var faces = Read(renderer, ref remaining);
+                bool moves=moving!=null && t.IsChildOf(moving);
+                var faces = Read(renderer, ref remaining,motion:moves ? motion : (Matrix4x4?)null);
                 var box = faces[0].Box;
                 foreach (var face in faces) box.Encapsulate(face.Box);
                 surfaces.Add(new Surface { Id = ids != null && ids.TryGetValue(t, out var id) ? id : $"unity:{t.GetInstanceID()}",
-                    Bounds = box, Faces = faces });
+                    Moving=moves, Bounds = box, Faces = faces });
                 if (surfaces.Count > 1024) throw new ArgumentException("shape.mesh.limit: select fewer renderers.");
             }
             if (focus != null && !surfaces.Any(s => s.Id == focus)) throw new ArgumentException("shape.mesh.focus: select a visible mesh ID.");
@@ -195,6 +201,7 @@ namespace SceneReplay.Unity.Editor
             {
                 var a = surfaces[i];
                 var b = surfaces[j];
+                if (moving!=null && a.Moving==b.Moving) continue;
                 if (focus != null && a.Id != focus && b.Id != focus) continue;
                 if (!Near(a.Bounds, b.Bounds, tolerance)) continue;
                 broad++;
@@ -231,7 +238,7 @@ namespace SceneReplay.Unity.Editor
             }
             return new JObject { ["basis"] = "worldTriangles", ["renderers"] = surfaces.Count, ["broadPairs"] = broad,
                 ["triangleTests"] = tests, ["total"] = total, ["truncated"] = total > results.Count,
-                ["pairs"] = results }.ToString();
+                ["pairs"] = results };
         }
     }
 }
