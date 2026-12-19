@@ -52,6 +52,7 @@ namespace SceneReplay.Unity.Editor
                     JObject plan = action.Name switch
                     {
                         "instruction" => UnityModelPlanner.Plan(root,value),
+                        "cage" => UnityCageEdit.Preview(root,value),
                         "vertices" => UnityRegionEdit.Preview(root,value),
                         "geometry" => JObject.Parse(UnityGeometryEdit.Run(root,value)),
                         "refine" => UnitySilhouetteFit.Preview(root,value),

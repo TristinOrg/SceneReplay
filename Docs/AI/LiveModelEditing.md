@@ -282,3 +282,5 @@ Hybrid recovery now tries a two-way vertex correspondence on textured or multi-s
 Use `"mode":"precision"` with scene-boolean for outward-facing closed convex operands of up to 1024 triangles each. Plane clipping generates the cut walls, welds neighboring intersections and checks boundary pairs before creating a result. Precision is relative to the operand scale. Concave solids still need voxel mode.
 
 Closed bent cables with uniform circular rings can recover as lowpoly/profile-sweep. The fitter walks the welded neighborhoods from a planar end, then verifies each ring against the generator's transported frame. The report includes centerline coordinates. Branches, open pipes and varying radii are outside this fitter.
+
+Use `scene-cage edit.json` with `{"region":"r0","degree":2,"controls":[{"index":[2,2,2],"delta":[0,0.05,0]}]}` and optional min/max local corners. Tensor-product Bernstein weights deform the selected region. The preview rejects inverted faces. Degree 1–4, at most 125 unique handles. A task can use the cage action.

@@ -127,6 +127,28 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void CageMovesOnlySelectedCornerIncludingAllSeams()
+        {
+            string request = "{'region':'r0','controls':[{'index':[2,2,2],'delta':[0,0.2,0]}]}";
+            var preview = UnityCageEdit.Preview(root,request);
+            Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+            UnityEditPreview.Apply(root,(string)preview["ticket"]);
+            var next = root.GetComponent<MeshFilter>().sharedMesh.vertices;
+            Assert.AreEqual(3,next.Where((v,i) => v!=mesh.vertices[i]).Count());
+            Undo.PerformUndo();
+            Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+        }
+
+        [Test]
+        public void CageRejectsBadHandleOrInversion()
+        {
+            Assert.Throws<ArgumentException>(() => UnityCageEdit.Preview(root,
+                "{'region':'r0','controls':[{'index':[9,0,0],'delta':[0,1,0]}]}"));
+            Assert.Throws<ArgumentException>(() => UnityCageEdit.Preview(root,
+                "{'region':'r0','controls':[{'index':[2,2,2],'delta':[0,-3,0]}]}"));
+        }
+
+        [Test]
         public void VisualGateSeesChangesHiddenByAutomaticCameraFraming()
         {
             Chair();

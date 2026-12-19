@@ -151,6 +151,8 @@ namespace SceneReplay.Unity.Editor
                     var task = UnityModelTask.Run(Selection.activeGameObject, Read(request.Source));
                     return Result((bool)task["accepted"], task);
                 }
+                case "scene-cage":
+                    return Result(true, UnityCageEdit.Preview(Selection.activeGameObject,Read(request.Source)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
