@@ -394,7 +394,14 @@ namespace SceneReplay.Unity.Editor
                 this.after = after;
                 this.next = next;
                 surface = target.GetComponent<UnitySurfaceBinding>();
-                if (surface != null) surface.Validate(Old,next,(string)JObject.Parse(after)["type"]);
+                if (surface != null)
+                {
+                    var recipe=JObject.Parse(after);
+                    if (surface.UsesRadialSamples)
+                        surface.ValidateProfile((recipe["profile"] as JArray)?.Count ?? 0,
+                            (int?)recipe["parameters"]?["openShell"]==1);
+                    surface.Validate(Old,next,(string)recipe["type"]);
+                }
                 LocalBounds = surface == null ? next.bounds : surface.ProjectedBounds(next);
                 colliders = target.GetComponents<MeshCollider>().Where(c => c.sharedMesh == Old).ToArray();
             }
