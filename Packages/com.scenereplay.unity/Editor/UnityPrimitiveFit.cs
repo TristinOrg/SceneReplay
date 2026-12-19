@@ -141,6 +141,12 @@ namespace SceneReplay.Unity.Editor
                 var shell=!closed && budget>0 ? UnityOpenLathe.Recover(scan,part,hybrid,out sampled) : null;
                 if (!closed && hybrid && budget>0 && shell==null)
                     shell=UnityRotaryRecovery.Recover(scan,part,out rowsByVertex);
+                bool measuredShaft=false;
+                if (!closed && hybrid && budget>0 && shell==null)
+                {
+                    shell=UnityShaftRecovery.Recover(scan,part,out rowsByVertex);
+                    measuredShaft=shell!=null;
+                }
                 bool AddShell()
                 {
                     if (shell!=null)
@@ -163,7 +169,8 @@ namespace SceneReplay.Unity.Editor
                                 row["parameters"]=JObject.FromObject(shell.Parameters);
                                 row["points"]=shell.Profile.Count;
                                 row["accepted"]=true;
-                                if (closed) row["polarCaps"]=true;
+                                if (measuredShaft) row["shaft"]=true;
+                                else if (closed) row["polarCaps"]=true;
                                 if (rowsByVertex!=null) row["measuredRings"]=true;
                                 row["decision"]=rowsByVertex!=null ? "verified radial strips retaining source samples and cap triangulation" :
                                     sampled ? "mixed-resolution lathe rings with original indexed surface" :
@@ -219,6 +226,12 @@ namespace SceneReplay.Unity.Editor
                     {
                         shell=UnityPolarRecovery.Recover(scan,part,out rowsByVertex);
                         if (AddShell()) continue;
+                        if (budget>0)
+                        {
+                            shell=UnityShaftRecovery.Recover(scan,part,out rowsByVertex);
+                            measuredShaft=shell!=null;
+                            if (AddShell()) continue;
+                        }
                     }
                     rejected++;
                     continue;
