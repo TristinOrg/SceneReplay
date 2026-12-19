@@ -41,6 +41,49 @@ using Newtonsoft.Json.Linq;
 
 public static class FbxBenchmark
 {
+    private static bool Probe(UnityShapeModel model,string id)
+    {
+        if (!model.TryGetTransform(id,out var t)) throw new Exception("Missing fitted node "+id);
+        var filter=t.GetComponent<MeshFilter>();
+        var renderer=t.GetComponent<MeshRenderer>();
+        var materials=renderer.sharedMaterials;
+        var source=filter.sharedMesh;
+        var vertices=source.vertices;
+        var read=JObject.Parse(UnityGeometryEdit.Run(model.gameObject,new JObject { ["nodeId"]=id }.ToString()));
+        var geometry=read["geometry"];
+        var edit=new JObject { ["nodeId"]=id };
+        switch ((string)geometry["type"])
+        {
+            case "lowpoly/lathe-profile":
+                var radii=new JObject();
+                var profile=(JArray)geometry["profile"];
+                for (int i=0;i<profile.Count && radii.Count<64;i++)
+                {
+                    float r=(float)profile[i]["x"];
+                    if (r>0) radii["/profile/"+i+"/x"]=r*0.99f;
+                }
+                edit["coordinates"]=radii;
+                break;
+            case "lowpoly/extruded-profile":
+                edit["parameters"]=new JObject { ["profileDepth"]=(float)geometry["parameters"]["profileDepth"]*1.01f };
+                break;
+            default: return false;
+        }
+        var preview=JObject.Parse(UnityGeometryEdit.Run(model.gameObject,new JObject { ["edits"]=new JArray(edit) }.ToString()));
+        if (filter.sharedMesh!=source) throw new Exception("Preview modified "+id);
+        UnityEditPreview.Apply(model.gameObject,(string)preview["ticket"]);
+        var after=filter.sharedMesh;
+        if (after==source || vertices.SequenceEqual(after.vertices) || !source.triangles.SequenceEqual(after.triangles) ||
+            !source.uv.SequenceEqual(after.uv) || !source.colors.SequenceEqual(after.colors) ||
+            !renderer.sharedMaterials.SequenceEqual(materials))
+            throw new Exception("Surface edit failed on "+id);
+        Undo.PerformUndo();
+        if (filter.sharedMesh!=source || !vertices.SequenceEqual(source.vertices) ||
+            !JToken.DeepEquals(read["geometry"],JObject.Parse(UnityGeometryEdit.Run(model.gameObject,new JObject { ["nodeId"]=id }.ToString()))["geometry"]))
+            throw new Exception("Undo failed on "+id);
+        return true;
+    }
+
     // Count input triangles by region. Output tessellation can differ from the input.
     private static JObject Coverage(GameObject source, JToken mapping, UnityShapeModel hybrid)
     {
@@ -48,7 +91,7 @@ public static class FbxBenchmark
         var bindings = hybrid.EnumerateSemantics().ToDictionary(p => p.Key,p => p.Value);
         var algorithms = new JObject();
         var reasons = new JObject();
-        int serial = 0;
+        int serial = 0, probedTriangles=0, probes=0;
         void Count(string id,int triangles)
         {
             var row = parts[id];
@@ -57,6 +100,11 @@ public static class FbxBenchmark
             if (fitted && (!hybrid.TryGetTransform(id,out var t) || !bindings.TryGetValue(t,out var meta) ||
                 string.IsNullOrEmpty(meta.Geometry) || meta.ShapeType != (string)row["type"]))
                 throw new Exception("Unbound parametric geometry "+id);
+            if (fitted && Probe(hybrid,id))
+            {
+                probedTriangles+=triangles;
+                probes++;
+            }
             var table = fitted ? algorithms : reasons;
             var label = (string)row[fitted ? "type" : "reason"];
             table[label] = ((int?)table[label] ?? 0)+triangles;
@@ -85,7 +133,7 @@ public static class FbxBenchmark
                 : throw new Exception("Missing retained mesh "+id));
         if (retained != reasons.Properties().Sum(p => (int)p.Value))
             throw new Exception("Retained triangles disagree with source mapping.");
-        return new JObject { ["algorithms"]=algorithms, ["reasons"]=reasons };
+        return new JObject { ["algorithms"]=algorithms, ["reasons"]=reasons, ["probeTriangles"]=probedTriangles, ["probes"]=probes };
     }
 
     public static void Run()
@@ -159,6 +207,11 @@ def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None):
         total["assets"] += 1
         total["triangles"] += source
         total["editable"] += editable
+        probed = row.get("probeTriangles", 0)
+        if not 0 <= probed <= editable:
+            raise ValueError(f"{name}: edited triangles exceed parametric coverage")
+        total["probeTriangles"] = total.get("probeTriangles", 0) + probed
+        total["probes"] = total.get("probes", 0) + row.get("probes", 0)
         total["minIoU"] = min(total["minIoU"], row["minIoU"])
     for group, total in totals.items():
         total["coverage"] = total["editable"] / total["triangles"]

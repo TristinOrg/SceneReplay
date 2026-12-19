@@ -40,6 +40,14 @@ class FbxBenchmarkTests(unittest.TestCase):
             with self.subTest(records=records), self.assertRaises(ValueError):
                 evaluate(records, group)
 
+    def test_probe_coverage_is_separate_from_reconstruction(self):
+        row = dict(result("part", 80, 20, 100), probeTriangles=60, probes=2)
+        totals, _ = evaluate([row], {"part":"industrial"})
+        self.assertEqual(60, totals["industrial"]["probeTriangles"])
+        self.assertEqual(80, totals["industrial"]["editable"])
+        with self.assertRaises(ValueError):
+            evaluate([dict(row, probeTriangles=81)], {"part":"industrial"})
+
     def test_fraction_validation(self):
         for value in ("nan", "inf", "1.2", "-0.1"):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
