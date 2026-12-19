@@ -113,6 +113,7 @@ class SceneReplayCliTests(unittest.TestCase):
                     (["scene-regress", "base.json"], {"source": str(Path("base.json").resolve())}),
                     (["scene-persist"], {}),
                     (["scene-surfaces", "--focus", "id"], {"argument": "id"}),
+                    (["scene-topology", "--focus", "id"], {"argument": "id"}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),

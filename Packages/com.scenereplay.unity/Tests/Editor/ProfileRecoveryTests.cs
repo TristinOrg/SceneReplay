@@ -69,6 +69,33 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void OpenPrismReportsSingleBoundaryAndNoHandle()
+        {
+            Prism();
+            var closed = UnityMeshTopology.Inspect(root);
+            Assert.AreEqual(2,(int)closed["euler"]);
+            Assert.IsTrue((bool)closed["closed"]);
+            source.triangles = source.triangles.Skip(12).ToArray();
+            var report = UnityMeshTopology.Inspect(root);
+            Assert.AreEqual(6,(int)report["boundaryEdges"]);
+            Assert.AreEqual(0,(int)report["handles"]);
+            Assert.AreEqual(8,(float)report["boundaryLoops"][0]["perimeter"],0.001f);
+        }
+
+        [Test]
+        public void ReversedFaceExposesThreeOrientationConflicts()
+        {
+            Prism();
+            var indices = source.triangles;
+            Array.Reverse(indices,0,3);
+            source.triangles = indices;
+            var report = UnityMeshTopology.Inspect(root);
+            Assert.IsFalse((bool)report["closed"]);
+            Assert.AreEqual(3,(int)report["windingConflicts"]);
+            Assert.IsNull((int?)report["handles"]);
+        }
+
+        [Test]
         public void TiltedVaseRecoversFourRadiiAndPhase()
         {
             Vase();
