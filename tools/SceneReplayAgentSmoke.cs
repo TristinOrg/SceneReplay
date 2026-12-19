@@ -78,7 +78,7 @@ public static class SceneReplayAgentSmoke
             throw new Exception("Missing hybrid mapping.");
         string id = (string)profile["id"];
         var edit = new JObject { ["nodeId"] = id, ["parameters"] = new JObject { ["profileDepth"] = 0.025 } };
-        var task = new JObject { ["steps"] = new JArray(new JObject
+        var task = new JObject { ["minSilhouetteIoU"] = 0.85f, ["steps"] = new JArray(new JObject
             { ["geometry"] = new JObject { ["edits"] = new JArray(edit) } }) };
         File.WriteAllText("lamp-task.json",task.ToString());
         File.WriteAllText("lamp-result.json",Run("scene-task",source:"lamp-task.json").ToString());
@@ -145,6 +145,7 @@ public static class SceneReplayAgentSmoke
         var geometry = Run("scene-geometry",source:"query.json");
         if (Mathf.Abs((float)geometry["geometry"]["parameters"]["profileDepth"]-0.025f) > 1e-5f)
             throw new Exception("Profile depth lost on reload.");
+        File.WriteAllText("lamp-contacts.json",Run("scene-contacts").ToString());
         Run("scene-review","lamp.png");
         Run("scene-export","lamp.glb");
         Debug.Log("AGENT_PASS Restore");

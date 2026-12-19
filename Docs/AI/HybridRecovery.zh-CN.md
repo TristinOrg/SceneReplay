@@ -19,7 +19,7 @@ python tools/scenereplay.py scene-hybrid -o lamp-map.json
 将以下任务保存为 `lamp-task.json`。它把支架的拉伸深度改为 0.025 个局部单位，单位比例为 1 时对应 2.5 厘米。
 
 ```json
-{"steps":[{"geometry":{"edits":[{"nodeId":"m0.r0","parameters":{"profileDepth":0.025}}]}}]}
+{"minSilhouetteIoU":0.85,"steps":[{"geometry":{"edits":[{"nodeId":"m0.r0","parameters":{"profileDepth":0.025}}]}}]}
 ```
 
 ```powershell
@@ -29,6 +29,6 @@ python tools/scenereplay.py scene-persist
 python tools/scenereplay.py scene-export lamp.glb
 ```
 
-任务通过后，请在 Unity 保存场景，以便下次继续编辑。自动验收依据可见性、支撑和包围盒等指标，不能替代人工检查。若结果中出现重叠警告，可用 `scene-contacts` 补充检查三角面接触。GLB 用于交付几何，后续参数编辑依赖 Unity 工程和绑定信息。
+任务中的 minSilhouetteIoU 要求等距、正面、顶部和右侧四幅轮廓的交并比都不低于 0.85。任务通过后，请在 Unity 保存场景，以便下次继续编辑。自动验收依据可见性、支撑和包围盒等指标，不能替代人工检查。若结果中出现重叠警告，可用 `scene-contacts` 补充检查三角面接触。GLB 用于交付几何，后续参数编辑依赖 Unity 工程和绑定信息。
 
 执行 `python tools/test_unity.py --editor "<Unity.exe 路径>" --agent-smoke` 可在临时项目中验证导入、任务执行、持久化、重启和导出。

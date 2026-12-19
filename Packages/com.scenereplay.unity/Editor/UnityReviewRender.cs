@@ -13,12 +13,13 @@ namespace SceneReplay.Unity.Editor
         private readonly Color32[] pixels;
         private readonly List<(string Id, Triangle[] Faces, Color Color)> parts = new();
         private readonly Bounds bounds;
+        private readonly bool[][] masks = new bool[4][];
         internal readonly HashSet<string> Hidden = new(StringComparer.Ordinal);
         internal readonly int[] Coverage = new int[4];
         internal int Count => parts.Count;
         private long budget = 120000000;
 
-        internal UnityReviewRender(GameObject root, int resolution)
+        internal UnityReviewRender(GameObject root, int resolution, bool defer = false)
         {
             if (resolution < 128 || resolution > 512) throw new ArgumentOutOfRangeException(nameof(resolution));
             size = resolution;
@@ -45,17 +46,44 @@ namespace SceneReplay.Unity.Editor
                 Hidden.Add(id);
             }
             if (parts.Count == 0) throw new ArgumentException("shape.review.empty: select active mesh renderers.");
-            Render(0, new Vector3(-1, -0.68f, 1).normalized, Vector3.up);
-            Render(1, Vector3.forward, Vector3.up);
-            Render(2, Vector3.down, Vector3.forward);
-            Render(3, Vector3.left, Vector3.up);
+            if (!defer) RenderAll(bounds,null);
         }
 
-        private void Render(int view, Vector3 forward, Vector3 up)
+        // Both snapshots use identical camera centers and scale, including after a translation or resize.
+        internal float[] Compare(UnityReviewRender after)
+        {
+            var frame = bounds;
+            frame.Encapsulate(after.bounds);
+            RenderAll(frame,frame.extents.magnitude);
+            after.RenderAll(frame,frame.extents.magnitude);
+            var scores = new float[4];
+            for (int i = 0; i < scores.Length; i++)
+            {
+                int overlap = 0, union = 0;
+                for (int k = 0; k < masks[i].Length; k++)
+                {
+                    if (masks[i][k] && after.masks[i][k]) overlap++;
+                    if (masks[i][k] || after.masks[i][k]) union++;
+                }
+                scores[i] = union == 0 ? 0 : (float)overlap/union;
+            }
+            return scores;
+        }
+
+        private void RenderAll(Bounds frame,float? fixedExtent)
+        {
+            void Draw(int view,Vector3 forward,Vector3 up) => Render(view,forward,up,frame.center,fixedExtent);
+            Draw(0, new Vector3(-1, -0.68f, 1).normalized, Vector3.up);
+            Draw(1, Vector3.forward, Vector3.up);
+            Draw(2, Vector3.down, Vector3.forward);
+            Draw(3, Vector3.left, Vector3.up);
+        }
+
+        private void Render(int view, Vector3 forward, Vector3 up, Vector3 center, float? fixedExtent)
         {
             var right = Vector3.Cross(up, forward).normalized;
             up = Vector3.Cross(forward, right);
-            var center = bounds.center;
+
             float extent = 0;
             Vector3 Camera(Vector3 v)
             {
@@ -68,7 +96,7 @@ namespace SceneReplay.Unity.Editor
                     Include(Camera(f.A)); Include(Camera(f.B)); Include(Camera(f.C));
                 }
             void Include(Vector3 v) => extent = Mathf.Max(extent, Mathf.Max(Mathf.Abs(v.x), Mathf.Abs(v.y)));
-            float scale = 0.44f * size / Mathf.Max(extent, 0.00001f);
+            float scale = 0.44f * size / Mathf.Max(fixedExtent ?? extent, 0.00001f);
             Vector3 Screen(Vector3 v)
             {
                 var p = Camera(v);
@@ -118,6 +146,7 @@ namespace SceneReplay.Unity.Editor
                     pixels[Index(x,y)] = ink;
                 }
             }
+            if (fixedExtent.HasValue) masks[view] = owners.Select(owner => owner != 0).ToArray();
             foreach (int owner in owners)
             {
                 if (owner == 0) continue;

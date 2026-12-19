@@ -14,7 +14,7 @@ namespace SceneReplay.Unity.Editor
         {
             UnityModelEdit.RequireScene(root);
             var task = JObject.Parse(json,new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
-            string[] allowed = { "hybrid","steps","minScore","png" };
+            string[] allowed = { "hybrid","steps","minScore","png","minSilhouetteIoU" };
             if (task.Properties().Any(p => !allowed.Contains(p.Name)) ||
                 task["steps"] is not JArray steps || steps.Count > 12 ||
                 (task["hybrid"] != null && task["hybrid"].Type != JTokenType.Boolean))
@@ -25,6 +25,10 @@ namespace SceneReplay.Unity.Editor
             string path = (string)task["png"];
             if (path != null && (!path.EndsWith(".png",StringComparison.OrdinalIgnoreCase) || File.Exists(path)))
                 throw new ArgumentException("Choose a new PNG destination.");
+            float? minimum = (float?)task["minSilhouetteIoU"];
+            if (minimum.HasValue && (!float.IsFinite(minimum.Value) || minimum < 0 || minimum > 1))
+                throw new ArgumentException("Expected a minimum silhouette overlap in [0,1].");
+            var original = minimum.HasValue ? new UnityReviewRender(root,256,true) : null;
             var previous = Selection.activeObject;
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
@@ -63,6 +67,13 @@ namespace SceneReplay.Unity.Editor
                 bool accepted = (bool)comparison["passed"] && (float)comparison["current"]["score"] >= threshold;
                 var result = new JObject { ["accepted"] = accepted, ["steps"] = results, ["hybrid"] = hybrid,
                     ["baselineScore"] = baseline["score"], ["verification"] = comparison };
+                if (original != null)
+                {
+                    var scores = original.Compare(new UnityReviewRender(root,256,true));
+                    accepted &= scores.All(score => score >= minimum.Value);
+                    result["silhouetteIoU"] = new JArray(scores);
+                    result["accepted"] = accepted;
+                }
                 if (!accepted)
                 {
                     Undo.RevertAllDownToGroup(group);

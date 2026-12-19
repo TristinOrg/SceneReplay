@@ -76,7 +76,7 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
         shutil.copy2(project / name, run / name)
     for name in ("chair.json", "chair.png", "chair.glb", "fit.json", "regions.json"):
         shutil.copy2(project / name, run / name)
-    for name in ("lamp.png", "lamp.glb", "lamp-map.json", "lamp-task.json", "lamp-result.json"):
+    for name in ("lamp.png", "lamp.glb", "lamp-map.json", "lamp-task.json", "lamp-result.json", "lamp-contacts.json"):
         shutil.copy2(project / name, run / name)
     lamp = validate_glb(run / "lamp.glb")
     if not lamp["valid"] or lamp["summary"]["meshes"] != 3:

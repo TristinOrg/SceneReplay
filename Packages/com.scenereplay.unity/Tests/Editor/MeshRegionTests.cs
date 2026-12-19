@@ -109,6 +109,27 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void VisualGateSeesChangesHiddenByAutomaticCameraFraming()
+        {
+            Chair();
+            UnityNativeBinding.Bind(root);
+            var result = UnityModelTask.Run(root,"{'steps':[{'instruction':'scale seat wider 50%'}],'minSilhouetteIoU':0.98}");
+            Assert.IsTrue((bool)result["verification"]["passed"],result.ToString());
+            Assert.IsFalse((bool)result["accepted"]);
+            Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+        }
+
+        [Test]
+        public void HybridCopyPassesIdenticalFrameComparison()
+        {
+            Chair();
+            var result = UnityModelTask.Run(root,"{'hybrid':true,'steps':[],'minSilhouetteIoU':0.99}");
+            Assert.IsTrue((bool)result["accepted"],result.ToString());
+            Assert.AreEqual(4,((JArray)result["silhouetteIoU"]).Count);
+            Undo.PerformUndo();
+        }
+
+        [Test]
         public void AutomatedMeshPlanChecksViewsAndUndoesAllSteps()
         {
             Chair();
