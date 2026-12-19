@@ -48,6 +48,56 @@ namespace SceneReplay.Unity.Editor
                     Mathf.Abs(p.Box.size.x-b.size.x) < b.size.x * 0.1f && Within(p, panel)))
                     Set(panel, "furniture.shelf", "repeated aligned horizontal panels", 0.62f);
             }
+            // A floor and wall need a shared footprint at the base, not just a thin bounding box.
+            foreach (var slab in parts.Where(Flat))
+            {
+                var b = slab.Box;
+                if (b.min.y > whole.min.y+gap) continue;
+                foreach (var wall in parts.Where(p=>p!=slab && Within(p,slab)))
+                {
+                    var s = wall.Box.size;
+                    if (Mathf.Abs(wall.Box.min.y-b.max.y)>gap || s.y < 4*b.size.y ||
+                        Mathf.Min(s.x,s.z)>0.2f*Mathf.Min(s.y,Mathf.Max(s.x,s.z))) continue;
+                    if (s.x<0.5f*b.size.x && s.z<0.5f*b.size.z) continue;
+                    Set(slab,"building.floor","base slab beneath a spanning upright",0.86f);
+                    Set(wall,"building.wall","thin spanning upright on base slab",0.86f);
+                }
+                if (slab.Role!="building.floor") continue;
+                foreach (var column in parts.Where(p=>Thin(p) && Within(p,slab) &&
+                    Mathf.Abs(p.Box.min.y-b.max.y)<=gap))
+                    Set(column,"building.column","vertical support starting on floor",0.82f);
+            }
+            // Two coaxial circular solids of different diameters meeting at a cap.
+            for (int axis=0;axis<3;axis++)
+            {
+                int x=(axis+1)%3, y=(axis+2)%3;
+                bool Round(Part p)
+                {
+                    var s=p.Box.size;
+                    if (s[x]<=0 || Mathf.Abs(s[x]-s[y])>s[x]*0.04f || p.Vertices.Length<16) return false;
+                    var angles = new System.Collections.Generic.HashSet<int>();
+                    foreach (int index in p.Vertices)
+                    {
+                        var v=scan.Points[index]-p.Box.center;
+                        float radius=Mathf.Sqrt(v[x]*v[x]+v[y]*v[y]);
+                        if (radius<s[x]*0.001f) continue;
+                        if (Mathf.Abs(radius-s[x]*0.5f)>s[x]*0.025f) return false;
+                        angles.Add(Mathf.RoundToInt(Mathf.Atan2(v[y],v[x])*16/Mathf.PI));
+                    }
+                    return angles.Count>=8;
+                }
+                var round = parts.Where(Round).ToArray();
+                foreach (var shaft in round.Where(p=>p.Box.size[axis]>1.5f*p.Box.size[x]))
+                foreach (var flange in round.Where(p=>p.Box.size[axis]<0.4f*p.Box.size[x]))
+                {
+                    float eps=shaft.Box.size[x]*0.025f;
+                    var d=shaft.Box.center-flange.Box.center;
+                    if (flange.Box.size[x]<1.3f*shaft.Box.size[x] || Mathf.Abs(d[x])>eps || Mathf.Abs(d[y])>eps ||
+                        Mathf.Abs(Mathf.Abs(d[axis])-shaft.Box.extents[axis]-flange.Box.extents[axis])>eps) continue;
+                    Set(shaft,"mechanical.shaft","long round solid with coaxial end flange",0.91f);
+                    Set(flange,"mechanical.flange","wide disc touching coaxial shaft end",0.91f);
+                }
+            }
             foreach (var p in parts)
             {
                 var s = p.Box.size;

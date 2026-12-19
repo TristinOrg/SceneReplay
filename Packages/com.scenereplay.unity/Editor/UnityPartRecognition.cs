@@ -19,6 +19,10 @@ namespace SceneReplay.Unity.Editor
 
         private static readonly (string Role, string Words)[] Rules =
         {
+            ("mechanical.shaft", "shaft spindle 转轴 主轴"),
+            ("mechanical.flange", "flange 法兰"),
+            ("mechanical.gear", "gear cog 齿轮"),
+            ("building.beam", "beam girder 横梁"),
             ("building.roof", "roof rooftop eave shingle ridge 屋顶 屋檐"),
             ("building.door", "door doorway 门扇 房门"),
             ("building.window", "window glazing 窗"),
