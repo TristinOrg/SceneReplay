@@ -115,6 +115,8 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityMeshRegions.Inspect(Selection.activeGameObject, request.Argument));
                 case "scene-split":
                     return Result(true, UnityMeshRegions.Split(Selection.activeGameObject, request.Argument));
+                case "scene-vertices":
+                    return Result(true, UnityRegionEdit.Preview(Selection.activeGameObject, Read(request.Source)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

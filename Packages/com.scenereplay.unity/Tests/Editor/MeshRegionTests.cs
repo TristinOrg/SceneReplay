@@ -51,6 +51,39 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void RegionPreviewIsCopyOnWriteAndUndoRestoresMeshAndCollider()
+        {
+            Chair();
+            var collider = root.AddComponent<MeshCollider>();
+            collider.sharedMesh = mesh;
+            var filter = root.GetComponent<MeshFilter>();
+            var before = mesh.vertices;
+            var plan = UnityRegionEdit.Preview(root, "{'region':'r1','translate':[0,0.25,0]}");
+            Assert.AreSame(mesh, filter.sharedMesh);
+            UnityEditPreview.Apply(root, (string)plan["ticket"]);
+            var copy = filter.sharedMesh;
+            Assert.AreNotSame(mesh, copy);
+            Assert.AreSame(copy, collider.sharedMesh);
+            Assert.AreEqual(24, copy.vertices.Where((p,i) => p != before[i]).Count());
+            CollectionAssert.AreEqual(before, mesh.vertices);
+            Undo.PerformUndo();
+            Assert.AreSame(mesh, filter.sharedMesh);
+            Assert.AreSame(mesh, collider.sharedMesh);
+        }
+
+        [Test]
+        public void VertexPreviewRejectsInvalidAndStaleInput()
+        {
+            Assert.Throws<ArgumentException>(() => UnityRegionEdit.Preview(root, "{'vertices':[-1]}"));
+            Assert.Throws<ArgumentException>(() => UnityRegionEdit.Preview(root, "{'region':'r0','scale':[0,1,1]}"));
+            var plan = UnityRegionEdit.Preview(root, "{'vertices':[0],'translate':[0.01,0,0]}");
+            var v = mesh.vertices;
+            v[1] += Vector3.up;
+            mesh.vertices = v;
+            Assert.Throws<InvalidOperationException>(() => UnityEditPreview.Apply(root, (string)plan["ticket"]));
+        }
+
+        [Test]
         public void UnnamedSingleMaterialChairGetsStructuralRolesAndSelectableParts()
         {
             Chair();
