@@ -13,14 +13,14 @@ namespace SceneReplay.Unity.Editor
             if (goal==null) return false;
             if (goal.Properties().Any(p=>p.Name is not ("kind" or "factor" or "select" or "nodeId")) ||
                 goal["kind"]?.Type!=JTokenType.String ||
-                (string)goal["kind"] is not ("firstRadius" or "throughHole" or "chamfer" or "fillet") ||
+                (string)goal["kind"] is not ("firstRadius" or "latheRadius" or "tubeRadius" or "throughHole" or "chamfer" or "fillet") ||
                 goal["factor"]?.Type is not (JTokenType.Float or JTokenType.Integer) ||
                 !float.IsFinite((float)goal["factor"]) || (float)goal["factor"]<0.5f ||
                 (float)goal["factor"]>1.5f || Mathf.Approximately((float)goal["factor"],1) ||
                 goal["nodeId"]!=null && goal["nodeId"].Type!=JTokenType.String ||
                 goal["select"]!=null && (string)goal["select"]!="largest")
                 throw new ArgumentException("Expected feature kind, factor in [0.5,1.5] and optional nodeId or select=largest.");
-            return (string)goal["kind"]!="firstRadius";
+            return (string)goal["kind"] is "throughHole" or "chamfer" or "fillet";
         }
 
         internal static JArray Features(GameObject root,JObject analysis)
@@ -43,15 +43,41 @@ namespace SceneReplay.Unity.Editor
             return reports;
         }
 
+        internal static float Radius(JArray points,bool tube) => points.Max(p=>tube ?
+            new Vector2((float)p["x"],(float)p["y"]).magnitude : (float)p["x"]);
+
+        private static JObject Geometry(GameObject root,string id) =>
+            (JObject)JObject.Parse(UnityGeometryEdit.Run(root,new JObject { ["nodeId"]=id }.ToString()))["geometry"];
+
+        private static bool Matches(JToken part,string kind)
+        {
+            if ((string)part["source"]!=(string)part["id"]) return false;
+            if (kind=="tubeRadius") return (string)part["binding"]=="sweepSamples" && (float?)part["radius"]>0;
+            if ((string)part["type"]!="lowpoly/lathe-profile") return false;
+            return kind=="latheRadius" ? (float?)part["radius"]>0 : (float?)part["firstPoint"]?["x"]>0;
+        }
+
+        private static void VerifyProfile(JObject after,JArray expected,JToken path)
+        {
+            if (after["profile"] is not JArray actual || actual.Count!=expected.Count || !JToken.DeepEquals(after["path"],path))
+                throw new InvalidOperationException("shape.goal.readback: profile topology or spine changed.");
+            for (int i=0;i<actual.Count;i++)
+                foreach (string axis in new[]{"x","y"})
+                {
+                    float value=(float)actual[i][axis], target=(float)expected[i][axis];
+                    if (!float.IsFinite(value) || Mathf.Abs(value-target)>Mathf.Max(1e-7f,Mathf.Abs(target)*1e-5f))
+                        throw new InvalidOperationException("shape.goal.readback: profile coordinate mismatch.");
+                }
+        }
+
         internal static JObject Execute(GameObject root,JObject goal,JObject trace,float minimum)
         {
             var analysis=(JObject)trace["analysis"];
             if ((bool)analysis["truncated"]) throw new ArgumentException("Narrow the selection for an unambiguous edit.");
             string kind=(string)goal["kind"];
-            bool feature=kind!="firstRadius";
+            bool feature=Retain(goal), tube=kind=="tubeRadius", whole=tube || kind=="latheRadius";
             var candidates=feature ? Features(root,analysis).Where(f=>(string)f["kind"]==kind) :
-                analysis["parts"].Where(p=>(string)p["type"]=="lowpoly/lathe-profile" &&
-                    (float?)p["firstPoint"]?["x"]>0 && (string)p["source"]==(string)p["id"]);
+                analysis["parts"].Where(p=>Matches(p,kind));
             string key=feature?"focus":"id";
             var matches=candidates.Where(p=>goal["nodeId"]==null || (string)p[key]==(string)goal["nodeId"])
                 .OrderByDescending(p=>(float)p[feature?"value":"triangles"])
@@ -60,11 +86,30 @@ namespace SceneReplay.Unity.Editor
                 throw new ArgumentException("shape.goal.ambiguous: require one verified match or explicit largest selection.");
             var selected=matches[0];
             string id=(string)selected[key];
-            float before=feature?(float)selected["value"]:(float)selected["firstPoint"]["x"];
-            float value=before*(float)goal["factor"];
-            var edit=feature ? new JObject { ["focus"]=id,["id"]=selected["id"],["value"]=value } :
-                new JObject { ["edits"]=new JArray(new JObject { ["nodeId"]=id,
-                    ["coordinates"]=new JObject { ["/profile/0/x"]=value } }) };
+            float before=feature?(float)selected["value"]:whole?(float)selected["radius"]:(float)selected["firstPoint"]["x"];
+            float factor=(float)goal["factor"], value=before*factor;
+            JArray profile=null;
+            JToken path=null;
+            JObject edit;
+            if (feature) edit=new JObject { ["focus"]=id,["id"]=selected["id"],["value"]=value };
+            else
+            {
+                var change=new JObject { ["nodeId"]=id };
+                if (whole)
+                {
+                    var geometry=Geometry(root,id);
+                    path=geometry["path"];
+                    profile=(JArray)geometry["profile"];
+                    foreach (var point in profile)
+                    {
+                        point["x"]=(float)point["x"]*factor;
+                        if (tube) point["y"]=(float)point["y"]*factor;
+                    }
+                    change["profile"]=profile;
+                }
+                else change["coordinates"]=new JObject { ["/profile/0/x"]=value };
+                edit=new JObject { ["edits"]=new JArray(change) };
+            }
             string tool=feature?"feature":"geometry";
             var request=new JObject { ["steps"]=new JArray(new JObject { [tool]=edit }),["minSilhouetteIoU"]=minimum };
             var result=UnityModelTask.Run(root,request.ToString());
@@ -73,10 +118,24 @@ namespace SceneReplay.Unity.Editor
             trace["route"]=route;
             result["selected"]=tool;
             result["attempts"]=new JArray(new JObject { ["strategy"]=tool,["accepted"]=result["accepted"] });
-            if (!(bool)result["accepted"]) return result;
-            float? actual=feature ? (float?)Features(root,analysis).SingleOrDefault(f=>(string)f["focus"]==id &&
-                (string)f["id"]==(string)selected["id"] && (string)f["kind"]==kind)?["value"] :
-                (float?)JObject.Parse(UnityGeometryEdit.Run(root,new JObject { ["nodeId"]=id }.ToString()))["geometry"]["profile"][0]["x"];
+            if (!(bool)result["accepted"])
+            {
+                var attempt=result["attempts"][0];
+                attempt["regressions"]=result["verification"]["regressions"];
+                attempt["newlyHidden"]=result["verification"]["newlyHidden"];
+                attempt["missing"]=result["verification"]["missing"];
+                attempt["editViews"]=result["silhouetteIoU"];
+                return result;
+            }
+            float? actual;
+            if (feature) actual=(float?)Features(root,analysis).SingleOrDefault(f=>(string)f["focus"]==id &&
+                (string)f["id"]==(string)selected["id"] && (string)f["kind"]==kind)?["value"];
+            else
+            {
+                var after=Geometry(root,id);
+                if (whole) VerifyProfile(after,profile,path);
+                actual=whole?Radius((JArray)after["profile"],tube):(float)after["profile"][0]["x"];
+            }
             if (!actual.HasValue || !float.IsFinite(actual.Value) || Mathf.Abs(actual.Value-value)>Mathf.Max(1e-6f,value*0.0001f))
                 throw new InvalidOperationException("shape.goal.readback: requested parameter not achieved.");
             route["actual"]=actual.Value;

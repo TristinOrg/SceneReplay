@@ -47,7 +47,7 @@ namespace SceneReplay.Integration.Editor
     {
         public class Parameters
         {
-            [ToolParameter("JSON string. Modes: analyze (mechanical=true for features/joints), reconstruct, preview/edit (instruction or goal {kind: firstRadius/throughHole/chamfer/fillet, factor, optional select: largest} or recipe, optional checks/review/context), apply (ticket), batch (multi-selection, recipe, commit and atomic default false).")]
+            [ToolParameter("JSON string. Modes: analyze (mechanical=true for features/joints), reconstruct, preview/edit (instruction or goal {kind: firstRadius/latheRadius/tubeRadius/throughHole/chamfer/fillet, factor, optional select: largest} or recipe, optional checks/review/context), apply (ticket), batch (multi-selection, recipe, commit and atomic default false).")]
             public string json { get; set; }
         }
 

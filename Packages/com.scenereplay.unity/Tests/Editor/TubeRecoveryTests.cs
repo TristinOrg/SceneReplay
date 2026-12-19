@@ -63,6 +63,25 @@ namespace SceneReplay.Unity.Tests
             mesh.RecalculateNormals();
         }
 
+        [Test]
+        public void TubeGoalScalesTheSectionButKeepsTheSpine()
+        {
+            Build(false);
+            var blocked=UnityModelAgent.Run(root,"{'mode':'edit','goal':{'kind':'tubeRadius','factor':1.12}}");
+            Assert.IsFalse((bool)blocked["accepted"]);
+            Assert.IsNotEmpty((JArray)blocked["attempts"][0]["regressions"]);
+            Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+            var result=UnityModelAgent.Run(root,"{'mode':'edit','goal':{'kind':'tubeRadius','factor':0.88}}");
+            copy=Selection.activeGameObject;
+            Assert.IsTrue((bool)result["accepted"],result.ToString());
+            Assert.AreEqual("sweepSamples",(string)result["analysis"]["parts"][0]["binding"]);
+            Assert.AreEqual(13,(int)result["after"]["parts"][0]["pathPoints"]);
+            Assert.AreEqual(0.176f,copy.GetComponentInChildren<MeshFilter>().sharedMesh.bounds.size.y,0.0002f);
+            Assert.AreEqual(0.20f,mesh.bounds.size.y,0.0002f);
+            Undo.PerformUndo();
+            Assert.IsTrue(copy==null);
+        }
+
         [TestCase(false)]
         [TestCase(true)]
         public void TubeRetainsVariableEndsDuringProfileAndSpineEdits(bool closed)

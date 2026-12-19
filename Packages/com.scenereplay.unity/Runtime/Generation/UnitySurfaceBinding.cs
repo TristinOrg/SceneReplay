@@ -16,6 +16,7 @@ namespace SceneReplay.Unity
         [SerializeField] private Vector3[] radialSamples;
         [SerializeField] private int radialRows;
         public bool UsesRadialSamples => radialRows>0;
+        public bool UsesSweepSamples => sweepWidth>0;
         [SerializeField] private int sweepWidth;
         [SerializeField] private int[] sweepKeys;
         [SerializeField] private Vector3[] sweepWeights;

@@ -73,11 +73,16 @@ namespace SceneReplay.Unity.Editor
                 if (geometry!=null)
                 {
                     row["parameters"]=geometry["parameters"];
+                    if (pair.Key.TryGetComponent<UnitySurfaceBinding>(out var surface))
+                        row["binding"]=surface.UsesRadialSamples?"radialSamples":surface.UsesSweepSamples?"sweepSamples":"indexed";
+                    if (geometry["path"] is JArray path) row["pathPoints"]=path.Count;
                     if (geometry["profile"] is JArray profile && profile.Count>0)
                     {
                         row["profilePoints"]=profile.Count;
                         row["exampleCoordinate"]="/profile/0/x";
                         row["firstPoint"]=profile[0];
+                        if (meta.ShapeType=="lowpoly/lathe-profile" || (string)row["binding"]=="sweepSamples")
+                            row["radius"]=UnityAgentGoal.Radius(profile,(string)row["binding"]=="sweepSamples");
                     }
                     row["source"]=meta.SourceId;
                 }

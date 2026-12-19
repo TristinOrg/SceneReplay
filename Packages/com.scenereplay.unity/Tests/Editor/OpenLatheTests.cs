@@ -81,6 +81,23 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void WholeLatheGoalKeepsAxialDimensionsAndScalesEveryRing()
+        {
+            Strip(new[]{new Vector2(1,0),new Vector2(0.8f,1),new Vector2(1,2)});
+            var result=UnityModelAgent.Run(source,"{'mode':'edit','goal':{'kind':'latheRadius','factor':0.9}}");
+            rebuilt=Selection.activeGameObject;
+            Assert.IsTrue((bool)result["accepted"],result.ToString());
+            var row=result["after"]["parts"][0];
+            Assert.AreEqual(0.9f,(float)row["radius"],0.0001f);
+            var profile=Newtonsoft.Json.Linq.JObject.Parse(UnityGeometryEdit.Run(rebuilt,"{'nodeId':'m0.r0'}"))["geometry"]["profile"];
+            Assert.AreEqual(0.72f,(float)profile[1]["x"],0.0001f);
+            Assert.AreEqual(0.9f,(float)profile[2]["x"],0.0001f);
+            Assert.AreEqual(2,Mathf.Abs((float)profile[2]["y"]-(float)profile[0]["y"]),0.0001f);
+            Undo.PerformUndo();
+            Assert.IsTrue(rebuilt==null);
+        }
+
+        [Test]
         public void AutonomousGoalChoosesLiveLatheAndVerifiesChangedRadius()
         {
             Strip(new[]{new Vector2(1,0),new Vector2(1,1),new Vector2(1,2)});
