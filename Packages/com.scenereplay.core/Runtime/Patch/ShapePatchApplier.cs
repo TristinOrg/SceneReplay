@@ -231,6 +231,7 @@ namespace SceneReplay
                     index,
                     operation.Node.Id);
 
+            ShapeDefinitionValidator.ValidateAddition(operation.Node, index);
             Insert(parent.Children, Clone(operation.Node), operation.SiblingIndex, index, operation.Node.Id);
         }
 

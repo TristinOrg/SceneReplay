@@ -76,6 +76,12 @@ namespace SceneReplay
             ValidateRig(definition.Rig, nodeIds);
         }
 
+        internal static void ValidateAddition(ShapeNode node, int index)
+        {
+            ValidateNode(node, new HashSet<string>(StringComparer.Ordinal),
+                new ValidationState(ShapeValidationLimits.Default), 1, $"/operations/{index}/node");
+        }
+
         private static void ValidateRig(ShapeRigDefinition rig, HashSet<string> nodeIds)
         {
             if (rig == null)
@@ -133,7 +139,8 @@ namespace SceneReplay
             HashSet<string> nodeIds,
             ValidationState state,
             int             depth,
-            string          path)
+            string          path,
+            string[]        suffixes = null)
         {
             if (node == null)
                 throw new ShapeValidationException(
@@ -141,7 +148,7 @@ namespace SceneReplay
                     "Shape definitions cannot contain null nodes.",
                     path: path);
 
-            state.AddNode(depth);
+            state.AddNode(depth, path);
 
             if (string.IsNullOrWhiteSpace(node.Id))
                 throw new ShapeValidationException(
@@ -169,6 +176,8 @@ namespace SceneReplay
 
             if (!Enum.IsDefined(typeof(ShapeMirrorAxis), node.MirrorAxis))
                 throw new ShapeValidationException($"Shape node '{node.Id}' has an unsupported mirror axis.");
+
+            suffixes = state.Expand(node, suffixes ?? new[] { string.Empty }, path);
 
             if (node.Appearance.HasColorOverride)
                 ForgeColorValidator.Validate(node.Appearance.Color, $"Shape node '{node.Id}'");
@@ -257,7 +266,7 @@ namespace SceneReplay
                 throw new ShapeValidationException($"Shape node '{node.Id}' requires a child collection.");
 
             for (int index = 0; index < node.Children.Count; index++)
-                ValidateNode(node.Children[index], nodeIds, state, depth + 1, $"{path}/children/{index}");
+                ValidateNode(node.Children[index], nodeIds, state, depth + 1, $"{path}/children/{index}", suffixes);
         }
 
         private static ShapeDiagnosticReport Error(
@@ -299,16 +308,43 @@ namespace SceneReplay
                 this.limits = limits;
             }
 
-            public void AddNode(int depth)
+            private readonly HashSet<string> instances = new(StringComparer.Ordinal);
+
+            public string[] Expand(ShapeNode node, string[] inherited, string path)
+            {
+                string[] suffixes = inherited;
+                if (node.MirrorAxis != ShapeMirrorAxis.None)
+                {
+                    string suffix = ".mirror-" + node.MirrorAxis.ToString().ToLowerInvariant();
+                    suffixes = new string[inherited.Length * 2];
+                    for (int i = 0; i < inherited.Length; i++)
+                    {
+                        suffixes[2 * i] = inherited[i];
+                        suffixes[2 * i + 1] = inherited[i] + suffix;
+                    }
+                }
+                foreach (string suffix in suffixes)
+                {
+                    if (instances.Count >= limits.MaximumInstances)
+                        throw new ShapeValidationException("shape.limit.instances",
+                            $"Expanded hierarchy exceeds {limits.MaximumInstances} instances.", node.Id, path);
+                    if (!instances.Add(node.Id + suffix))
+                        throw new ShapeValidationException("shape.instance.duplicate",
+                            $"Duplicate instance ID '{node.Id + suffix}'.", node.Id, path + "/id");
+                }
+                return suffixes;
+            }
+
+            public void AddNode(int depth, string path)
             {
                 if (depth > limits.MaximumHierarchyDepth)
                     throw new ShapeValidationException(
-                        $"Shape hierarchy exceeds the maximum depth of {limits.MaximumHierarchyDepth}.");
+                        "shape.limit.depth", $"Shape hierarchy exceeds the maximum depth of {limits.MaximumHierarchyDepth}.", path: path);
 
                 nodeCount++;
                 if (nodeCount > limits.MaximumNodeCount)
                     throw new ShapeValidationException(
-                        $"Shape definition exceeds the maximum node count of {limits.MaximumNodeCount}.");
+                        "shape.limit.nodes", $"Shape definition exceeds the maximum node count of {limits.MaximumNodeCount}.", path: path);
             }
 
             public void AddPoints(int count)

@@ -8,6 +8,32 @@ namespace SceneReplay.Tests
     public sealed class ShapePatchApplierTests
     {
         [Test]
+        public void ValidateExpandedInstancesBeforeGeneration()
+        {
+            ShapeNode root = new("root", "Root", ShapeTypes.Group);
+            root.Children.Add(new("arm", "Arm", ShapeTypes.Group) { MirrorAxis = ShapeMirrorAxis.X });
+            ShapeDefinition source = new("Test", root);
+            ShapeDefinitionValidator validator = new();
+            Assert.AreEqual("shape.limit.instances", validator.Analyze(source,
+                new ShapeValidationLimits(maximumInstances: 2)).Diagnostics[0].Code);
+            root.Children.Add(new("arm.mirror-x", "Conflict", ShapeTypes.Group));
+            Assert.AreEqual("shape.instance.duplicate", validator.Analyze(source).Diagnostics[0].Code);
+        }
+
+        [Test]
+        public void RejectCyclicAdditionBeforeRecursiveClone()
+        {
+            ShapeNode part = new("part", "Part", ShapeTypes.Group);
+            part.Children.Add(part);
+            ShapePatchDocument patch = new();
+            patch.Operations.Add(new() { Kind = ShapePatchOperationKind.AddNode, ParentId = "root", Node = part });
+            ShapeDefinition source = new("Test", new ShapeNode("root", "Root", ShapeTypes.Group));
+            var error = Assert.Throws<ShapeValidationException>(() => new ShapePatchApplier().Apply(source, patch));
+            Assert.AreEqual("/operations/0/node/children/0/id", error.Path);
+            Assert.IsEmpty(source.Root.Children);
+        }
+
+        [Test]
         public void ApplyExecutesOrderedOperationsWithoutMutatingSource()
         {
             ShapeNode root       = new("root", "Root", ShapeTypes.Group);
