@@ -247,3 +247,7 @@ Use `scene-persist` after splitting or editing to store temporary meshes in a ne
 ## Edit a surface inside a welded solid
 
 `scene-surfaces` groups triangles across manifold edges with at most 30 degrees of normal change. The area-weighted normal suggests top, bottom, side or slope. Supply `{"surface":"s0","translate":[0,0.05,0]}` to scene-vertices. Exact coincident vertices move together, including UV seams and any coincident points of neighboring shells. Check the vertex count before applying. A smooth connected curve can remain a single patch. Refresh IDs after editing.
+
+## Recover profiles
+
+For closed shapes outside the primitive fit thresholds, scene-fit-report and scene-reconstruct also test for straight extrusions. Two matching planar caps must have a single outline of 3–128 corners and a matching side strip. Concave footprints and tilted axes are supported. Parameters use mesh-local units. Holes and unmatched boundaries do not qualify.

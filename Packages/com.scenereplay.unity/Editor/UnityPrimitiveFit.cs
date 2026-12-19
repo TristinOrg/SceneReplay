@@ -122,6 +122,16 @@ namespace SceneReplay.Unity.Editor
             {
                 var fit = Fit(scan, part, out bool closed);
                 bool ok = closed && fit != null && fit.Rms <= 0.035f && fit.Max <= 0.10f && fit.VolumeError <= 0.12f;
+                var profile = closed && !ok ? UnityProfileRecovery.Extrusion(scan,part) : null;
+                if (profile != null)
+                {
+                    rows.Add(new JObject { ["id"] = part.Id, ["role"] = part.Role, ["closed"] = true,
+                        ["type"] = profile.Type, ["accepted"] = true, ["points"] = profile.Profile.Count,
+                        ["parameters"] = JObject.FromObject(profile.Parameters) });
+                    Decorate(profile,part);
+                    group.Add(profile);
+                    continue;
+                }
                 rows.Add(new JObject { ["id"] = part.Id, ["role"] = part.Role, ["closed"] = closed, ["accepted"] = ok,
                     ["type"] = fit?.Type, ["rms"] = fit?.Rms, ["max"] = fit?.Max, ["volumeError"] = fit?.VolumeError,
                     ["yaw"] = fit?.Angle, ["size"] = fit == null ? null : UnityMeshRegions.Vec(fit.Size) });
@@ -138,6 +148,11 @@ namespace SceneReplay.Unity.Editor
                     node.Parameters["bottomDepth"] = fit.Bottom.y;
                     rows.Last["parameters"] = JObject.FromObject(node.Parameters);
                 }
+                Decorate(node,part);
+                group.Add(node);
+            }
+            void Decorate(ShapeNode node, Part part)
+            {
                 node.Appearance.ColorRole = part.Role;
                 int slot = part.Faces[0].slot;
                 var m = slot < materials.Length ? materials[slot] : null;
@@ -145,7 +160,6 @@ namespace SceneReplay.Unity.Editor
                     m != null && m.HasProperty("_Color") ? m.GetColor("_Color") : Color.gray;
                 node.Appearance.HasColorOverride = true;
                 node.Appearance.Color = new(color.r,color.g,color.b);
-                group.Add(node);
             }
             if (report) return new JObject { ["parts"] = rows, ["rejected"] = rejected };
             if (rejected > 0) throw new ArgumentException("shape.fit.rejected: inspect scene-fit-report before reconstruction.");
