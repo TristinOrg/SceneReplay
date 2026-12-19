@@ -39,7 +39,7 @@ namespace SceneReplay.Unity.Editor
             ShapeNode best = null;
             double minimum = double.PositiveInfinity;
             foreach (var node in new[] { primitive, UnityProfileRecovery.Lathe(scan,part),
-                UnityProfileRecovery.Extrusion(scan,part), UnitySweepRecovery.Recover(scan,part) })
+                UnityProfileRecovery.Extrusion(scan,part), UnitySweepRecovery.Recover(scan,part), UnityProfileRecovery.Cage(scan,part) })
             {
                 if (node == null || budget <= 0) continue;
                 budget--;
@@ -56,7 +56,7 @@ namespace SceneReplay.Unity.Editor
                     var faces = UnityMeshContacts.Read(temp.GetComponent<MeshRenderer>(),ref remaining);
                     var views = new UnityReviewRender(original).Compare(new UnityReviewRender(faces));
                     double error = Math.Abs(Volume(faces,origin)-volume)/Math.Max(1e-15,volume);
-                    double complexity = Math.Min(0.02,(node.Profile.Count+node.Path.Count)*0.0002);
+                    double complexity = Math.Min(0.02,(node.Profile.Count+node.Path.Count+node.ProfileCageSections.Sum(s=>s.Profile.Count()))*0.0002);
                     double loss = 1-views.Average() + error*0.25 + complexity;
                     report["views"] = new JArray(views);
                     report["volumeError"] = error;

@@ -159,6 +159,11 @@ namespace SceneReplay.Unity.Editor
                 {
                     foreach (string key in new[] { "rms","max","volumeError","yaw","size" }) row.Remove(key);
                     row["points"] = chosen.Profile.Count;
+                    if (chosen.ProfileCageSections.Count > 0)
+                    {
+                        row["sections"] = chosen.ProfileCageSections.Count;
+                        row["points"] = chosen.ProfileCageSections[0].Profile.Count();
+                    }
                     if (chosen.Path.Count > 0)
                         row["path"] = new JArray(chosen.Path.Select(p => new JArray(p.X,p.Y,p.Z)));
                 }

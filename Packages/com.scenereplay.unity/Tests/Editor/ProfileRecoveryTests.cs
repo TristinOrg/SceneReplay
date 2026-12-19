@@ -69,6 +69,20 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void RecoversVariablePolygonSectionsFromStrips()
+        {
+            var node = new ShapeNode("shell","Shell","lowpoly/profile-cage");
+            foreach (float z in new[] {-1f,0f,1f})
+                node.ProfileCageSections.Add(new(z,new ForgeVector2[] {
+                    new(-1,-1),new(1,-1),new(1-z*z*0.5f,1),new(-1,1+0.3f*z) }));
+            rebuilt = UnitySceneAssets.Create(new ShapeJsonSerializer().Serialize(new ShapeDefinition("Shell",node)));
+            var row = UnityPrimitiveFit.Run(rebuilt,report:true)["parts"][0];
+            Assert.AreEqual("lowpoly/profile-cage",(string)row["type"],row.ToString());
+            Assert.AreEqual(3,(int)row["sections"]);
+            Assert.AreEqual(4,(int)row["points"]);
+        }
+
+        [Test]
         public void RankingReportsMeasuredLossWithoutLeavingCandidates()
         {
             Vase();
