@@ -62,6 +62,7 @@ namespace SceneReplay.Unity.Editor
                         "graph" => UnityParameterGraph.Preview(root,value),
                         "geometry" => JObject.Parse(UnityGeometryEdit.Run(root,value)),
                         "refine" => UnitySilhouetteFit.Preview(root,value),
+                        "stitch" => UnitySeamRepair.Preview(root,value),
                         "seam" => (JObject)UnityAssembly.Seam(root,value)["preview"],
                         "fit" => (JObject)JObject.Parse(UnityAssembly.Fit(root,value))["preview"],
                         _ => throw new ArgumentException("Unsupported task action " + action.Name)

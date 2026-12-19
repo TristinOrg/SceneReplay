@@ -172,6 +172,8 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityGeometryEdit.Compare(Selection.activeGameObject,Read(request.Source)));
                 case "scene-curvature":
                     return Result(true, UnityMeshRegions.Inspect(Selection.activeGameObject, request.Argument, curvature:true));
+                case "scene-stitch":
+                    return Result(true, UnitySeamRepair.Preview(Selection.activeGameObject,Read(request.Source)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
