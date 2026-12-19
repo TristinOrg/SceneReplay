@@ -18,6 +18,30 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void BudgetFailureRemovesPartialHierarchy()
+        {
+            generatedRoot = new GameObject("Host");
+            ShapeNode root = new("root", "Root", ShapeTypes.Group);
+            root.Add(new ShapeNode("cube", "Cube", TestGenerator.Type));
+            ShapeDefinition definition = new("Test", root);
+            var generators = new IUnityShapeGenerator[] { new CubeGenerator() };
+            var limited = new UnityShapeModelGenerator(generators, maximumVertices: 1);
+            StringAssert.Contains("shape.limit.vertices", Assert.Throws<UnityShapeGenerationException>(
+                () => limited.Generate(definition, generatedRoot.transform)).Message);
+            var timed = new UnityShapeModelGenerator(generators, maximumMilliseconds: double.Epsilon);
+            StringAssert.Contains("shape.limit.time", Assert.Throws<UnityShapeGenerationException>(
+                () => timed.Generate(definition, generatedRoot.transform)).Message);
+            Assert.AreEqual(0, generatedRoot.transform.childCount);
+        }
+
+        private sealed class CubeGenerator : IUnityShapeGenerator
+        {
+            public bool CanGenerate(ShapeNode node) => true;
+            public GameObject Generate(ShapeNode node, ShapeGenerationContext context) =>
+                GameObject.CreatePrimitive(PrimitiveType.Cube);
+        }
+
+        [Test]
         public void GenerateBuildsEditableUnityHierarchy()
         {
             ShapeNode root  = new ShapeNode("robot", "Robot", ShapeTypes.Group);

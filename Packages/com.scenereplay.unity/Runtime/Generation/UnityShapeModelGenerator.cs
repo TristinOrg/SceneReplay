@@ -14,6 +14,8 @@ namespace SceneReplay.Unity
         private readonly IShapeStyleResolver        styleResolver;
         private readonly ShapeDefinitionValidator  validator = new();
         private readonly ShapeValidationLimits      validationLimits;
+        private readonly long maximumVertices;
+        private readonly double maximumMilliseconds;
 
         /// <summary>
         /// Initializes a Unity model generator with explicit shape implementations.
@@ -22,11 +24,17 @@ namespace SceneReplay.Unity
             IEnumerable<IUnityShapeGenerator> generators,
             IShapeStyleResolver                styleResolver     = null,
             IUnityAppearanceBackend            appearanceBackend = null,
-            ShapeValidationLimits              validationLimits  = null)
+            ShapeValidationLimits              validationLimits  = null,
+            long maximumVertices = 4000000,
+            double maximumMilliseconds = double.PositiveInfinity)
         {
             if (generators == null)
                 throw new ArgumentNullException(nameof(generators));
 
+            if (maximumVertices <= 0) throw new ArgumentOutOfRangeException(nameof(maximumVertices));
+            if (!(maximumMilliseconds > 0)) throw new ArgumentOutOfRangeException(nameof(maximumMilliseconds));
+            this.maximumVertices = maximumVertices;
+            this.maximumMilliseconds = maximumMilliseconds;
             this.styleResolver     = styleResolver;
             this.appearanceBackend = appearanceBackend ?? new HybridUnityAppearanceBackend();
             this.validationLimits  = validationLimits ?? ShapeValidationLimits.Default;
@@ -78,13 +86,15 @@ namespace SceneReplay.Unity
 
         internal GameObject GeneratePrepared(ShapeDefinition definition, Transform parent)
         {
+            GenerationBudget budget = new(maximumVertices, maximumMilliseconds);
             ShapeGenerationContext  context    = new(definition, styleResolver);
             IUnityAppearanceSession appearance = appearanceBackend.Begin(context);
-            GameObject              root       = GenerateNode(definition.Root, parent, context, appearance, semanticParentId: string.Empty);
+            GameObject              root       = GenerateNode(definition.Root, parent, context, appearance, budget, semanticParentId: string.Empty);
 
             try
             {
                 appearance.Complete(root);
+                budget.CheckTime(definition.Root.Id);
                 return root;
             }
             catch
@@ -99,6 +109,7 @@ namespace SceneReplay.Unity
             Transform              parent,
             ShapeGenerationContext context,
             IUnityAppearanceSession appearance,
+            GenerationBudget        budget,
             UnityShapeModel         model    = null,
             string                  idSuffix = "",
             string                  semanticParentId = "")
@@ -108,6 +119,7 @@ namespace SceneReplay.Unity
                 parent,
                 context,
                 appearance,
+                budget,
                 model,
                 semanticParentId,
                 idSuffix,
@@ -122,6 +134,7 @@ namespace SceneReplay.Unity
                         parent,
                         context,
                         appearance,
+                        budget,
                         model,
                         semanticParentId,
                         idSuffix + GetMirrorIdSuffix(node.MirrorAxis),
@@ -142,11 +155,13 @@ namespace SceneReplay.Unity
             Transform               parent,
             ShapeGenerationContext  context,
             IUnityAppearanceSession appearance,
+            GenerationBudget        budget,
             UnityShapeModel          model,
             string                   semanticParentId,
             string                   idSuffix,
             ShapeMirrorAxis          mirrorAxis)
         {
+            budget.CheckTime(node.Id);
             GameObject generated = node.Type == ShapeTypes.Group
                 ? new(node.Name)
                 : GenerateGeometry(node, context);
@@ -154,30 +169,31 @@ namespace SceneReplay.Unity
             if (generated == null)
                 throw new UnityShapeGenerationException($"Generator returned null for node '{node.Id}'.");
 
-            generated.name = mirrorAxis == ShapeMirrorAxis.None
-                ? node.Name
-                : $"{node.Name} (Mirror {mirrorAxis})";
-            generated.transform.SetParent(parent, false);
-            node.Transform.ApplyTo(generated.transform);
-            ApplyMirror(generated.transform, mirrorAxis);
-
-            if (model == null)
-            {
-                model = generated.AddComponent<UnityShapeModel>();
-                appearance.Attach(generated);
-            }
-
-            string nodeId = node.Id + idSuffix;
-            model.AddBinding(nodeId, semanticParentId, generated.transform);
-
-            Renderer renderer = generated.GetComponent<Renderer>();
-            if (renderer != null)
-                appearance.Apply(renderer, node);
-
             try
             {
+                budget.Charge(generated, node.Id);
+                generated.name = mirrorAxis == ShapeMirrorAxis.None
+                    ? node.Name
+                    : $"{node.Name} (Mirror {mirrorAxis})";
+                generated.transform.SetParent(parent, false);
+                node.Transform.ApplyTo(generated.transform);
+                ApplyMirror(generated.transform, mirrorAxis);
+
+                if (model == null)
+                {
+                    model = generated.AddComponent<UnityShapeModel>();
+                    appearance.Attach(generated);
+                }
+
+                string nodeId = node.Id + idSuffix;
+                model.AddBinding(nodeId, semanticParentId, generated.transform);
+
+                Renderer renderer = generated.GetComponent<Renderer>();
+                if (renderer != null)
+                    appearance.Apply(renderer, node);
+
                 foreach (ShapeNode child in node.Children)
-                    GenerateNode(child, generated.transform, context, appearance, model, idSuffix, nodeId);
+                    GenerateNode(child, generated.transform, context, appearance, budget, model, idSuffix, nodeId);
             }
             catch
             {
