@@ -100,6 +100,7 @@ namespace SceneReplay.Unity.Editor
         public static JObject Run(GameObject selection,string json)
         {
             var request=JObject.Parse(json,new JsonLoadSettings { DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error });
+            if ((string)request["mode"]=="batch") return UnityModelBatch.Run(Selection.gameObjects,request);
             if ((string)request["mode"]=="apply") return UnityAgentPreview.Apply(selection,request);
             request=UnityModelRecipe.Expand(request);
             UnityEditConversation.Resolve(selection,request);

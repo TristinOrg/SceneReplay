@@ -294,6 +294,41 @@ namespace SceneReplay.Unity.Tests
             finally { if ((bool)result["applied"]) Undo.PerformUndo(); }
         }
 
+        [TestCase(true)]
+        [TestCase(false)]
+        public void BatchReportsPerModelFailureAndRestoresSelection(bool commit)
+        {
+            Chair();
+            var bad=GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                Selection.objects=new Object[]{bad,root};
+                int count=root.scene.rootCount;
+                var request=new JObject { ["mode"]="batch",["commit"]=commit,
+                    ["recipe"]=new JObject { ["version"]=1,["instruction"]="backrest taller 10%" } };
+                var result=UnityModelAgent.Run(root,request.ToString());
+                Assert.AreEqual(1,(int)result["passed"],result.ToString());
+                Assert.AreEqual(1,(int)result["failed"]);
+                Assert.IsFalse((bool)result["complete"]);
+                Assert.AreEqual(commit,(bool)result["applied"]);
+                Assert.AreEqual(count+(commit?1:0),root.scene.rootCount);
+                CollectionAssert.AreEquivalent(new Object[]{bad,root},Selection.objects);
+                if (commit) Undo.PerformUndo();
+                Assert.AreEqual(count,root.scene.rootCount);
+            }
+            finally { Object.DestroyImmediate(bad); }
+        }
+
+        [Test]
+        public void BatchRejectsOverlappingOrDuplicateSelectionsBeforeEditing()
+        {
+            var child=new GameObject("Child");
+            child.transform.SetParent(root.transform);
+            var request=JObject.Parse("{'mode':'batch','recipe':{'version':1,'instruction':'chair wider 10%'}}");
+            Assert.Throws<ArgumentException>(()=>UnityModelBatch.Run(new[]{root,child},request));
+            Assert.Throws<ArgumentException>(()=>UnityModelBatch.Run(new[]{root,root},request));
+        }
+
         [Test]
         public void PortableRecipeReevaluatesRolesOnASecondChairAndRejectsVersionDrift()
         {
