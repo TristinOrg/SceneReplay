@@ -4,6 +4,8 @@
 
 **让 AI 直接编辑选中的 Unity 模型。** [查询部件、预览修改、应用并使用 Unity 原生撤销](Docs/AI/LiveModelEditing.md)。
 
+选中普通 Unity 层级后执行 `scene-bind`，或用 `scene-bind --asset Assets/Chair.fbx` 创建关联实例。用 `scene-recognize` 获取部件 ID 和识别依据，再用 `scene-annotate roles.json` 纠正角色。保存场景即可保留标注。
+
 **面向多种游戏引擎的可编辑 3D 资产语义中间层。**
 
 <p align="center">

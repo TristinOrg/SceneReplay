@@ -196,3 +196,16 @@ The library does not capture unsaved scene overrides. Use scene-save for instanc
 `Assets/`, runs the Unity importer, and selects a linked, bound scene instance. The report includes
 the final asset path. Undo removes the instance only. No texture sidecars are copied.
 For models already in the project use `scene-bind --asset Assets/Chair.fbx` to preserve their GUID.
+
+## Correct native recognition by stable ID
+
+After `scene-bind`, run `scene-recognize` and copy exact IDs into a JSON object like
+`{"asset:GUID:FILE_ID":"furniture.seat"}`. Run `scene-annotate roles.json` to apply a batch
+of 1–256 assignments as one Undo step. Each value is a lowercase role (custom dotted roles
+such as `vehicle.hood` work too), or null to resume inference. Unknown IDs reject the entire batch.
+The role takes priority in recognition and selection. Save the scene to persist the metadata.
+It belongs to the instance binding and is discarded on unbind. Keep the JSON to reapply it
+to other instances with matching IDs. Role edits are outside transform checkpoints.
+
+The isolated smoke test also reloads an annotated native scene, retrieves a house from the library,
+compares its definition, and exports validated house and town GLBs with four-view PNGs.

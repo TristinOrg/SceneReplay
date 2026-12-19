@@ -41,6 +41,14 @@ public static class SceneReplayAgentSmoke
         File.WriteAllText("house.json", Run("template", "house").ToString());
         var entry = Run("library-add", "Smoke House", "house.json");
         File.WriteAllText("house-id.txt", (string)entry["id"]);
+        UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene);
+        Selection.activeGameObject = GameObject.CreatePrimitive(PrimitiveType.Cube);
+        string node = (string)Run("scene-bind")["root"];
+        File.WriteAllText("roles.json", new JObject { [node] = "vehicle.body" }.ToString());
+        Run("scene-annotate", source: "roles.json");
+        if (!UnityEditor.SceneManagement.EditorSceneManager.SaveScene(
+            UnityEngine.SceneManagement.SceneManager.GetActiveScene(), "Assets/Annotated.unity"))
+            throw new Exception("Could not persist native role.");
         Debug.Log("AGENT_PASS Save");
     }
 
@@ -65,6 +73,10 @@ public static class SceneReplayAgentSmoke
         if ((int)Run("library-place", house)["bindings"] < 5) throw new Exception("Incomplete house.");
         Run("scene-export", "house.glb");
         Run("scene-review", "house.png");
+        var scene = UnityEditor.SceneManagement.EditorSceneManager.OpenScene("Assets/Annotated.unity");
+        Selection.activeGameObject = scene.GetRootGameObjects()[0];
+        if ((string)Run("scene-recognize")["parts"][0]["role"] != "vehicle.body")
+            throw new Exception("Lost native role across restart.");
         Debug.Log("AGENT_PASS Restore");
     }
 }

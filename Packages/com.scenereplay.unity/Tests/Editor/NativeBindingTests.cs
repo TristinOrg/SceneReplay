@@ -23,6 +23,39 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void AnnotationWinsOverNameSurvivesRebindAndCanBeClearedOrUndone()
+        {
+            root = new GameObject("Roof");
+            var id = (string)JObject.Parse(UnityNativeBinding.Bind(root))["root"];
+            var data = new JObject { [id] = "vehicle.hood" };
+            string Role() => (string)JObject.Parse(UnityPartRecognition.Report(root))["parts"][0]["role"];
+            Assert.AreEqual("building.roof", Role());
+            Assert.AreEqual(1, (int)UnityPartRecognition.Annotate(root, data.ToString())["changed"]);
+            UnityNativeBinding.Bind(root);
+            Assert.AreEqual("vehicle.hood", Role());
+            var where = new JObject { ["where"] = new JObject { ["role"] = "vehicle.hood" } };
+            Assert.AreEqual(1, (int)JObject.Parse(UnityPartSelection.Select(root, where.ToString()))["total"]);
+            data[id] = null;
+            UnityPartRecognition.Annotate(root, data.ToString());
+            Assert.AreEqual("building.roof", Role());
+            Undo.PerformUndo();
+            Assert.AreEqual("vehicle.hood", Role());
+        }
+
+        [Test]
+        public void InvalidBatchCannotPartiallyAnnotate()
+        {
+            root = new GameObject("Seat");
+            var id = (string)JObject.Parse(UnityNativeBinding.Bind(root))["root"];
+            var data = new JObject { [id] = "vehicle.seat", ["missing"] = "vehicle.door" };
+            Assert.Throws<ArgumentException>(() => UnityPartRecognition.Annotate(root, data.ToString()));
+            data.Remove("missing");
+            data[id] = "invalid role";
+            Assert.Throws<ArgumentException>(() => UnityPartRecognition.Annotate(root, data.ToString()));
+            Assert.AreEqual("furniture.seat", (string)JObject.Parse(UnityPartRecognition.Report(root))["parts"][0]["role"]);
+        }
+
+        [Test]
         public void ExternalFbxCopiesWithoutReplacingAnExistingProjectFile()
         {
             string name = Guid.NewGuid().ToString("N") + ".fbx";

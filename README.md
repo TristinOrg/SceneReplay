@@ -4,6 +4,8 @@
 
 **Edit a selected Unity model with an agent.** [Query parts, preview a patch and apply it with native Undo](Docs/AI/LiveModelEditing.md).
 
+Run `scene-bind` on a selected Unity hierarchy or `scene-bind --asset Assets/Chair.fbx` to create a linked instance. Use `scene-recognize` to inspect part IDs and evidence, then `scene-annotate roles.json` to correct roles. Save the scene to retain annotations.
+
 **The semantic middle layer for editable 3D assets across game engines.**
 
 <p align="center">

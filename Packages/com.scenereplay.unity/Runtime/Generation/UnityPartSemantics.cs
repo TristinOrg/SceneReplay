@@ -10,6 +10,10 @@ namespace SceneReplay.Unity
     [Serializable]
     public sealed class UnityPartSemantics
     {
+        [SerializeField] private string roleOverride;
+        /// <summary>Gets or sets an explicit instance role. Empty restores inference.</summary>
+        public string RoleOverride { get => roleOverride; set => roleOverride = value; }
+
         [SerializeField] private string shapeType;
         [SerializeField] private string sourceId;
         [SerializeField] private string originalGeometry;

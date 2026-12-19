@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
+using UnityEditor;
 using UnityEngine;
 
 namespace SceneReplay.Unity.Editor
@@ -60,6 +61,7 @@ namespace SceneReplay.Unity.Editor
         {
             if (meta != null)
             {
+                if (!string.IsNullOrEmpty(meta.RoleOverride)) return new Match(meta.RoleOverride, "override");
                 foreach (var role in meta.RigRoles)
                 {
                     var rig = Classify(role);
@@ -99,6 +101,41 @@ namespace SceneReplay.Unity.Editor
                 }
             }
             return new Match("unknown", "insufficient");
+        }
+
+        /// <summary>Assign or clear explicit roles on bound native parts as one undoable edit.</summary>
+        public static JObject Annotate(GameObject root, string json)
+        {
+            UnityModelEdit.RequireScene(root);
+            var model = root.GetComponent<UnityShapeModel>();
+            if (model == null || !model.IsImported)
+                throw new ArgumentException("shape.role.model: select a bound native root.");
+            var input = JObject.Parse(json, new JsonLoadSettings
+            {
+                DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error
+            });
+            if (input.Count < 1 || input.Count > 256)
+                throw new ArgumentException("shape.role.limit: provide 1 to 256 part IDs.");
+            var metadata = model.EnumerateSemantics().ToDictionary(p => p.Key, p => p.Value);
+            var changes = new List<(UnityPartSemantics part, string role)>();
+            foreach (var field in input.Properties())
+            {
+                if (!model.TryGetTransform(field.Name, out var target) || target == null ||
+                    !target.IsChildOf(root.transform) || !metadata.TryGetValue(target, out var part) || part == null)
+                    throw new ArgumentException("shape.role.missing: refresh bindings for " + field.Name);
+                if (field.Value.Type != JTokenType.Null && (field.Value.Type != JTokenType.String ||
+                    ((string)field.Value).Length > 80 || !Regex.IsMatch((string)field.Value, @"\A[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)*\z")))
+                    throw new ArgumentException("shape.role.value: use a lowercase dotted role or null.");
+                string role = (string)field.Value;
+                if (role != part.RoleOverride) changes.Add((part, role));
+            }
+            if (changes.Count > 0) UnityModelEdit.Commit(() =>
+            {
+                Undo.RegisterCompleteObjectUndo(model, "Annotate native parts");
+                foreach (var change in changes) change.part.RoleOverride = change.role;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(model);
+            });
+            return new JObject { ["changed"] = changes.Count };
         }
 
         /// <summary>Lists likely roles, evidence and stable IDs with a bounded page and category counts.</summary>

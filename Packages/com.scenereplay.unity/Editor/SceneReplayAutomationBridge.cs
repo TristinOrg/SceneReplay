@@ -109,6 +109,8 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityAssetLibrary.Place(request.Argument));
                 case "scene-import-fbx":
                     return Result(true, JToken.Parse(UnityNativeBinding.ImportFbx(request.Source)));
+                case "scene-annotate":
+                    return Result(true, UnityPartRecognition.Annotate(Selection.activeGameObject, Read(request.Source)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

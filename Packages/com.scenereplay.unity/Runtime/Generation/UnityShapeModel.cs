@@ -25,6 +25,9 @@ namespace SceneReplay.Unity
             foreach (var t in hierarchy)
                 if (!bindings.TryGetValue(t, out var id) || string.IsNullOrWhiteSpace(id) || !unique.Add(id))
                     throw new ArgumentException("Expected unique stable bindings.");
+            var roles = new Dictionary<Transform, string>();
+            foreach (var pair in EnumerateSemantics())
+                if (pair.Value != null) roles[pair.Key] = pair.Value.RoleOverride;
             imported = true;
             nodeIds.Clear();
             parentIds.Clear();
@@ -36,7 +39,10 @@ namespace SceneReplay.Unity
                 string kind = t.TryGetComponent<SkinnedMeshRenderer>(out _) ? "native/skinned" :
                     t.TryGetComponent<MeshFilter>(out _) ? "native/mesh" : "native/group";
                 AddBinding(bindings[t], t == transform ? "" : bindings[t.parent], t,
-                    new UnityPartSemantics(bindings[t], kind));
+                    new UnityPartSemantics(bindings[t], kind)
+                    {
+                        RoleOverride = roles.TryGetValue(t, out var role) ? role : null
+                    });
             }
         }
 
