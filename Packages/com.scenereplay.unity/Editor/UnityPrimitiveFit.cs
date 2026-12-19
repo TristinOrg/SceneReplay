@@ -127,40 +127,44 @@ namespace SceneReplay.Unity.Editor
         internal static int Recover(UnityMeshRegions scan, ShapeNode group, JArray rows)
         {
             var materials = scan.Filter.GetComponent<MeshRenderer>()?.sharedMaterials ?? Array.Empty<Material>();
-            int rejected = 0;
+            int rejected = 0, budget = 96;
             foreach (var part in scan.Parts)
             {
                 var fit = Fit(scan, part, out bool closed);
                 bool ok = closed && fit != null && fit.Rms <= 0.035f && fit.Max <= 0.10f && fit.VolumeError <= 0.12f;
-                var profile = closed && !ok ? UnityProfileRecovery.Lathe(scan,part) ??
-                    UnityProfileRecovery.Extrusion(scan,part) ?? UnitySweepRecovery.Recover(scan,part) : null;
-                if (profile != null)
-                {
-                    rows.Add(new JObject { ["id"] = part.Id, ["role"] = part.Role, ["closed"] = true,
-                        ["type"] = profile.Type, ["accepted"] = true, ["points"] = profile.Profile.Count,
-                        ["parameters"] = JObject.FromObject(profile.Parameters) });
-                    if (profile.Path.Count > 0)
-                        rows.Last["path"] = new JArray(profile.Path.Select(p => new JArray(p.X,p.Y,p.Z)));
-                    Decorate(profile,part);
-                    group.Add(profile);
-                    continue;
-                }
                 rows.Add(new JObject { ["id"] = part.Id, ["role"] = part.Role, ["closed"] = closed, ["accepted"] = ok,
                     ["type"] = fit?.Type, ["rms"] = fit?.Rms, ["max"] = fit?.Max, ["volumeError"] = fit?.VolumeError,
                     ["yaw"] = fit?.Angle, ["size"] = fit == null ? null : UnityMeshRegions.Vec(fit.Size) });
-                if (!ok) { rejected++; continue; }
-                var node = new ShapeNode(part.Id, part.Role, fit.Type);
-                node.Transform.Position = new(fit.Center.x,fit.Center.y,fit.Center.z);
-                node.Transform.EulerAngles = new(0,fit.Angle,0);
-                node.Transform.Scale = new(fit.Size.x,fit.Size.y * (fit.Type == "lowpoly/cylinder" ? 0.5f : 1),fit.Size.z);
-                if (fit.Type == "lowpoly/frustum")
+                var row = (JObject)rows.Last;
+                if (!closed) { row["decision"] = "open or inconsistent topology"; rejected++; continue; }
+                ShapeNode node = null;
+                if (ok)
                 {
-                    node.Parameters["topWidth"] = fit.Top.x;
-                    node.Parameters["topDepth"] = fit.Top.y;
-                    node.Parameters["bottomWidth"] = fit.Bottom.x;
-                    node.Parameters["bottomDepth"] = fit.Bottom.y;
-                    rows.Last["parameters"] = JObject.FromObject(node.Parameters);
+                    node = new ShapeNode(part.Id, part.Role, fit.Type);
+                    node.Transform.Position = new(fit.Center.x,fit.Center.y,fit.Center.z);
+                    node.Transform.EulerAngles = new(0,fit.Angle,0);
+                    node.Transform.Scale = new(fit.Size.x,fit.Size.y * (fit.Type == "lowpoly/cylinder" ? 0.5f : 1),fit.Size.z);
+                    if (fit.Type == "lowpoly/frustum")
+                    {
+                        node.Parameters["topWidth"] = fit.Top.x;
+                        node.Parameters["topDepth"] = fit.Top.y;
+                        node.Parameters["bottomWidth"] = fit.Bottom.x;
+                        node.Parameters["bottomDepth"] = fit.Bottom.y;
+                    }
                 }
+                var chosen = UnityRecoveryRanking.Choose(scan,part,node,row,ref budget);
+                row["accepted"] = chosen != null;
+                if (chosen == null) { rejected++; continue; }
+                if (chosen != node)
+                {
+                    foreach (string key in new[] { "rms","max","volumeError","yaw","size" }) row.Remove(key);
+                    row["points"] = chosen.Profile.Count;
+                    if (chosen.Path.Count > 0)
+                        row["path"] = new JArray(chosen.Path.Select(p => new JArray(p.X,p.Y,p.Z)));
+                }
+                node = chosen;
+                row["type"] = node.Type;
+                if (node.Parameters.Count > 0) row["parameters"] = JObject.FromObject(node.Parameters);
                 Decorate(node,part);
                 group.Add(node);
             }

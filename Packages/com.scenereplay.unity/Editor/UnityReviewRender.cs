@@ -19,6 +19,15 @@ namespace SceneReplay.Unity.Editor
         internal int Count => parts.Count;
         private long budget = 120000000;
 
+        internal UnityReviewRender(Triangle[] triangles)
+        {
+            size = 128;
+            pixels = new Color32[4*size*size];
+            bounds = triangles[0].Box;
+            foreach (var triangle in triangles) bounds.Encapsulate(triangle.Box);
+            parts.Add(("candidate",triangles,Color.gray));
+        }
+
         internal UnityReviewRender(GameObject root, int resolution, bool defer = false)
         {
             if (resolution < 128 || resolution > 512) throw new ArgumentOutOfRangeException(nameof(resolution));

@@ -69,6 +69,18 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void RankingReportsMeasuredLossWithoutLeavingCandidates()
+        {
+            Vase();
+            int count = root.scene.rootCount;
+            var row = UnityPrimitiveFit.Run(root,report:true)["parts"][0];
+            Assert.AreEqual("lowest verified loss",(string)row["decision"]);
+            Assert.Less((float)row["loss"],0.01f);
+            Assert.AreEqual(4,row["candidates"][0]["views"].Count());
+            Assert.AreEqual(count,root.scene.rootCount);
+        }
+
+        [Test]
         public void BentCableRoundTripsCenterlineAndProfile()
         {
             var node = new ShapeNode("wire","Wire","lowpoly/profile-sweep");
