@@ -104,6 +104,8 @@ class SceneReplayCliTests(unittest.TestCase):
                     (["scene-regions", "--focus", "id"], {"argument": "id"}),
                     (["scene-split", "--focus", "id"], {"argument": "id"}),
                     (["scene-vertices", "edit.json"], {"source": str(Path("edit.json").resolve())}),
+                    (["scene-fit-report", "--focus", "id"], {"argument": "id"}),
+                    (["scene-reconstruct", "--focus", "id"], {"argument": "id"}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),

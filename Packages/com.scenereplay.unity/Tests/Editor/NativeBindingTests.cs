@@ -23,6 +23,37 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void ImportedMergedFbxReconstructsIntoTwoEditableBoxes()
+        {
+            string path = AssetDatabase.GenerateUniqueAssetPath("Assets/MergedBoxes.fbx");
+            string source = Chair.Replace("Vertices: *9", "Vertices: *48")
+                .Replace("0,0,0,100,0,0,0,100,0", "0,0,0,100,0,0,100,100,0,0,100,0,0,0,100,100,0,100,100,100,100,0,100,100," +
+                    "200,0,0,400,0,0,400,100,0,200,100,0,200,0,100,400,0,100,400,100,100,200,100,100")
+                .Replace("PolygonVertexIndex: *3", "PolygonVertexIndex: *48")
+                .Replace("a: 0,1,-3", "a: 0,3,2,-2,4,5,6,-8,0,1,5,-5,3,7,6,-3,0,4,7,-4,1,2,6,-6," +
+                    "8,11,10,-10,12,13,14,-16,8,9,13,-13,11,15,14,-11,8,12,15,-12,9,10,14,-14");
+            try
+            {
+                File.WriteAllText(path, source);
+                AssetDatabase.ImportAsset(path, ImportAssetOptions.ForceSynchronousImport);
+                UnityNativeBinding.Bind(null, path);
+                root = Selection.activeGameObject;
+                var report = UnityPrimitiveFit.Run(root, report: true);
+                Assert.AreEqual(2, ((JArray)report["parts"]).Count);
+                Assert.AreEqual(0, (int)report["rejected"], report.ToString());
+                var copy = UnitySceneAssets.Create(UnityPrimitiveFit.Run(root).ToString());
+                try
+                {
+                    Assert.AreEqual(2, copy.GetComponentsInChildren<MeshFilter>().Length);
+                    Assert.IsFalse(copy.GetComponent<UnityShapeModel>().IsImported);
+                    Assert.AreEqual(source, File.ReadAllText(path));
+                }
+                finally { Object.DestroyImmediate(copy); }
+            }
+            finally { AssetDatabase.DeleteAsset(path); }
+        }
+
+        [Test]
         public void AnnotationWinsOverNameSurvivesRebindAndCanBeClearedOrUndone()
         {
             root = new GameObject("Roof");

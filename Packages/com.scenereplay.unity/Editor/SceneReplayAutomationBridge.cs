@@ -117,6 +117,10 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityMeshRegions.Split(Selection.activeGameObject, request.Argument));
                 case "scene-vertices":
                     return Result(true, UnityRegionEdit.Preview(Selection.activeGameObject, Read(request.Source)));
+                case "scene-fit-report":
+                    return Result(true, UnityPrimitiveFit.Run(Selection.activeGameObject, request.Argument, true));
+                case "scene-reconstruct":
+                    return Result(true, UnityPrimitiveFit.Run(Selection.activeGameObject, request.Argument));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

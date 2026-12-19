@@ -50,6 +50,60 @@ namespace SceneReplay.Unity.Tests
             Object.DestroyImmediate(source);
         }
 
+        [TestCase(PrimitiveType.Cylinder, "lowpoly/cylinder")]
+        [TestCase(PrimitiveType.Sphere, "lowpoly/sphere")]
+        public void CurvedSolidFitCompilesWithOriginalSize(PrimitiveType type, string expected)
+        {
+            var source = GameObject.CreatePrimitive(type);
+            GameObject created = null;
+            try
+            {
+                var report = UnityPrimitiveFit.Run(source, report: true);
+                Assert.AreEqual(0, (int)report["rejected"], report.ToString());
+                Assert.AreEqual(expected, (string)report["parts"][0]["type"]);
+                created = UnitySceneAssets.Create(UnityPrimitiveFit.Run(source).ToString());
+                Assert.Less((created.GetComponentInChildren<Renderer>().bounds.size -
+                    source.GetComponent<Renderer>().bounds.size).magnitude, 0.02f);
+            }
+            finally
+            {
+                Object.DestroyImmediate(source);
+                if (created != null) Object.DestroyImmediate(created);
+            }
+        }
+
+        [Test]
+        public void ChairReconstructionCompilesWithMatchingBounds()
+        {
+            Chair();
+            var report = UnityPrimitiveFit.Run(root, report: true);
+            Assert.AreEqual(0, (int)report["rejected"], report.ToString());
+            var copy = UnitySceneAssets.Create(UnityPrimitiveFit.Run(root).ToString());
+            try
+            {
+                var filters = copy.GetComponentsInChildren<MeshFilter>();
+                Assert.AreEqual(6, filters.Length);
+                var bounds = filters[0].GetComponent<Renderer>().bounds;
+                foreach (var filter in filters) bounds.Encapsulate(filter.GetComponent<Renderer>().bounds);
+                Assert.Less((mesh.bounds.size - bounds.size).magnitude, 0.0001f);
+                Assert.Less((mesh.bounds.center - bounds.center).magnitude, 0.0001f);
+            }
+            finally { Object.DestroyImmediate(copy); }
+        }
+
+        [Test]
+        public void RotatedBoxUsesOrientedFitAndOpenFacesAreRejected()
+        {
+            var points = mesh.vertices;
+            for (int i = 0; i < points.Length; i++) points[i] = Quaternion.Euler(0,31,0)*points[i];
+            mesh.vertices = points;
+            var report = UnityPrimitiveFit.Run(root, report: true);
+            Assert.AreEqual(0, (int)report["rejected"], report.ToString());
+            Assert.Less((float)report["parts"][0]["rms"], 0.0001f);
+            mesh.SetTriangles(mesh.GetTriangles(0).Skip(3).ToArray(), 0);
+            Assert.Throws<ArgumentException>(() => UnityPrimitiveFit.Run(root));
+        }
+
         [Test]
         public void RegionPreviewIsCopyOnWriteAndUndoRestoresMeshAndCollider()
         {
