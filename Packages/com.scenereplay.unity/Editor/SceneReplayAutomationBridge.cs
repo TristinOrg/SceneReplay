@@ -146,6 +146,11 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnitySurfaceTools.Run(Selection.activeGameObject,Read(request.Source)));
                 case "scene-hybrid":
                     return Result(true, UnityHybridRecovery.Create(Selection.activeGameObject));
+                case "scene-task":
+                {
+                    var task = UnityModelTask.Run(Selection.activeGameObject, Read(request.Source));
+                    return Result((bool)task["accepted"], task);
+                }
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

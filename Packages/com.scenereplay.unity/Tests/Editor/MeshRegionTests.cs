@@ -109,6 +109,31 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void AutomatedMeshPlanChecksViewsAndUndoesAllSteps()
+        {
+            Chair();
+            UnityNativeBinding.Bind(root);
+            var result = UnityModelTask.Run(root,"{'steps':[{'instruction':'scale backrest wider 5%'},{'instruction':'scale seat wider 5%'}]}");
+            Assert.IsTrue((bool)result["accepted"],result.ToString());
+            Assert.AreNotSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+            Undo.PerformUndo();
+            Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+        }
+
+        [Test]
+        public void TaskRevertsRejectedAndInvalidPlans()
+        {
+            Chair();
+            UnityNativeBinding.Bind(root);
+            var result = UnityModelTask.Run(root,"{'steps':[{'instruction':'move r2 down 20cm'}]}");
+            Assert.IsFalse((bool)result["accepted"],result.ToString());
+            Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+            Assert.Throws<ArgumentException>(() => UnityModelTask.Run(root,
+                "{'steps':[{'instruction':'move seat up 1cm'},{'unsupported':'x'}]}"));
+            Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+        }
+
+        [Test]
         public void HybridKeepsOpenGeometryExactlyAndProtectsAgainstOverwrite()
         {
             var indices = mesh.GetTriangles(1).Skip(3).ToArray();
