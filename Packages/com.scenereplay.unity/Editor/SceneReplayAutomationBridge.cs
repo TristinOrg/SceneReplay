@@ -127,6 +127,13 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityModelPlanner.Plan(Selection.activeGameObject, request.Argument, request.Focus));
                 case "scene-refine":
                     return Result(true, UnitySilhouetteFit.Preview(Selection.activeGameObject, Read(request.Source)));
+                case "scene-score":
+                    return Result(true, UnityQualityBaseline.Capture(Selection.activeGameObject));
+                case "scene-regress":
+                {
+                    var comparison = UnityQualityBaseline.Compare(Selection.activeGameObject, Read(request.Source));
+                    return Result((bool)comparison["passed"], comparison);
+                }
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

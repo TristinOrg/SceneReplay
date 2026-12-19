@@ -235,3 +235,7 @@ Use `scene-symmetry` to find matching islands reflected around the local X exten
 ## Refine a region against a reference
 
 Use `scene-refine request.json` with `{"region":"r2","reference":"r3","passes":5}`. Optional focus and referenceFocus choose mesh IDs under the selected root. Match centered local dimensions with three 96px orthographic masks, up to eight rounds, 10000 triangles per region. Each accepted axis scale increases intersection over union. Factors are bounded to 0.5–2 per axis. Only an improvement returns a ticket. This checks silhouettes, not support, topology or material quality. Review before applying.
+
+## Gate edits with a baseline
+
+Run `scene-score -o baseline.json` on a bound model and `scene-regress baseline.json` after edits. A missing renderer ID, newly hidden part, new bounds/support finding or worsened magnitude above 0.001 triggers failure even when the aggregate improves. Score starts at 100, subtracts 20 per finding and 30 per unseen part divided by renderer count, and floors at zero. Uses four 256px views and at most 100 findings. It is a heuristic for placement and visibility. Intentional overlaps can be accepted by capturing a reviewed baseline.

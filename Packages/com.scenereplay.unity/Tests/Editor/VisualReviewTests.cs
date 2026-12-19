@@ -29,6 +29,35 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void QualityBaselineDetectsWorseningAndRecovery()
+        {
+            UnityNativeBinding.Bind(root);
+            var baseline = UnityQualityBaseline.Capture(root);
+            Assert.IsTrue((bool)UnityQualityBaseline.Compare(root, baseline.ToString())["passed"]);
+            root.transform.position += Vector3.up;
+            var result = UnityQualityBaseline.Compare(root, baseline.ToString());
+            Assert.IsFalse((bool)result["passed"]);
+            Assert.AreEqual(1, ((JArray)result["regressions"]).Count);
+            root.transform.position = Vector3.up * 0.5f;
+            Assert.IsTrue((bool)UnityQualityBaseline.Compare(root, baseline.ToString())["passed"]);
+            Assert.AreEqual(100, (int)UnityQualityBaseline.Capture(root)["score"]);
+        }
+
+        [Test]
+        public void MissingRendererFailsEvenWhenScoreImproves()
+        {
+            var child = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            child.transform.SetParent(root.transform, false);
+            child.transform.localScale = Vector3.one*0.1f;
+            UnityNativeBinding.Bind(root);
+            var baseline = UnityQualityBaseline.Capture(root);
+            child.SetActive(false);
+            var result = UnityQualityBaseline.Compare(root, baseline.ToString());
+            Assert.IsFalse((bool)result["passed"]);
+            Assert.AreEqual(1, ((JArray)result["missing"]).Count);
+        }
+
+        [Test]
         public void FailedOutputRollsBackCorrections()
         {
             Directory.CreateDirectory(path);
