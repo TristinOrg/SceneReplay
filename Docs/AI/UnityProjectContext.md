@@ -4,10 +4,9 @@
 
 ## Project Summary
 
-- Project root: `D:/git/SceneReplay`
+- Project root: `repository root (contains Assets, Packages, and ProjectSettings)`
 - Purpose: semantic intermediate layer between AI-authored 3D intent and engine-native assets; Low Poly is the first implementation.
-- Last analyzed: 2026-07-29
-- Last analyzed commit: `ef20d77`
+- Repository review baseline: `fd2aaed` (static Unity inspection)
 
 ## Confirmed Environment
 
@@ -51,7 +50,7 @@ Schema provides versioned engine-agnostic shape, style, patch, construction, qua
 
 ## Coding Conventions
 
-- Follow `C:/Users/Administrator/.codex/PREFERENCES.md` and `.editorconfig`.
+- Follow `CONTRIBUTING.md` and `.editorconfig`.
 - Use English comments and concise XML documentation for public APIs.
 - Keep runtime and editor assemblies separate.
 
@@ -69,8 +68,8 @@ Schema provides versioned engine-agnostic shape, style, patch, construction, qua
 ## Available Unity Tooling
 
 - Repository and Git CLI access: available.
-- Unity MCP and live Editor inspection: available through CoplayDev Unity MCP 10.1.0.
-- Unity Editor-generated C# projects exist, but no first-party code exists to compile.
+- CoplayDev Unity MCP 10.1.0 is declared. A live connection to this checkout is unverified.
+- First-party assemblies live in the four embedded packages. The Three.js and Godot consumers run independently of Unity.
 
 ## Important Constraints
 
@@ -83,8 +82,8 @@ Schema provides versioned engine-agnostic shape, style, patch, construction, qua
 ## Unknowns And Confidence
 
 - The initial API and Unity JSON serialization shape are implemented but remain pre-1.0 and may evolve.
-- Motion clip serialization and additional asset-category templates remain design work.
-- Supported Unity versions and public release license are not yet decided.
+- Motion clip serialization belongs outside Core. See ROADMAP.md for the MotionForge boundary.
+- Unity 2022.3 LTS is the documented baseline. See LICENSE.md for AGPL and commercial licensing.
 
 ## Source Files Inspected
 
