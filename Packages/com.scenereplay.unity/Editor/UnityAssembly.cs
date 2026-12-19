@@ -133,6 +133,15 @@ namespace SceneReplay.Unity.Editor
                         int i = Array.IndexOf(new[] { "x", "y", "z" },rule.Name);
                         if (i < 0 || i == axis) throw new ArgumentException("Align only in-plane axes.");
                         float difference = a.Box.extents[i]-b.Box.extents[i];
+                        // A fractional anchor preserves relative placement as either span changes.
+                        if (rule.Value.Type is JTokenType.Float or JTokenType.Integer)
+                        {
+                            float ratio = (float)rule.Value;
+                            if (!Finite(ratio) || Mathf.Abs(ratio) > 1)
+                                throw new ArgumentException("Expected fractional alignment in [-1,1].");
+                            delta[i] = ratio*difference;
+                            continue;
+                        }
                         delta[i] = (string)rule.Value switch
                         {
                             "min" => -difference,

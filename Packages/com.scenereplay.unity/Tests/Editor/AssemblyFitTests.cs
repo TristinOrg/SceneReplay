@@ -37,6 +37,20 @@ namespace SceneReplay.Unity.Tests
         private string Preview() => (string)JObject.Parse(UnityAssembly.Fit(root, plan, Id(bottom)))["preview"]["ticket"];
 
         [Test]
+        public void FractionalAnchorsFollowNewWidthsAcrossAssembly()
+        {
+            var doc = JObject.Parse(plan);
+            foreach (var link in doc["links"]) link["align"] = new JObject { ["x"] = 0.75f };
+            bottom.localScale = new Vector3(2,1,1);
+            plan = doc.ToString();
+            UnityEditPreview.Apply(root,Preview());
+            Assert.AreEqual(0.375f,top.position.x,0.0001f);
+            Assert.AreEqual(0,(int)JObject.Parse(UnityAssembly.Fit(root,plan,Id(bottom)))["moves"]);
+            doc["links"][0]["align"]["x"] = 1.1;
+            Assert.Throws<ArgumentException>(() => UnityAssembly.Fit(root,doc.ToString()));
+        }
+
+        [Test]
         public void ClearanceAndFlushEdgesResolveTogetherAndRemainIdempotent()
         {
             var doc = JObject.Parse(plan);
