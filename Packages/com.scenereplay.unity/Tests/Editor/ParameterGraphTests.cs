@@ -39,6 +39,30 @@ namespace SceneReplay.Unity.Tests
         private void Install() => UnityEditPreview.Apply(root,(string)UnityParameterGraph.Preview(root,Chain)["ticket"]);
 
         [Test]
+        public void OptimizationPropagatesEveryRoundAndUndoesAsOne()
+        {
+            Install();
+            var result = UnityGoalOptimizer.Run(root,
+                "{'goals':[{'nodeId':'a','parameter':'topWidth','value':1.1}],'maxStep':0.1,'minSilhouetteIoU':0.5}");
+            Assert.IsTrue((bool)result["reached"],result.ToString());
+            Assert.AreEqual(3,((JArray)result["attempts"]).Count);
+            Assert.AreEqual(0.65f,Depth(),0.0001f);
+            Undo.PerformUndo();
+            Assert.AreEqual(0.5f,Depth(),0.0001f);
+        }
+
+        [Test]
+        public void UnmetBoundedSearchRollsBackAndReducesStep()
+        {
+            Install();
+            var result = UnityGoalOptimizer.Run(root,
+                "{'goals':[{'nodeId':'a','parameter':'topWidth','value':1.5}],'passes':2,'minSilhouetteIoU':1}");
+            Assert.IsFalse((bool)result["accepted"],result.ToString());
+            Assert.Less((float)result["attempts"][1]["step"],(float)result["attempts"][0]["step"]);
+            Assert.AreEqual(0.5f,Depth(),0.0001f);
+        }
+
+        [Test]
         public void ReverseOrderedGraphPropagatesAndUndoesAtomically()
         {
             Install();

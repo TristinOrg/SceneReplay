@@ -294,3 +294,7 @@ Apply the ticket with scene-apply. Subsequent scene-geometry edits propagate thr
 ## Automatic reconstruction choices
 
 Scene-fit-report, scene-reconstruct and scene-hybrid share the same deterministic ranking. Exact primitive fits take a fast path. Other eligible closed islands evaluate compatible primitive, lathe, extrusion and sweep candidates in local space. Each gets four 128px shared-camera silhouettes and a signed volume magnitude comparison. The score minimizes mean silhouette mismatch plus one quarter of the relative volume error and a small complexity cost. Minimum view overlap is 0.93, maximum volume error 6%. The report records candidates, measurements and the decision. Up to 96 comparisons per filter and 8192 triangles per compared island. Hybrid preserves unverified regions.
+
+## Optimize numeric modeling goals
+
+`scene-optimize goals.json` executes a bounded search, e.g. `{"goals":[{"nodeId":"a","parameter":"topWidth","value":1.1}],"maxStep":0.1,"passes":6,"minSilhouetteIoU":0.85}`. Use 1–16 independent continuous parameters. Each trial applies the parameter graph, checks quality against the initial state and compares four fixed-frame silhouettes. Rejected trials roll back and halve the step. Up to 12 trials. Unless allowPartial is explicitly true the entire plan rolls back on an unmet target. Invalid geometry or dependency constraints abort the transaction. Success forms one Undo entry.

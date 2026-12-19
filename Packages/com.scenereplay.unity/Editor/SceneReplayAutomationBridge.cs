@@ -157,6 +157,11 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityParameterGraph.Preview(Selection.activeGameObject,Read(request.Source)));
                 case "scene-graph-read":
                     return Result(true, UnityParameterGraph.Read(Selection.activeGameObject));
+                case "scene-optimize":
+                {
+                    var optimization = UnityGoalOptimizer.Run(Selection.activeGameObject,Read(request.Source));
+                    return Result((bool)optimization["accepted"],optimization);
+                }
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
