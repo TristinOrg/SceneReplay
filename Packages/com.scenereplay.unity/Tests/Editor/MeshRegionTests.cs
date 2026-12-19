@@ -73,6 +73,28 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void MirroredLegChangesRemainSymmetric()
+        {
+            Chair();
+            var pairs = UnityRegionSymmetry.Inspect(root);
+            Assert.AreEqual(2, ((JArray)pairs["pairs"]).Count, pairs.ToString());
+            var plan = UnityRegionEdit.Preview(root, "{'region':'r2','mirrorX':true,'translate':[-0.1,0,0]}");
+            UnityEditPreview.Apply(root, (string)plan["ticket"]);
+            var rows = UnityMeshRegions.Inspect(root)["regions"];
+            Assert.AreEqual(-0.9f, (float)rows[2]["center"][0], 0.001f);
+            Assert.AreEqual(0.9f, (float)rows[3]["center"][0], 0.001f);
+            Undo.PerformUndo();
+        }
+
+        [Test]
+        public void UnpairedPanelCannotTriggerLinkedEdit()
+        {
+            Chair();
+            Assert.Throws<ArgumentException>(() =>
+                UnityRegionEdit.Preview(root, "{'region':'r0','mirrorX':true,'translate':[1,0,0]}"));
+        }
+
+        [Test]
         public void ChairReconstructionCompilesWithMatchingBounds()
         {
             Chair();

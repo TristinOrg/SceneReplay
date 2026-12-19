@@ -24,20 +24,26 @@ namespace SceneReplay.Unity.Editor
         public static JObject Preview(GameObject root, string json)
         {
             var doc = JObject.Parse(json, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
-            var keys = new[] { "focus", "region", "vertices", "translate", "scale" };
+            var keys = new[] { "focus", "region", "vertices", "translate", "scale", "mirrorX" };
             if (doc.Properties().Any(p => !keys.Contains(p.Name)) || (doc["region"] == null) == (doc["vertices"] == null))
                 throw new ArgumentException("Choose one region or vertex set.");
             var scan = new UnityMeshRegions(root, (string)doc["focus"]);
             if (root.TryGetComponent<UnityShapeModel>(out var model) && !model.IsImported)
                 throw new ArgumentException("Use scene-geometry on generated models.");
             int[] ids;
+            UnityMeshRegions.Region mirror = null;
+            if (doc["mirrorX"] != null && (doc["mirrorX"].Type != JTokenType.Boolean || doc["region"] == null))
+                throw new ArgumentException("mirrorX requires a region and a boolean flag.");
             if (doc["region"] != null)
             {
                 var part = scan.Parts.SingleOrDefault(p => p.Id == (string)doc["region"]) ??
                     throw new ArgumentException("Unknown region.");
+                if ((bool?)doc["mirrorX"] == true && !UnityRegionSymmetry.Pairs(scan, out _).TryGetValue(part, out mirror))
+                    throw new ArgumentException("No unique reflected counterpart.");
                 ids = part.Vertices;
                 var chosen = ids.ToHashSet();
-                if (scan.Parts.Any(p => p != part && p.Vertices.Any(chosen.Contains)))
+                if (mirror != null) chosen.UnionWith(mirror.Vertices);
+                if (scan.Parts.Any(p => p != part && p != mirror && p.Vertices.Any(chosen.Contains)))
                     throw new ArgumentException("Shared vertex index. Split the regions first.");
             }
             else
@@ -57,6 +63,12 @@ namespace SceneReplay.Unity.Editor
             {
                 next[i] = box.center + Vector3.Scale(scan.Points[i] - box.center, scale) + delta;
                 if (!float.IsFinite(next[i].sqrMagnitude)) throw new ArgumentException("Nonfinite result.");
+            }
+            if (mirror != null)
+            {
+                var pivot = mirror.Box.center;
+                delta.x = -delta.x;
+                foreach (int i in mirror.Vertices) next[i] = pivot + Vector3.Scale(scan.Points[i]-pivot, scale) + delta;
             }
             return Stage(root, scan, next);
         }
