@@ -16,9 +16,15 @@ namespace SceneReplay.Unity
         [SerializeField] private Vector3[] radialSamples;
         [SerializeField] private int radialRows;
         public bool UsesRadialSamples => radialRows>0;
+        [SerializeField] private int sweepWidth;
+        [SerializeField] private int[] sweepKeys;
+        [SerializeField] private Vector3[] sweepWeights;
 
         public void Initialize(Mesh template, int[] indices, string shape)
         {
+            sweepWidth=0;
+            sweepKeys=null;
+            sweepWeights=null;
             radialSamples = null;
             radialRows = 0;
             mapping = indices;
@@ -50,6 +56,26 @@ namespace SceneReplay.Unity
             radialRows=rows;
         }
 
+        /// <summary>Bind triangle fans in transported sweep frames, including nonuniform source end sections.</summary>
+        public void InitializeSweep(Mesh template,int[] indices,int width,int[] keys,Vector3[] weights)
+        {
+            if (width<3 || keys.Length<2*width || keys.Length%width!=0 ||
+                indices.Length==0 || weights.Length!=indices.Length ||
+                Array.Exists(indices,k=>k<0 || k>=keys.Length) ||
+                Array.Exists(keys,k=>k<0 || k>=template.vertexCount))
+                throw new ArgumentException("Expected a complete sweep correspondence.");
+            Initialize(template,indices,"lowpoly/profile-sweep");
+            sweepWidth=width;
+            sweepKeys=keys;
+            sweepWeights=weights;
+        }
+
+        public void ValidateSweep(int width,int stations)
+        {
+            if (sweepWidth>0 && (width!=sweepWidth || sweepKeys==null || stations*sweepWidth!=sweepKeys.Length))
+                throw new InvalidOperationException("shape.surface.topology: retain the original sweep controls.");
+        }
+
         public void ValidateProfile(int rows,bool open)
         {
             if (UsesRadialSamples && (!open || rows!=radialRows))
@@ -62,8 +88,8 @@ namespace SceneReplay.Unity
                 type != shape || count != next.vertexCount || Array.Exists(mapping,i=>i<0 || i>=count) ||
                 !System.Linq.Enumerable.SequenceEqual(topology,next.triangles))
                 throw new InvalidOperationException("shape.surface.topology: this edit would invalidate the imported UV layout.");
-            if (!UsesRadialSamples) return;
-            if (radialSamples==null || radialSamples.Length!=mapping.Length)
+            if (!UsesRadialSamples && sweepWidth==0) return;
+            if (UsesRadialSamples && (radialSamples==null || radialSamples.Length!=mapping.Length))
                 throw new InvalidOperationException("shape.surface.mapping: missing radial samples.");
             var original=current.vertices;
             var projected=Project(next);
@@ -79,9 +105,41 @@ namespace SceneReplay.Unity
             }
         }
 
+        private Vector3[] ProjectSweep(Vector3[] controls)
+        {
+            int n=sweepWidth;
+            if (sweepKeys==null || sweepKeys.Length%n!=0 || sweepWeights==null || sweepWeights.Length!=mapping.Length ||
+                Array.Exists(mapping,i=>i>=sweepKeys.Length) || Array.Exists(sweepKeys,k=>k<0 || k>=controls.Length))
+                throw new InvalidOperationException("shape.surface.mapping: corrupt sweep samples.");
+            var centers=new Vector3[sweepKeys.Length/n];
+            var normals=new Vector3[centers.Length];
+            for (int j=0;j<centers.Length;j++)
+            {
+                Vector3 Point(int k)=>controls[sweepKeys[j*n+k%n]];
+                for (int k=0;k<n;k++) centers[j]+=Point(k)/n;
+                for (int k=0;k<n;k++)
+                    normals[j]+=Vector3.Cross(Point(k)-centers[j],Point(k+1)-centers[j]);
+                float length=normals[j].magnitude;
+                if (length<=0 || !float.IsFinite(length))
+                    throw new InvalidOperationException("shape.surface.fold: invalid sweep section.");
+                normals[j]/=length;
+            }
+            var result=new Vector3[mapping.Length];
+            for (int i=0;i<result.Length;i++)
+            {
+                int k=mapping[i], j=k/n;
+                var center=centers[j];
+                var w=sweepWeights[i];
+                result[i]=center+w.x*(controls[sweepKeys[k]]-center)+
+                    w.y*(controls[sweepKeys[j*n+(k+1)%n]]-center)+w.z*normals[j];
+            }
+            return result;
+        }
+
         private Vector3[] Project(Mesh next)
         {
             var controls=next.vertices;
+            if (sweepWidth>0) return ProjectSweep(controls);
             var result=new Vector3[mapping.Length];
             for (int i=0;i<result.Length;i++)
             {

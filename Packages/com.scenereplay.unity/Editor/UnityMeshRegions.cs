@@ -18,6 +18,7 @@ namespace SceneReplay.Unity.Editor
             internal float Score, Curvature;
             internal Bounds Box;
             internal int[] Vertices;
+            internal UnityTubeRecovery Tube;
             internal int[] RadialRows;
             internal IList<ForgeVector2> RadialProfile;
             internal readonly List<(int slot, int a, int b, int c)> Faces = new();

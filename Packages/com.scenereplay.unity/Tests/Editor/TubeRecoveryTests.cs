@@ -1,0 +1,118 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using NUnit.Framework;
+using SceneReplay.Unity.Editor;
+using UnityEditor;
+using UnityEngine;
+using Object=UnityEngine.Object;
+
+namespace SceneReplay.Unity.Tests
+{
+    public sealed class TubeRecoveryTests
+    {
+        private Mesh mesh;
+        private GameObject root,copy;
+        private Object previous;
+
+        [SetUp]
+        public void Setup()
+        {
+            previous=Selection.activeObject;
+            root=new GameObject("Curved handle",typeof(MeshFilter),typeof(MeshRenderer));
+            root.GetComponent<MeshFilter>().sharedMesh=mesh=new Mesh();
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            Selection.activeObject=previous;
+            if (copy!=null && copy!=root) Object.DestroyImmediate(copy);
+            Object.DestroyImmediate(root);
+            Object.DestroyImmediate(mesh);
+        }
+
+        private void Build(bool closed,bool dent=false)
+        {
+            const int n=12, count=13;
+            var positions=new List<Vector3>();
+            var triangles=new List<int>();
+            for (int j=0;j<count;j++)
+            {
+                float a=Mathf.PI*j/(count-1);
+                var radial=new Vector3(Mathf.Cos(a),0,Mathf.Sin(a));
+                for (int k=0;k<n;k++)
+                {
+                    float t=k*2*Mathf.PI/n;
+                    float scale=j==0 || j==count-1?0.45f:1;
+                    var p=radial+0.1f*(scale*Mathf.Cos(t)*radial+Mathf.Sin(t)*Vector3.up);
+                    if (dent && j==5 && k==0) p=radial-0.02f*radial;
+                    positions.Add(p);
+                    int x=j*n+k, y=j*n+(k+1)%n;
+                    if (j<count-1) triangles.AddRange(new[]{x,y,x+n,y,y+n,x+n});
+                    if (closed && j==0) triangles.AddRange(new[]{count*n,y,x});
+                    if (closed && j==count-1) triangles.AddRange(new[]{count*n+1,x,y});
+                }
+            }
+            if (closed) positions.AddRange(new[]{Vector3.right,Vector3.left});
+            mesh.SetVertices(positions);
+            mesh.SetTriangles(triangles,0);
+            mesh.colors=positions.Select(p=>Color.Lerp(Color.red,Color.white,p.z)).ToArray();
+            mesh.uv=positions.Select(p=>new Vector2(p.x,p.z)).ToArray();
+            mesh.RecalculateNormals();
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void TubeRetainsVariableEndsDuringProfileAndSpineEdits(bool closed)
+        {
+            Build(closed);
+            var report=UnityHybridRecovery.Create(root);
+            copy=Selection.activeGameObject;
+            Assert.IsTrue((bool?)report["parts"][0]["measuredSweep"]==true,report.ToString());
+            var filter=copy.GetComponentInChildren<MeshFilter>();
+            var old=filter.sharedMesh;
+            var model=JObject.Parse(UnityGeometryEdit.Run(copy,"{'nodeId':'m0.r0'}"))["geometry"];
+            var profile=model["profile"];
+            foreach (var point in profile)
+            {
+                point["x"]=(float)point["x"]*1.12f;
+                point["y"]=(float)point["y"]*1.12f;
+            }
+            var edits=new JObject { ["edits"]=new JArray(new JObject { ["nodeId"]="m0.r0",["profile"]=profile }) };
+            var plan=JObject.Parse(UnityGeometryEdit.Run(copy,edits.ToString()));
+            Assert.AreSame(old,filter.sharedMesh);
+            UnityEditPreview.Apply(copy,(string)plan["ticket"]);
+            var changed=filter.sharedMesh;
+            CollectionAssert.AreEqual(old.uv,changed.uv);
+            CollectionAssert.AreEqual(old.colors,changed.colors);
+            CollectionAssert.AreEqual(old.triangles,changed.triangles);
+            Assert.AreEqual(0.224f,changed.bounds.size.y,0.0002f);
+            for (int i=0;i<3;i++)
+                Assert.AreEqual(changed.bounds.size[i],(float)plan["changes"][0]["localSize"][i],0.00001f);
+            Undo.PerformUndo();
+            Assert.AreSame(old,filter.sharedMesh);
+
+            string move="{'edits':[{'nodeId':'m0.r0','coordinates':{'/path/6/y':0.025}}]}";
+            UnityEditPreview.Apply(copy,(string)JObject.Parse(UnityGeometryEdit.Run(copy,move))["ticket"]);
+            var center=filter.sharedMesh.vertices.Where(p=>Mathf.Abs(p.x)<0.01f).ToArray();
+            Assert.AreEqual(12,center.Length);
+            Assert.AreEqual(0.025f,center.Average(p=>p.y),1e-5f);
+            Undo.PerformUndo();
+            Assert.AreSame(old,filter.sharedMesh);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void IncompleteOrFoldedTubeCannotBeRebuilt(bool dent)
+        {
+            Build(false,dent);
+            if (!dent) mesh.triangles=mesh.triangles.Skip(3).ToArray();
+            var report=UnityHybridRecovery.Create(root);
+            copy=Selection.activeGameObject;
+            Assert.AreEqual(0,(int)report["parametric"],report.ToString());
+            CollectionAssert.AreEqual(mesh.triangles,copy.GetComponentInChildren<MeshFilter>().sharedMesh.triangles);
+        }
+    }
+}

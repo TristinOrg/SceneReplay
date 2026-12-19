@@ -400,6 +400,7 @@ namespace SceneReplay.Unity.Editor
                     if (surface.UsesRadialSamples)
                         surface.ValidateProfile((recipe["profile"] as JArray)?.Count ?? 0,
                             (int?)recipe["parameters"]?["openShell"]==1);
+                    surface.ValidateSweep((recipe["profile"] as JArray)?.Count ?? 0,(recipe["path"] as JArray)?.Count ?? 0);
                     surface.Validate(Old,next,(string)recipe["type"]);
                 }
                 LocalBounds = surface == null ? next.bounds : surface.ProjectedBounds(next);

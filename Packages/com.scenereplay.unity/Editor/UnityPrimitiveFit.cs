@@ -189,10 +189,38 @@ namespace SceneReplay.Unity.Editor
                     part.RadialProfile=null;
                     return false;
                 }
+                bool AddTube()
+                {
+                    if (!hybrid || budget<=0) return false;
+                    var tube=UnityTubeRecovery.Recover(scan,part,closed);
+                    if (tube==null) return false;
+                    budget--;
+                    try
+                    {
+                        if (!UnityHybridRecovery.CanTransfer(tube,scan,part)) return false;
+                        Decorate(tube,part);
+                        group.Add(tube);
+                        row["accepted"]=true;
+                        row["requiresSurface"]=true;
+                        row["measuredSweep"]=true;
+                        row["type"]=tube.Type;
+                        row["points"]=tube.Profile.Count;
+                        row["stations"]=tube.Path.Count;
+                        row["decision"]="verified sweep strips with source sections in transported frames";
+                        foreach (string key in new[] { "rms","max","volumeError","yaw","size" }) row.Remove(key);
+                        return true;
+                    }
+                    catch (Exception e) when (e is ArgumentException || e is InvalidOperationException ||
+                        e is ShapeValidationException || e is UnityShapeGenerationException)
+                    {
+                        row["decision"]=e.Message;
+                        return false;
+                    }
+                }
                 if (!closed)
                 {
                     row["decision"]="open or inconsistent topology";
-                    if (!AddShell()) rejected++;
+                    if (!AddShell() && !AddTube()) rejected++;
                     continue;
                 }
                 ShapeNode node = null;
@@ -233,7 +261,7 @@ namespace SceneReplay.Unity.Editor
                             if (AddShell()) continue;
                         }
                     }
-                    rejected++;
+                    if (!AddTube()) rejected++;
                     continue;
                 }
                 if (chosen != node)

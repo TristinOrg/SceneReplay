@@ -15,6 +15,11 @@ namespace SceneReplay.Unity.Editor
             var filter = t.GetComponent<MeshFilter>();
             var template = filter.sharedMesh;
             var local = Matrix4x4.TRS(t.localPosition,t.localRotation,t.localScale);
+            if (part.Tube!=null)
+            {
+                if (type!="lowpoly/profile-sweep" || !part.Tube.Map(template,out var indices)) return false;
+                return probe || Transfer(scan,part,t,type,local,template,indices);
+            }
             if (part.RadialRows!=null)
             {
                 if (type!="lowpoly/lathe-profile" || part.RadialRows.Length!=part.Vertices.Length) return false;
@@ -107,7 +112,8 @@ namespace SceneReplay.Unity.Editor
             renderer.SetPropertyBlock(null);
             renderer.sharedMaterials = scan.Filter.GetComponent<MeshRenderer>().sharedMaterials;
             var binding=Undo.AddComponent<UnitySurfaceBinding>(t.gameObject);
-            if (part.RadialRows!=null) binding.InitializeRadial(template,mapping,mesh.vertices,part.RadialProfile.Count);
+            if (part.Tube!=null) part.Tube.Attach(binding,template,mapping);
+            else if (part.RadialRows!=null) binding.InitializeRadial(template,mapping,mesh.vertices,part.RadialProfile.Count);
             else binding.Initialize(template,mapping,type);
             return true;
         }
