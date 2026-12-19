@@ -53,6 +53,55 @@ namespace SceneReplay.LowPoly.Tests
             "'fit':{'anchor':'roof','maxCorrection':1}}";
 
         [Test]
+        public void LiveExportIncludesEditedNameAndGeometryAndRefusesOverwrite()
+        {
+            var previous = Selection.activeObject;
+            var path = System.IO.Path.Combine(System.IO.Path.GetTempPath(), System.Guid.NewGuid().ToString("N") + ".glb");
+            GameObject created = null;
+            try
+            {
+                created = UnitySceneAssets.Create(new ShapeJsonSerializer().Serialize(definition));
+                Assert.AreSame(created, Selection.activeGameObject);
+                var result = JsonUtility.FromJson<Preview>(UnityGeometryEdit.Run(created,
+                    "{'edits':[{'nodeId':'wall','type':'lowpoly/wedge'}]}"));
+                UnityEditPreview.Apply(created, result.ticket);
+                created.transform.GetChild(2).name = "LiveEditedWall";
+                var exported = UnitySceneAssets.Export(created, path);
+                Assert.AreEqual(3, exported.MeshCount);
+                Assert.AreEqual(3, created.GetComponentsInChildren<MeshFilter>().Length);
+                int triangles = 0;
+                foreach (var f in created.GetComponentsInChildren<MeshFilter>()) triangles += f.sharedMesh.triangles.Length / 3;
+                Assert.AreEqual(triangles, exported.TriangleCount);
+                StringAssert.Contains("LiveEditedWall", System.Text.Encoding.UTF8.GetString(System.IO.File.ReadAllBytes(path)));
+                Assert.Throws<System.IO.IOException>(() => UnitySceneAssets.Export(created, path));
+            }
+            finally
+            {
+                Selection.activeObject = previous;
+                if (created != null) Object.DestroyImmediate(created);
+                if (System.IO.File.Exists(path)) System.IO.File.Delete(path);
+            }
+        }
+
+        [Test]
+        public void CreatingModelCanBeUndoneWithoutRemovingPreviousModel()
+        {
+            var previous = Selection.activeObject;
+            var created = UnitySceneAssets.Create(new ShapeJsonSerializer().Serialize(definition));
+            try
+            {
+                Undo.PerformUndo();
+                Assert.IsTrue(created == null);
+                Assert.IsTrue(root != null);
+            }
+            finally
+            {
+                Selection.activeObject = previous;
+                if (created != null) Object.DestroyImmediate(created);
+            }
+        }
+
+        [Test]
         public void MeshResizeAndContactFitShareOneVerifiedUndo()
         {
             Filter(1).transform.localPosition = Vector3.left * 4;

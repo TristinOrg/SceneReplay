@@ -84,6 +84,8 @@ class SceneReplayCliTests(unittest.TestCase):
                 scenereplay, "McpClient", FakeDocumentClient
             ), redirect_stdout(StringIO()):
                 for argv, extra in [
+                    (["scene-create", "model.json"], {"source": str(Path("model.json").resolve())}),
+                    (["scene-export", "model.glb"], {"argument": str(Path("model.glb").resolve())}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),

@@ -130,3 +130,9 @@ Add an optional fit object to scene-geometry to infer the current contacts first
 ```
 
 The anchor must belong to a contact. Review the inferred contact count and moves. Applying the ticket checks all active mesh bounds against the prediction. A failed verification rolls the group back. An empty fit object uses default anchors and limits. Omit fit for independent edits.
+
+## Create an editable instance and export its current state
+
+In a regular Unity scene in Edit Mode, use `python tools/scenereplay.py scene-create Samples/three-consumer/examples/japanese-town.json`. This adds one generated model, selects it and records a creation Undo group. Use scene-context to inspect it. No scene or mesh asset is saved automatically.
+
+Run `python tools/scenereplay.py scene-export edited-town.glb` to export the selected hierarchy with its actual geometry and transforms, then `python tools/scenereplay.py validate-glb edited-town.glb`. The destination must be new. GLB is a delivery format. Keep the original definition and a local checkpoint for further edits. Persist transient meshes through the Unity asset store before saving a standalone prefab.

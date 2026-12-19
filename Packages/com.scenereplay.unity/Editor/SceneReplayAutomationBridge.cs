@@ -73,6 +73,16 @@ namespace SceneReplay.Unity.Editor
             ShapeJsonSerializer serializer = new();
             switch (request.Command)
             {
+                case "scene-create":
+                {
+                    var root = UnitySceneAssets.Create(Read(request.Source));
+                    var model = root.GetComponent<UnityShapeModel>();
+                    model.TryGetNodeId(root.transform, out string id);
+                    return Result(true, new JObject { ["root"] = id, ["name"] = root.name, ["bindings"] = model.BindingCount });
+                }
+                case "scene-export":
+                    return Result(true, JToken.FromObject(UnitySceneAssets.Export(Selection.activeGameObject,
+                        request.Argument), JsonSerializer.Create(Settings)));
                 case "scene-assembly":
                     return Result(true, JToken.Parse(UnityAssembly.Infer(Selection.activeGameObject, request.Tolerance)));
                 case "scene-fit":

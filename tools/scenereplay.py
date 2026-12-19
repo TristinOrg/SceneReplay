@@ -86,6 +86,10 @@ def run_document(args: argparse.Namespace) -> int:
         request["other"] = str(Path(args.other).resolve())
     if getattr(args, "argument", None):
         request["argument"] = args.argument
+    if args.command == "scene-export":
+        request["argument"] = str(Path(args.argument).resolve())
+        if args.output and Path(args.output).resolve() == Path(request["argument"]):
+            return fail("Choose a separate path for the JSON report.")
     if args.command == "scene-assembly":
         request["tolerance"] = args.tolerance
     if args.command == "scene-fit":
@@ -249,6 +253,14 @@ def parser() -> argparse.ArgumentParser:
     quality.add_argument("--repair", action="store_true", help="Preview conservative corrections without applying")
     quality.add_argument("-o", "--output")
     quality.set_defaults(handler=run_document)
+    create = commands.add_parser("scene-create", help="Create and select a new model from ShapeDefinition JSON")
+    create.add_argument("source")
+    create.add_argument("-o", "--output")
+    create.set_defaults(handler=run_document)
+    live_export = commands.add_parser("scene-export", help="Export the selected live model to a new GLB")
+    live_export.add_argument("argument", metavar="asset")
+    live_export.add_argument("-o", "--output", help="Optional JSON export report")
+    live_export.set_defaults(handler=run_document)
     assembly = commands.add_parser("scene-assembly", help="Infer assembly contacts and offsets")
     assembly.add_argument("--tolerance", type=float, default=0.001)
     assembly.add_argument("-o", "--output")
