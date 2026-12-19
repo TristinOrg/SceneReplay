@@ -52,6 +52,9 @@ public static class SceneReplayAgentSmoke
             throw new Exception("Could not persist native role.");
         UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene);
         Run("scene-import-fbx", source: "merged-chair.fbx");
+        var chair = Selection.activeGameObject.GetComponentInChildren<MeshFilter>();
+        if (chair.transform.TransformVector(Vector3.up).normalized.y < 0.999f)
+            throw new Exception("Chair was imported upside down.");
         var regions = Run("scene-regions");
         File.WriteAllText("regions.json", regions.ToString());
         if ((int)regions["total"] != 6 || !regions.ToString().Contains("furniture.seat") ||

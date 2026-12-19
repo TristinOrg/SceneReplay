@@ -158,6 +158,8 @@ async def exercise(project, env, server):
                 else:
                     raise TimeoutError("Chair selection failed")
                 await call("bind")
+                if (await call("infer"))["assembly"]["renderers"] != 1:
+                    raise RuntimeError("Expected a single merged mesh")
                 for label in ("before", "after"):
                     if label == "after":
                         chair = await call("model", instruction="把椅子加宽20%，保持腿部比例")
