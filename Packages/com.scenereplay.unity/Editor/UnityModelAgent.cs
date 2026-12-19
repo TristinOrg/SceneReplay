@@ -112,7 +112,8 @@ namespace SceneReplay.Unity.Editor
             var geometric=request["goal"] as JObject;
             bool retain=UnityAgentGoal.Retain(geometric);
             if (selection==null || mode is not ("analyze" or "reconstruct" or "edit") ||
-                request.Properties().Any(p=>p.Name is not ("mode" or "instruction" or "review" or "minSilhouetteIoU" or "goal" or "mechanical")) ||
+                request.Properties().Any(p=>p.Name is not ("mode" or "instruction" or "review" or "minSilhouetteIoU" or "goal" or "mechanical" or "checks")) ||
+                request["checks"]!=null && (mode!="edit" || request["checks"] is not JArray) ||
                 request["review"]!=null && request["review"].Type!=JTokenType.Boolean ||
                 request["mechanical"]!=null && (mode!="analyze" || request["mechanical"].Type!=JTokenType.Boolean) ||
                 request["goal"]!=null && (geometric==null || request["instruction"]!=null || mode!="edit") ||
@@ -169,6 +170,7 @@ namespace SceneReplay.Unity.Editor
                 catch (ArgumentException e) { trace["repeatLimit"]=e.Message; }
                 if (mode=="edit")
                 {
+                    var verify=request["checks"] is JArray checks ? UnityResultChecks.Capture(root,checks) : null;
                     var goal=new JObject { ["instruction"]=request["instruction"] };
                     if (request["minSilhouetteIoU"]!=null) goal["minSilhouetteIoU"]=request["minSilhouetteIoU"];
                     var result=geometric==null ? UnityPlanSearch.Run(root,goal.ToString()) :
@@ -181,6 +183,17 @@ namespace SceneReplay.Unity.Editor
                     trace["editViews"]=result["silhouetteIoU"];
                     trace["score"]=result["verification"]["current"]["score"];
                     trace["after"]=Analyze(root);
+                    if (verify!=null)
+                    {
+                        var validation=verify(root);
+                        trace["validation"]=validation;
+                        if (!(bool)validation["passed"])
+                        {
+                            trace["accepted"]=false;
+                            trace["reason"]="Postconditions failed. Reverted all edits.";
+                            return trace;
+                        }
+                    }
                 }
                 if ((bool?)request["review"]==true) trace["review"]=UnityVisualReview.Snapshot(root);
                 if (!trial && remember && mode=="edit") UnityEditConversation.Remember(root,trace);

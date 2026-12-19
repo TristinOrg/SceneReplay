@@ -275,6 +275,36 @@ namespace SceneReplay.Unity.Tests
             finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
         }
 
+        [TestCase(2.2f,true)]
+        [TestCase(2.4f,false)]
+        public void RequestedLengthControlsCommitAndRevertsTheEntireCopy(float length,bool accepted)
+        {
+            Chair();
+            int before=root.scene.rootCount;
+            var check=new JObject { ["role"]="furniture.seat",["axis"]="x",["length"]=length };
+            var edit=new JObject { ["mode"]="edit",["instruction"]="chair wider 10%",["checks"]=new JArray(check) };
+            var result=UnityModelAgent.Run(root,edit.ToString());
+            try
+            {
+                Assert.AreEqual(accepted,(bool)result["accepted"]);
+                Assert.AreEqual(accepted,(bool)result["applied"]);
+                Assert.AreEqual(2.2f,(float)result["validation"]["results"][0]["actual"],0.001f);
+                Assert.AreEqual(before+(accepted?1:0),root.scene.rootCount);
+            }
+            finally { if ((bool)result["applied"]) Undo.PerformUndo(); }
+        }
+
+        [Test]
+        public void ProtectedBackrestCannotBeSilentlyScaledWithTheChair()
+        {
+            Chair();
+            var result=UnityModelAgent.Run(root,"{'mode':'preview','instruction':'chair wider 10%',"+
+                "'checks':[{'role':'furniture.back','preserve':true}]}");
+            Assert.IsFalse((bool)result["accepted"]);
+            Assert.IsNull(result["ticket"]);
+            Assert.IsFalse((bool)result["validation"]["passed"]);
+        }
+
         [Test]
         public void PreviewCannotOverwriteMeshChangedWithoutMovingBounds()
         {
