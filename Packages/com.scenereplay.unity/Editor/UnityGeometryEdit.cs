@@ -293,6 +293,7 @@ namespace SceneReplay.Unity.Editor
         {
             private readonly MeshFilter filter;
             private readonly Mesh next;
+            private readonly UnitySurfaceBinding surface;
             private readonly UnityPartSemantics data;
             private readonly string before, after;
             private readonly MeshCollider[] colliders;
@@ -323,6 +324,8 @@ namespace SceneReplay.Unity.Editor
                 this.before = data.Geometry;
                 this.after = after;
                 this.next = next;
+                surface = target.GetComponent<UnitySurfaceBinding>();
+                if (surface != null) surface.Validate(Old,next,(string)JObject.Parse(after)["type"]);
                 colliders = target.GetComponents<MeshCollider>().Where(c => c.sharedMesh == Old).ToArray();
             }
 
@@ -336,13 +339,19 @@ namespace SceneReplay.Unity.Editor
 
             internal void Write()
             {
-                Undo.RecordObject(filter, "Replace mesh");
-                filter.sharedMesh = next;
+                var replacement = next;
+                if (surface != null)
+                {
+                    replacement = surface.Deform(Old,next);
+                    Undo.RegisterCreatedObjectUndo(replacement,"Preserve source UVs");
+                }
+                Undo.RegisterCompleteObjectUndo(filter, "Replace mesh");
+                filter.sharedMesh = replacement;
                 PrefabUtility.RecordPrefabInstancePropertyModifications(filter);
                 foreach (var collider in colliders)
                 {
                     Undo.RecordObject(collider, "Refresh mesh collider");
-                    collider.sharedMesh = next;
+                    collider.sharedMesh = replacement;
                     PrefabUtility.RecordPrefabInstancePropertyModifications(collider);
                 }
                 data.RecordGeometry(after);

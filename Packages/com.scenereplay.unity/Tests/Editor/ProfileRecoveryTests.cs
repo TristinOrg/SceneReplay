@@ -69,6 +69,38 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void MultiMaterialPrismRetainsTextureAndUvThroughDepthChange()
+        {
+            Prism();
+            var triangles = source.triangles;
+            source.subMeshCount = 2;
+            source.SetTriangles(triangles.Take(24).ToArray(),0);
+            source.SetTriangles(triangles.Skip(24).ToArray(),1);
+            source.uv = source.vertices.Select(v => new Vector2(v.x,v.y)).ToArray();
+            var material = new Material(Shader.Find("Standard"));
+            material.mainTexture = Texture2D.whiteTexture;
+            root.GetComponent<MeshRenderer>().sharedMaterials = new[] { material,material };
+            try
+            {
+                var report = UnityHybridRecovery.Create(root);
+                rebuilt = UnityEditor.Selection.activeGameObject;
+                Assert.AreEqual("source",(string)report["parts"][0]["surface"],report.ToString());
+                var filter = rebuilt.GetComponentInChildren<MeshFilter>();
+                var old = filter.sharedMesh;
+                CollectionAssert.AreEquivalent(source.uv,old.uv);
+                string edit = "{'edits':[{'nodeId':'m0.r0','parameters':{'profileDepth':0.8}}]}";
+                UnityEditPreview.Apply(rebuilt,(string)JObject.Parse(UnityGeometryEdit.Run(rebuilt,edit))["ticket"]);
+                Assert.AreEqual(0.8f,filter.sharedMesh.bounds.size.z,0.001f);
+                CollectionAssert.AreEqual(old.uv,filter.sharedMesh.uv);
+                CollectionAssert.AreEqual(old.GetTriangles(1),filter.sharedMesh.GetTriangles(1));
+                Assert.AreSame(material,filter.GetComponent<MeshRenderer>().sharedMaterials[1]);
+                UnityEditor.Undo.PerformUndo();
+                Assert.AreSame(old,filter.sharedMesh);
+            }
+            finally { Object.DestroyImmediate(material); }
+        }
+
+        [Test]
         public void OpenPrismReportsSingleBoundaryAndNoHandle()
         {
             Prism();

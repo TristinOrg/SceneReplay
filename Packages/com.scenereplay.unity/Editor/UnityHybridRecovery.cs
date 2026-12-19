@@ -19,6 +19,16 @@ namespace SceneReplay.Unity.Editor
             internal string Id;
         }
 
+        private static bool CanTransfer(ShapeNode node,UnityMeshRegions scan,UnityMeshRegions.Region part)
+        {
+            var definition = new ShapeDefinition("Correspondence",node);
+            var compiler = ShapeAutomationCatalogRegistry.GetModelCompilers().FirstOrDefault(c => c.CanCompile(definition));
+            if (compiler == null) return false;
+            var probe = compiler.Compile(definition);
+            try { return UnitySurfaceTransfer.Attach(scan,part,probe.transform,node.Type,true); }
+            finally { Object.DestroyImmediate(probe); }
+        }
+
         /// <summary>Reconstruct static meshes while preserving unfitted triangles, channels and material slots.</summary>
         public static JObject Create(GameObject root)
         {
@@ -30,6 +40,7 @@ namespace SceneReplay.Unity.Editor
             if (filters.Length == 0 || filters.Length > 128)
                 throw new ArgumentException("shape.hybrid.limit: select 1 to 128 static mesh filters.");
             var pending = new List<Residual>();
+            var transfers = new List<(UnityMeshRegions scan,UnityMeshRegions.Region part,ShapeNode node)>();
             var transforms = new Dictionary<string,Transform>();
             var rows = new JArray();
             int serial = 0, fitted = 0, kept = 0;
@@ -80,14 +91,20 @@ namespace SceneReplay.Unity.Editor
                     row["id"] = id;
                     int slot = part.Faces[0].slot;
                     var material = slot < slots.Length ? slots[slot] : null;
-                    bool detailed = part.Faces.Any(f => f.slot != slot) || mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color) ||
+                    bool detailed = part.Faces.Any(f => f.slot != slot) ||
                         (material != null && material.GetTexturePropertyNames().Any(n => material.GetTexture(n) != null));
                     bool accurate = row["max"] == null || row["max"].Type == JTokenType.Null ||
                         ((float)row["max"] <= 0.01f && (float)row["volumeError"] <= 0.03f);
-                    if (!detailed && accurate && nodes.TryGetValue(part.Id,out var node))
+                    if (accurate && !mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color) &&
+                        nodes.TryGetValue(part.Id,out var node) && (!detailed || CanTransfer(node,scan,part)))
                     {
                         node.Id = id;
                         group.Add(node);
+                        if (detailed)
+                        {
+                            row["surface"] = "source";
+                            transfers.Add((scan,part,node));
+                        }
                         row["mode"] = "parametric";
                         rows.Add(row);
                         fitted++;
@@ -131,6 +148,13 @@ namespace SceneReplay.Unity.Editor
                     t.gameObject.SetActive(original.gameObject.activeSelf);
                 }
                 result.name = root.name + " Hybrid";
+                foreach (var item in transfers)
+                {
+                    if (!model.TryGetTransform(item.node.Id,out var t) ||
+                        !UnitySurfaceTransfer.Attach(item.scan,item.part,t,item.node.Type))
+                        throw new InvalidOperationException("Surface correspondence changed during reconstruction.");
+                    model.ProtectSourceGeometry();
+                }
                 foreach (var item in pending)
                 {
                     if (!model.TryGetTransform(item.Id,out var t)) throw new InvalidOperationException("Missing residual binding.");
