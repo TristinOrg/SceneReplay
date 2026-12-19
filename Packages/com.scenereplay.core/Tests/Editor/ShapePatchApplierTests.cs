@@ -8,6 +8,17 @@ namespace SceneReplay.Tests
     public sealed class ShapePatchApplierTests
     {
         [Test]
+        public void ParameterDiagnosticLocatesEscapedKeyAndExplainsRecovery()
+        {
+            ShapeNode root = new("root", "Root", ShapeTypes.Group);
+            root.Parameters["width~/x"] = float.NaN;
+            var diagnostic = new ShapeDefinitionValidator().Analyze(new ShapeDefinition("Test", root)).Diagnostics[0];
+            Assert.AreEqual("shape.parameter.finite", diagnostic.Code);
+            Assert.AreEqual("/root/parameters/width~0~1x", diagnostic.Path);
+            StringAssert.Contains("finite", diagnostic.Suggestion);
+        }
+
+        [Test]
         public void ValidateExpandedInstancesBeforeGeneration()
         {
             ShapeNode root = new("root", "Root", ShapeTypes.Group);

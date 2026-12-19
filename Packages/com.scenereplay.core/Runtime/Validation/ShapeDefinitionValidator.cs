@@ -169,7 +169,7 @@ namespace SceneReplay
             if (node.Transform == null)
                 throw new ShapeValidationException($"Shape node '{node.Id}' requires a transform.");
 
-            ValidateTransform(node);
+            ValidateTransform(node, path);
 
             if (node.Appearance == null)
                 throw new ShapeValidationException($"Shape node '{node.Id}' requires appearance data.");
@@ -192,7 +192,8 @@ namespace SceneReplay
 
                 if (float.IsNaN(parameter.Value) || float.IsInfinity(parameter.Value))
                     throw new ShapeValidationException(
-                        $"Shape node '{node.Id}' parameter '{parameter.Key}' must be finite.");
+                        "shape.parameter.finite", $"Shape node '{node.Id}' parameter '{parameter.Key}' must be finite.",
+                        node.Id, path + "/parameters/" + parameter.Key.Replace("~", "~0").Replace("/", "~1"));
             }
 
             if (node.Profile == null)
@@ -278,13 +279,14 @@ namespace SceneReplay
             return new(new[] { new ShapeDiagnostic(code, ShapeDiagnosticSeverity.Error, message, nodeId, path) });
         }
 
-        private static void ValidateTransform(ShapeNode node)
+        private static void ValidateTransform(ShapeNode node, string path)
         {
             ShapeTransform transform = node.Transform;
             if (!IsFinite(transform.Position) ||
                 !IsFinite(transform.EulerAngles) ||
                 !IsFinite(transform.Scale))
-                throw new ShapeValidationException($"Shape node '{node.Id}' transform values must be finite.");
+                throw new ShapeValidationException("shape.transform.finite",
+                    $"Shape node '{node.Id}' transform values must be finite.", node.Id, path + "/transform");
         }
 
         private static bool IsFinite(ForgeVector3 value)

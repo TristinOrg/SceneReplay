@@ -36,6 +36,21 @@ namespace SceneReplay
         /// <summary>Gets the human-readable diagnostic message.</summary>
         public string Message { get; }
 
+        /// <summary>Gets a deterministic recovery hint for an agent or authoring tool.</summary>
+        public string Suggestion => Code switch
+        {
+            "shape.instance.duplicate" => "Rename the colliding node or change the nested mirror axis.",
+            "shape.node.id.duplicate" => "Use unique node IDs and remove repeated or cyclic child references.",
+            "shape.limit.instances" => "Reduce nested mirrors or split the model.",
+            "shape.limit.depth" => "Flatten the hierarchy or move the subtree closer to the root.",
+            "shape.limit.nodes" => "Split the model into smaller definitions.",
+            "shape.parameter.finite" => "Replace the parameter with a finite number.",
+            "shape.transform.finite" => "Use finite position, Euler angles and scale components.",
+            _ when Code.StartsWith("shape.patch.", StringComparison.Ordinal) =>
+                "Refresh the node inventory and retry the indicated operation on the current revision.",
+            _ => "Correct the reported value and validate the document again."
+        };
+
         /// <summary>Gets the affected semantic node ID, when available.</summary>
         public string NodeId { get; }
 
