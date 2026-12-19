@@ -126,6 +126,7 @@ class SceneReplayCliTests(unittest.TestCase):
                     (["scene-infer"], {}),
                     (["scene-seam", "edit.json"], {"source": str(Path("edit.json").resolve())}),
                     (["scene-compare", "edit.json"], {"source": str(Path("edit.json").resolve())}),
+                    (["scene-curvature", "--focus", "id"], {"argument": "id"}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),

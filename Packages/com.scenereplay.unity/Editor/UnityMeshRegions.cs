@@ -15,7 +15,7 @@ namespace SceneReplay.Unity.Editor
         {
             internal string Id;
             internal string Role = "unknown", Evidence = "insufficient";
-            internal float Score;
+            internal float Score, Curvature;
             internal Bounds Box;
             internal int[] Vertices;
             internal readonly List<(int slot, int a, int b, int c)> Faces = new();
@@ -27,7 +27,7 @@ namespace SceneReplay.Unity.Editor
         internal readonly List<Region> Parts = new();
         internal static JArray Vec(Vector3 v) => new(v.x, v.y, v.z);
 
-        internal UnityMeshRegions(GameObject root, string focus, bool surfaces = false, bool segments = false)
+        internal UnityMeshRegions(GameObject root, string focus, bool surfaces = false, bool segments = false, bool curvature = false)
         {
             UnityModelEdit.RequireScene(root);
             Filter = focus == null ? root.GetComponentsInChildren<MeshFilter>(true).SingleOrDefault() :
@@ -94,9 +94,39 @@ namespace SceneReplay.Unity.Editor
                 var delta = (Points[g.a]-Points[f.a])+(Points[g.b]-Points[f.a])+(Points[g.c]-Points[f.a]);
                 return Vector3.Dot(normal,delta) > 1e-5f*delta.magnitude;
             }
+            // Integrated normal curvature per triangle, excluding material and sharp crease boundaries.
+            var bend = curvature ? new float[faces.Count] : null;
+            var area = curvature ? new float[faces.Count] : null;
+            if (curvature)
+            {
+                for (int i=0;i<faces.Count;i++)
+                {
+                    var f = faces[i];
+                    area[i] = Vector3.Cross(Points[f.b]-Points[f.a],Points[f.c]-Points[f.a]).magnitude;
+                }
+                foreach (var pair in edges)
+                {
+                    var (a,b) = pair.Value;
+                    if (b<0 || faces[a].slot!=faces[b].slot) continue;
+                    float angle = Vector3.Angle(Normal(a),Normal(b));
+                    if (angle<0.1f || angle>=40) continue;
+                    float length = Vector3.Distance(Points[pair.Key.Item1],Points[pair.Key.Item2]);
+                    float contribution = length*angle*Mathf.Deg2Rad;
+                    bend[a] += contribution;
+                    bend[b] += contribution;
+                }
+            }
             foreach (var edge in edges.Values)
             {
                 if (edge.second < 0 || (segments && Boundary(edge.first,edge.second))) continue;
+                if (curvature)
+                {
+                    var (a,b) = edge;
+                    if (faces[a].slot!=faces[b].slot || Vector3.Angle(Normal(a),Normal(b))>=40) continue;
+                    float ka = bend[a]/area[a], kb = bend[b]/area[b];
+                    // Split at planar transitions or abrupt changes of radius.
+                    if (Mathf.Max(ka,kb)>4*Mathf.Min(ka,kb)) continue;
+                }
                 if (surfaces && Vector3.Dot(Normal(edge.first),Normal(edge.second)) < 0.8660254f) continue;
                 parents[Find(edge.first)] = Find(edge.second);
             }
@@ -107,11 +137,12 @@ namespace SceneReplay.Unity.Editor
                 if (!map.TryGetValue(key, out var region))
                 {
                     if (Parts.Count >= 1024) throw new ArgumentException("shape.region.limit: over 1024 islands.");
-                    region = new Region { Id = (segments ? "part" : surfaces ? "s" : "r") + Parts.Count };
+                    region = new Region { Id = (curvature ? "curve" : segments ? "part" : surfaces ? "s" : "r") + Parts.Count };
                     Parts.Add(region);
                     map.Add(key, region);
                 }
                 region.Faces.Add(faces[i]);
+                if (curvature) region.Curvature = Mathf.Max(region.Curvature,bend[i]/area[i]);
             }
             if (Parts.Count == 0) throw new ArgumentException("shape.region.empty: no faces.");
             foreach (var part in Parts)
@@ -120,7 +151,16 @@ namespace SceneReplay.Unity.Editor
                 part.Box = new Bounds(Points[part.Vertices[0]], Vector3.zero);
                 foreach (int i in part.Vertices) part.Box.Encapsulate(Points[i]);
             }
-            if (!surfaces) UnityRegionRoles.Infer(this);
+            if (curvature)
+            {
+                foreach (var p in Parts)
+                {
+                    p.Role = p.Curvature>0 ? "surface.curved" : "surface.planar";
+                    p.Evidence = "edge turning per triangle area";
+                    p.Score = 0.8f;
+                }
+            }
+            else if (!surfaces) UnityRegionRoles.Infer(this);
             else foreach (var part in Parts)
             {
                 Vector3 sum = Vector3.zero;
@@ -136,15 +176,18 @@ namespace SceneReplay.Unity.Editor
         }
 
         /// <summary>Inspect islands without modifying the source mesh.</summary>
-        public static JObject Inspect(GameObject root, string focus = null, bool surfaces = false, bool segments = false)
+        public static JObject Inspect(GameObject root, string focus = null, bool surfaces = false, bool segments = false, bool curvature = false)
         {
-            var scan = new UnityMeshRegions(root, focus, surfaces, segments);
+            var scan = new UnityMeshRegions(root, focus, surfaces, segments, curvature);
             var rows = new JArray();
             foreach (var p in scan.Parts)
                 rows.Add(new JObject { ["id"] = p.Id, ["vertices"] = p.Vertices.Length, ["triangles"] = p.Faces.Count,
                     ["role"] = p.Role, ["evidence"] = p.Evidence, ["score"] = p.Score,
                     ["center"] = Vec(p.Box.center), ["size"] = Vec(p.Box.size),
                     ["slots"] = new JArray(p.Faces.Select(f => f.slot).Distinct()) });
+            if (curvature)
+                for (int i=0;i<scan.Parts.Count;i++)
+                    rows[i]["peakCurvature"] = scan.Parts[i].Curvature;
             return new JObject { ["regions"] = rows, ["total"] = rows.Count };
         }
 

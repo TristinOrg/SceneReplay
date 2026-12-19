@@ -164,6 +164,30 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void CurvatureSeparatesCylinderCapsAndScalesAsInverseLength()
+        {
+            var source = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            try
+            {
+                var cylinder = source.GetComponent<MeshFilter>().sharedMesh;
+                root.GetComponent<MeshFilter>().sharedMesh = mesh;
+                float Measure(float radius)
+                {
+                    mesh.Clear();
+                    mesh.CombineMeshes(new[] { new CombineInstance { mesh=cylinder,
+                        transform=Matrix4x4.Scale(Vector3.one*radius) } });
+                    var parts = UnityMeshRegions.Inspect(root,curvature:true)["regions"];
+                    Assert.AreEqual(2,parts.Count(p=>(string)p["role"]=="surface.planar"),parts.ToString());
+                    return (float)parts.Single(p=>(string)p["role"]=="surface.curved")["peakCurvature"];
+                }
+                var first = Measure(1);
+                Assert.Greater(first,0);
+                Assert.AreEqual(first/2,Measure(2),0.001f);
+            }
+            finally { Object.DestroyImmediate(source); }
+        }
+
+        [Test]
         public void MergedSupportRulesPredictActualLegPositionsBeforeReconstruction()
         {
             Chair();
