@@ -73,6 +73,8 @@ namespace SceneReplay.Unity.Editor
             ShapeJsonSerializer serializer = new();
             switch (request.Command)
             {
+                case "scene-geometry":
+                    return Result(true, JToken.Parse(UnityGeometryEdit.Run(Selection.activeGameObject, Read(request.Source))));
                 case "scene-quality":
                     return Result(true, JToken.Parse(UnitySceneQuality.Analyze(Selection.activeGameObject,
                         request.GroundY, request.Tolerance, request.MaxAspect, request.Repair, request.MaxCorrection)));

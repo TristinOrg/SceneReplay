@@ -77,15 +77,23 @@ namespace SceneReplay.Unity.Editor
             if (applied) throw new InvalidOperationException("shape.patch.applied: create a fresh preview.");
             foreach (var change in changes) change.Check(root.transform);
             if (changes.Count == 0) return;
+            Commit(() =>
+            {
+                foreach (var change in changes) change.Write();
+            });
+            applied = true;
+        }
+
+        internal static void Commit(Action write)
+        {
             Undo.IncrementCurrentGroup();
             int group = Undo.GetCurrentGroup();
             Undo.SetCurrentGroupName("SceneReplay model edit");
             try
             {
-                foreach (var change in changes) change.Write();
+                write();
                 Undo.FlushUndoRecordObjects();
                 Undo.CollapseUndoOperations(group);
-                applied = true;
             }
             catch
             {

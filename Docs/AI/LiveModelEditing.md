@@ -84,3 +84,19 @@ Omit edit to list up to 100 matches and the full count. Predicates combine with 
 Run `python tools/scenereplay.py scene-quality --ground-y 0 --tolerance 0.001 --max-aspect 20` to inspect the selected subtree. It checks up to 1,024 active enabled renderers and returns the first 100 findings plus a total count. It uses world-space renderer boxes and assumes Y is up. A positive gap means the bottom sits above the highest horizontal support or ground. Review intentional suspension, thin parts, and intersecting or rotated shapes manually. Geometry outside the selected hierarchy is not considered.
 
 Add `--repair --max-correction 0.25` to propose vertical corrections in Unity units. Only independent leaf mesh renderers with a small gap or ground penetration qualify. The check excludes overlaps, extreme aspect ratios, degenerate boxes, supports in contact with other parts and moves that would create an overlap. A changed bounds snapshot blocks application. Inspect `preview.changes`, run `scene-apply` with `preview.ticket`, then repeat the check with the same ground and tolerance. Use native Undo to revert the whole batch. If more than 64 corrections qualify, inspect a smaller subtree.
+
+## Local geometry edits
+
+Use `python tools/scenereplay.py scene-geometry geometry.json` on a model generated with geometry bindings. Send `{"nodeId":"roof"}` to inspect current inputs, numeric defaults and ranges. To edit a tapered roof, use the following request.
+
+```json
+{"edits":[{"nodeId":"roof","parameters":{"topWidth":0.4,"bottomDepth":1.25}}]}
+```
+
+Numeric fields merge with existing parameters. Arrays replace the complete profile, path, profileSections or profileCageSections. Changing type clears incompatible geometry inputs. Supply all required sections for the new type. All eleven Low Poly types use their registered compiler. For example, convert a primitive to a triangular extruded section with this request.
+
+```json
+{"edits":[{"nodeId":"roof","type":"lowpoly/extruded-profile","profile":[{"x":-1,"y":0},{"x":1,"y":0},{"x":0,"y":0.6}],"parameters":{"profileDepth":2}}]}
+```
+
+Inspect the vertex counts, triangles, local size and instance count before using scene-apply. Edits affect all mirrors of one source and are limited to 64 distinct sources. The transaction swaps MeshFilter references and matching MeshColliders. It preserves the object, material and transforms. Primitive colliders, custom collision shapes and external asset files are untouched. Save a version before changing complex assets. A competing incoming geometry change blocks regeneration. Older bindings without geometry inputs need a new generation from their source definition.

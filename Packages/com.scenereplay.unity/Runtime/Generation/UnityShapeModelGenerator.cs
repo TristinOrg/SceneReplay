@@ -69,10 +69,15 @@ namespace SceneReplay.Unity
             Transform  existingTransform = existingModel.transform;
             Transform  parent            = existingTransform.parent;
             int        siblingIndex       = existingTransform.GetSiblingIndex();
-            GameObject replacement        = GeneratePrepared(definition, parent);
+            var overrides = new UnityGeometryOverrides();
+            var effective = overrides.Merge(existingModel, definition);
+            if (!ReferenceEquals(effective, definition)) validator.Validate(effective, validationLimits);
+            GameObject replacement = GeneratePrepared(effective, parent);
             try
             {
-                existingModel.RestoreEdits(replacement.GetComponent<UnityShapeModel>());
+                var next = replacement.GetComponent<UnityShapeModel>();
+                overrides.Rebase(next);
+                existingModel.RestoreEdits(next);
                 replacement.transform.SetSiblingIndex(siblingIndex);
             }
             catch

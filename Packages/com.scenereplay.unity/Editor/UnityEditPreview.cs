@@ -9,7 +9,7 @@ namespace SceneReplay.Unity.Editor
     /// <summary>Stages one bounded, single-use preview per Editor domain for the automation bridge.</summary>
     public static class UnityEditPreview
     {
-        private static UnityModelEdit pending;
+        private static Func<int> pending;
         private static GameObject selection;
         private static string ticket;
         private static Action verifyContext;
@@ -67,12 +67,22 @@ namespace SceneReplay.Unity.Editor
                 patch.Operations.Add(new() { Kind = ShapePatchOperationKind.UpdateNode, NodeId = id, Update = values });
                 changes.Add(new JObject { ["id"] = id, ["before"] = before, ["after"] = update.DeepClone() });
             }
-            pending = new UnityModelEdit(root, patch);
+            var edit = new UnityModelEdit(root, patch);
+            return Stage(root, changes, edit.AffectedTransformCount, () =>
+            {
+                edit.Apply();
+                return edit.ChangedCount;
+            }, verify);
+        }
+
+        internal static string Stage(GameObject root, JArray changes, int affected, Func<int> apply, Action verify = null)
+        {
+            pending = apply;
             selection = root;
             verifyContext = verify;
             ticket = Guid.NewGuid().ToString("N");
             return new JObject { ["ticket"] = ticket, ["root"] = root.name, ["changes"] = changes,
-                ["affectedTransforms"] = pending.AffectedTransformCount }.ToString(Formatting.None);
+                ["affectedTransforms"] = affected }.ToString(Formatting.None);
         }
 
         /// <summary>Consumes the matching preview only for its original selection.</summary>
@@ -84,11 +94,10 @@ namespace SceneReplay.Unity.Editor
             var verify = verifyContext;
             Clear();
             verify?.Invoke();
-            plan.Apply();
-            return plan.ChangedCount;
+            return plan();
         }
 
-        private static void Clear()
+        internal static void Clear()
         {
             pending = null;
             verifyContext = null;
