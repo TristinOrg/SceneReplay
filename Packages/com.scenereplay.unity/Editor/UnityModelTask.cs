@@ -63,6 +63,7 @@ namespace SceneReplay.Unity.Editor
                         "geometry" => JObject.Parse(UnityGeometryEdit.Run(root,value)),
                         "refine" => UnitySilhouetteFit.Preview(root,value),
                         "deform" => UnitySurfaceField.Preview(root,value),
+                        "patch-fit" => UnityPatchFit.Preview(root,value),
                         "stitch" => UnitySeamRepair.Preview(root,value),
                         "seam" => (JObject)UnityAssembly.Seam(root,value)["preview"],
                         "fit" => (JObject)JObject.Parse(UnityAssembly.Fit(root,value))["preview"],
