@@ -38,7 +38,7 @@ namespace SceneReplay.Unity.Editor
             double volume = Volume(original,origin);
             ShapeNode best = null;
             double minimum = double.PositiveInfinity;
-            var sectioned=hybrid ? UnitySectionRecovery.Recover(scan,part) : null;
+            var sectioned=hybrid ? UnitySectionRecovery.Recover(scan,part) ?? UnitySteppedRecovery.Recover(scan,part) : null;
             foreach (var node in new[] { primitive, UnityProfileRecovery.Lathe(scan,part),
                 UnityProfileRecovery.Extrusion(scan,part), UnitySweepRecovery.Recover(scan,part), UnityProfileRecovery.Cage(scan,part), sectioned })
             {
