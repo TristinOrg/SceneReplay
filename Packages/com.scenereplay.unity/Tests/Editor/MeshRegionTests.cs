@@ -73,6 +73,30 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void BilingualRequestsResolveGeometryAndPreviewOnly()
+        {
+            Chair();
+            var plan = UnityModelPlanner.Plan(root, "把靠背向上移动5厘米");
+            Assert.AreEqual(0.05f, (float)plan["edit"]["translate"][1], 0.0001f);
+            Assert.AreEqual("r1", (string)plan["edit"]["region"]);
+            Assert.AreSame(mesh, root.GetComponent<MeshFilter>().sharedMesh);
+            var english = UnityModelPlanner.Plan(root, "move backrest up 50mm");
+            Assert.AreEqual((float)plan["edit"]["translate"][1], (float)english["edit"]["translate"][1], 0.0001f);
+            var width = UnityModelPlanner.Plan(root, "把椅面加宽10%");
+            UnityEditPreview.Apply(root, (string)width["ticket"]);
+            Assert.AreEqual(2.2f, (float)UnityMeshRegions.Inspect(root)["regions"][0]["size"][0], 0.001f);
+            Undo.PerformUndo();
+        }
+
+        [Test]
+        public void PlannerRefusesAmbiguousAndTrailingInstructions()
+        {
+            Chair();
+            Assert.Throws<ArgumentException>(() => UnityModelPlanner.Plan(root, "move leg up 1cm"));
+            Assert.Throws<ArgumentException>(() => UnityModelPlanner.Plan(root, "move seat up 1cm and delete"));
+        }
+
+        [Test]
         public void MirroredLegChangesRemainSymmetric()
         {
             Chair();

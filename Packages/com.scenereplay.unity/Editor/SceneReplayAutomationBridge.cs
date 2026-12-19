@@ -123,6 +123,8 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityPrimitiveFit.Run(Selection.activeGameObject, request.Argument));
                 case "scene-symmetry":
                     return Result(true, UnityRegionSymmetry.Inspect(Selection.activeGameObject, request.Argument));
+                case "scene-plan":
+                    return Result(true, UnityModelPlanner.Plan(Selection.activeGameObject, request.Argument, request.Focus));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

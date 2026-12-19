@@ -227,3 +227,7 @@ For one static MeshFilter, run `scene-fit-report` then `scene-reconstruct -o mod
 Fits compare vertices and triangle centroids to normalized primitive surfaces. RMS must be at most 0.035, peak residual at most 0.10 and relative signed-volume magnitude error at most 0.12. These sampled residuals are dimensionless, not guaranteed distances. The entire export fails on any rejected region or unmatched directed edge. Check the report for unsupported forms or open surfaces.
 
 Use `scene-symmetry` to find matching islands reflected around the local X extent midpoint. The check uses bounds, counts and quantized reflected positions. It excludes center-crossing or ambiguous parts. Add `"mirrorX":true` to a scene-vertices region request to reflect X translation and apply the same scale about each pivot in one preview.
+
+## Plan a local edit
+
+`scene-plan "move seat up 5cm"` and `scene-plan "把靠背加宽10%"` resolve a unique part and return the edit JSON, evidence, steps and preview ticket. This is a constrained grammar for one translation (up/down/left/right in m, cm or mm) or percentage enlargement (wider/taller/deeper). Use a region ID instead of a role for ambiguous targets. Coordinates assume one mesh unit per metre. Review the proposal before scene-apply.

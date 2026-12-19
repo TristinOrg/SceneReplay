@@ -88,6 +88,8 @@ def run_document(args: argparse.Namespace) -> int:
         request["argument"] = args.argument
     if args.command == "library-link":
         request["asset"] = args.asset
+    if args.command == "scene-plan" and args.focus:
+        request["focus"] = args.focus
     if args.command == "template":
         request.update(width=args.width, height=args.height, modelDepth=args.depth, rows=args.rows, bays=args.bays)
     if args.command == "scene-review":
@@ -346,6 +348,11 @@ def parser() -> argparse.ArgumentParser:
     cmd.set_defaults(handler=run_document)
     cmd = commands.add_parser("scene-symmetry")
     cmd.add_argument("--focus", dest="argument")
+    cmd.add_argument("-o", "--output")
+    cmd.set_defaults(handler=run_document)
+    cmd = commands.add_parser("scene-plan")
+    cmd.add_argument("argument", metavar="instruction")
+    cmd.add_argument("--focus")
     cmd.add_argument("-o", "--output")
     cmd.set_defaults(handler=run_document)
     create = commands.add_parser("scene-create", help="Create and select a new model from ShapeDefinition JSON")
