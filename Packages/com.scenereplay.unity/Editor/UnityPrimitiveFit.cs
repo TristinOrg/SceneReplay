@@ -141,9 +141,8 @@ namespace SceneReplay.Unity.Editor
                 var shell=!closed && budget>0 ? UnityOpenLathe.Recover(scan,part,hybrid,out sampled) : null;
                 if (!closed && hybrid && budget>0 && shell==null)
                     shell=UnityRotaryRecovery.Recover(scan,part,out rowsByVertex);
-                if (!closed || shell!=null)
+                bool AddShell()
                 {
-                    row["decision"] = "open or inconsistent topology";
                     if (shell!=null)
                     {
                         budget--;
@@ -164,12 +163,13 @@ namespace SceneReplay.Unity.Editor
                                 row["parameters"]=JObject.FromObject(shell.Parameters);
                                 row["points"]=shell.Profile.Count;
                                 row["accepted"]=true;
+                                if (closed) row["polarCaps"]=true;
                                 if (rowsByVertex!=null) row["measuredRings"]=true;
                                 row["decision"]=rowsByVertex!=null ? "verified radial strips retaining source samples and cap triangulation" :
                                     sampled ? "mixed-resolution lathe rings with original indexed surface" :
                                     "oriented annular strips with verified vertex correspondence";
                                 foreach (string key in new[] { "rms","max","volumeError","yaw","size" }) row.Remove(key);
-                                continue;
+                                return true;
                             }
                         }
                         catch (Exception e) when (e is ArgumentException || e is InvalidOperationException ||
@@ -178,7 +178,14 @@ namespace SceneReplay.Unity.Editor
                             row["decision"]=e.Message;
                         }
                     }
-                    rejected++;
+                    part.RadialRows=null;
+                    part.RadialProfile=null;
+                    return false;
+                }
+                if (!closed)
+                {
+                    row["decision"]="open or inconsistent topology";
+                    if (!AddShell()) rejected++;
                     continue;
                 }
                 ShapeNode node = null;
@@ -204,7 +211,18 @@ namespace SceneReplay.Unity.Editor
                 if (retain) row["requiresSurface"]=true;
                 var chosen = UnityRecoveryRanking.Choose(scan,part,node,row,ref budget,retain,hybrid);
                 row["accepted"] = chosen != null;
-                if (chosen == null) { rejected++; continue; }
+                if (chosen == null)
+                {
+                    // A closed polar mesh can exceed the tessellation budget used for generic ranking.
+                    // Only accept a full, verified fan/strip correspondence and keep all native faces.
+                    if (hybrid && budget>0)
+                    {
+                        shell=UnityPolarRecovery.Recover(scan,part,out rowsByVertex);
+                        if (AddShell()) continue;
+                    }
+                    rejected++;
+                    continue;
+                }
                 if (chosen != node)
                 {
                     foreach (string key in new[] { "rms","max","volumeError","yaw","size" }) row.Remove(key);
