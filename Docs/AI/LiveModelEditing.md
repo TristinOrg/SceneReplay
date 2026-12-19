@@ -144,3 +144,9 @@ Run `python tools/test_unity.py --editor "<Unity executable>" --agent-smoke`. Af
 ## Sparse profile and path changes
 
 Read selected numbers with `{"nodeId":"roof","coordinates":["/profile/2/y","/profile/1/x"]}`. To move a single point, use `{"edits":[{"nodeId":"roof","coordinates":{"/profile/2/y":2.75}}]}`. Both use scene-geometry. The preview returns just the requested values and mesh statistics. Paths are zero-based and must exist. Other examples include /path/1/z, /profileSections/0/scale/x and /profileCageSections/1/profile/2/y. Each source supports up to 64 coordinate changes per request. Change topology or numeric parameters in a separate step.
+
+## Adopting Unity objects, Prefabs and FBX
+
+Use `scene-bind` with a scene hierarchy selected. To instantiate a linked model from the project, select its asset or run `scene-bind --asset Assets/Models/Chair.fbx`. Repeating scene-bind on the selected instance refreshes the map. Save the scene to retain local IDs. Source-linked nodes use GUID and file ID where unique. Unlinked or repeated references use serialized per-instance IDs. A reimport that changes source IDs may require new checkpoints.
+
+The binding preserves components, mesh references and prefab links. scene-query reports materials and vertex counts. Use scene-preview for names and transforms, scene-save and scene-restore for local checkpoints, and scene-unbind to remove the added binding only. Binding does not infer a procedural mesh recipe. Regeneration is blocked for imported objects. Static GLB export refuses skinned models to prevent a partial export. No importer settings or source models are rewritten.

@@ -10,6 +10,36 @@ namespace SceneReplay.Unity
     [DisallowMultipleComponent]
     public sealed class UnityShapeModel : MonoBehaviour, IShapeHierarchyTransformResolver
     {
+        [SerializeField, HideInInspector] private bool imported;
+        /// <summary>True for an existing native hierarchy without procedural source geometry.</summary>
+        public bool IsImported => imported;
+
+        /// <summary>Refreshes the stable binding map without changing any native renderer or transform.</summary>
+        public void BindNative(IReadOnlyDictionary<Transform, string> bindings)
+        {
+            if (!imported && nodeIds.Count != 0) throw new InvalidOperationException("Cannot rebind generated models.");
+            var hierarchy = GetComponentsInChildren<Transform>(true);
+            var unique = new HashSet<string>(StringComparer.Ordinal);
+            if (bindings == null || bindings.Count != hierarchy.Length)
+                throw new ArgumentException("Expected one binding for every transform.");
+            foreach (var t in hierarchy)
+                if (!bindings.TryGetValue(t, out var id) || string.IsNullOrWhiteSpace(id) || !unique.Add(id))
+                    throw new ArgumentException("Expected unique stable bindings.");
+            imported = true;
+            nodeIds.Clear();
+            parentIds.Clear();
+            targets.Clear();
+            generated.Clear();
+            semantics.Clear();
+            foreach (var t in hierarchy)
+            {
+                string kind = t.TryGetComponent<SkinnedMeshRenderer>(out _) ? "native/skinned" :
+                    t.TryGetComponent<MeshFilter>(out _) ? "native/mesh" : "native/group";
+                AddBinding(bindings[t], t == transform ? "" : bindings[t.parent], t,
+                    new UnityPartSemantics(bindings[t], kind));
+            }
+        }
+
         [SerializeField] private List<string>    nodeIds    = new();
         [SerializeField] private List<string>    parentIds  = new();
         [SerializeField] private List<Transform> targets    = new();

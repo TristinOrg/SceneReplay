@@ -73,6 +73,11 @@ namespace SceneReplay.Unity.Editor
             ShapeJsonSerializer serializer = new();
             switch (request.Command)
             {
+                case "scene-bind":
+                    return Result(true, JToken.Parse(UnityNativeBinding.Bind(Selection.activeGameObject, request.Argument)));
+                case "scene-unbind":
+                    UnityNativeBinding.Unbind(Selection.activeGameObject);
+                    return Result(true, new JObject { ["unbound"] = true });
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

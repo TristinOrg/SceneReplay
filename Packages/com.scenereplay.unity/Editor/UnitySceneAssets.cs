@@ -45,6 +45,8 @@ namespace SceneReplay.Unity.Editor
             UnityModelEdit.RequireScene(root);
             if (string.IsNullOrWhiteSpace(path) || !path.EndsWith(".glb", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("shape.export.path: choose a new GLB file.");
+            if (root.GetComponentInChildren<SkinnedMeshRenderer>(true) != null)
+                throw new ArgumentException("shape.export.skinned: static GLB export would omit skinned meshes.");
             string destination = Path.GetFullPath(path);
             if (File.Exists(destination)) throw new IOException("shape.export.exists: choose a new GLB file.");
             string temp = destination + "." + Guid.NewGuid().ToString("N") + ".glb";

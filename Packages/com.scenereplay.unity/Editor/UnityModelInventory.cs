@@ -45,6 +45,13 @@ namespace SceneReplay.Unity.Editor
                 }
                 if (part.TryGetComponent<Renderer>(out var renderer))
                 {
+                    if (model != null && model.IsImported)
+                    {
+                        var mesh = renderer is SkinnedMeshRenderer skin ? skin.sharedMesh : part.GetComponent<MeshFilter>()?.sharedMesh;
+                        item["mesh"] = mesh?.name;
+                        item["vertices"] = mesh != null ? mesh.vertexCount : 0;
+                        item["materials"] = new JArray(Array.ConvertAll(renderer.sharedMaterials, m => m != null ? m.name : ""));
+                    }
                     Bounds bounds = renderer.bounds;
                     item["worldBounds"] = new JObject { ["min"] = Vector(bounds.min), ["max"] = Vector(bounds.max) };
                 }

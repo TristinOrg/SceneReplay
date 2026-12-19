@@ -65,6 +65,8 @@ namespace SceneReplay.Unity
             if (existingModel == null)
                 throw new ArgumentNullException(nameof(existingModel));
 
+            if (existingModel.IsImported)
+                throw new UnityShapeGenerationException("shape.native.protected: imported models cannot be regenerated.");
             validator.Validate(definition, validationLimits);
             Transform  existingTransform = existingModel.transform;
             Transform  parent            = existingTransform.parent;

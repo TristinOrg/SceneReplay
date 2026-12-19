@@ -56,6 +56,12 @@ namespace SceneReplay.Unity
         /// <summary>Gets rig roles explicitly bound to this instance.</summary>
         public IReadOnlyList<string> RigRoles => rigRoles ?? Array.Empty<string>();
 
+        internal UnityPartSemantics(string id, string kind)
+        {
+            sourceId = id;
+            shapeType = kind;
+        }
+
         internal UnityPartSemantics(ShapeNode node)
         {
             sourceId = node.Id;
