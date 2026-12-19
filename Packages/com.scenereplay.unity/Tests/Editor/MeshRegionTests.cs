@@ -35,6 +35,41 @@ namespace SceneReplay.Unity.Tests
             Object.DestroyImmediate(mesh);
         }
 
+        private void Chair()
+        {
+            var source = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            var cube = source.GetComponent<MeshFilter>().sharedMesh;
+            CombineInstance Box(float x, float y, float z, float w, float h, float d) => new()
+            {
+                mesh = cube, transform = Matrix4x4.TRS(new Vector3(x,y,z), Quaternion.identity, new Vector3(w,h,d))
+            };
+            mesh.Clear();
+            mesh.CombineMeshes(new[] { Box(0,1,0,2,0.2f,2), Box(0,1.7f,0.9f,2,1.2f,0.2f),
+                Box(-0.8f,0.45f,-0.8f,0.15f,0.9f,0.15f), Box(0.8f,0.45f,-0.8f,0.15f,0.9f,0.15f),
+                Box(-0.8f,0.45f,0.8f,0.15f,0.9f,0.15f), Box(0.8f,0.45f,0.8f,0.15f,0.9f,0.15f) });
+            Object.DestroyImmediate(source);
+        }
+
+        [Test]
+        public void UnnamedSingleMaterialChairGetsStructuralRolesAndSelectableParts()
+        {
+            Chair();
+            var rows = UnityMeshRegions.Inspect(root)["regions"];
+            Assert.AreEqual("furniture.seat", (string)rows[0]["role"], rows.ToString());
+            Assert.AreEqual("furniture.back", (string)rows[1]["role"]);
+            Assert.AreEqual(4, rows.Count(r => (string)r["role"] == "furniture.leg"));
+            UnityMeshRegions.Split(root);
+            var report = JObject.Parse(UnityPartRecognition.Report(Selection.activeGameObject));
+            Assert.AreEqual(4, (int)report["counts"]["furniture.leg"]);
+            Undo.PerformUndo();
+        }
+
+        [Test]
+        public void AmbiguousCubesStayUnknown()
+        {
+            Assert.AreEqual("unknown", (string)UnityMeshRegions.Inspect(root)["regions"][0]["role"]);
+        }
+
         [Test]
         public void HardEdgesWeldButCornerContactDoesNot()
         {

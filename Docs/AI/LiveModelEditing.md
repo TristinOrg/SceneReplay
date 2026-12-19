@@ -213,3 +213,5 @@ compares its definition, and exports validated house and town GLBs with four-vie
 ## Inspect merged static meshes
 
 Use `scene-regions` to read mesh-local components or `scene-split` to create a separate selected assembly at the origin. Both accept `--focus ID` when the selection has multiple filters. Region IDs follow first triangle order and must be refreshed after topology changes. Exact positions weld UV seams across slots. Point-only contacts stay separate. Continuous welded surfaces remain one region. Limits are 200k nondegenerate triangles and 1024 islands. Split preserves common vertex channels and material slots in temporary meshes, without colliders or animation. Export or persist meshes before closing the scene.
+
+Region inspection includes Y-up role hypotheses, evidence and a heuristic score (not a probability). Repeated panels, slender supports and edge backrests provide context. Edges incident to more than two faces do not directly join components. Split carries higher-scoring roles into editable instance annotations. Use scene-annotate to correct them.

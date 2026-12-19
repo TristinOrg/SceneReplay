@@ -14,6 +14,8 @@ namespace SceneReplay.Unity.Editor
         internal sealed class Region
         {
             internal string Id;
+            internal string Role = "unknown", Evidence = "insufficient";
+            internal float Score;
             internal Bounds Box;
             internal int[] Vertices;
             internal readonly List<(int slot, int a, int b, int c)> Faces = new();
@@ -45,7 +47,7 @@ namespace SceneReplay.Unity.Editor
             }
             var faces = new List<(int slot, int a, int b, int c)>();
             var parents = new List<int>();
-            var edges = new Dictionary<(int, int), int>();
+            var edges = new Dictionary<(int, int), (int first, int second)>();
             int Find(int i)
             {
                 while (parents[i] != i) { parents[i] = parents[parents[i]]; i = parents[i]; }
@@ -54,8 +56,8 @@ namespace SceneReplay.Unity.Editor
             void Join(int i, int j, int face)
             {
                 var key = i < j ? (i, j) : (j, i);
-                if (edges.TryGetValue(key, out int other)) parents[Find(face)] = Find(other);
-                else edges.Add(key, face);
+                if (!edges.TryGetValue(key, out var pair)) edges.Add(key, (face, -1));
+                else edges[key] = (pair.first, pair.second == -1 ? face : -2);
             }
             for (int s = 0; s < Mesh.subMeshCount; s++)
             {
@@ -74,6 +76,9 @@ namespace SceneReplay.Unity.Editor
                     Join(ids[c], ids[a], f);
                 }
             }
+            // Four incident faces often mean that separate solids meet along an edge.
+            foreach (var edge in edges.Values)
+                if (edge.second >= 0) parents[Find(edge.first)] = Find(edge.second);
             var map = new Dictionary<int, Region>();
             for (int i = 0; i < faces.Count; i++)
             {
@@ -94,6 +99,7 @@ namespace SceneReplay.Unity.Editor
                 part.Box = new Bounds(Points[part.Vertices[0]], Vector3.zero);
                 foreach (int i in part.Vertices) part.Box.Encapsulate(Points[i]);
             }
+            UnityRegionRoles.Infer(this);
         }
 
         /// <summary>Inspect islands without modifying the source mesh.</summary>
@@ -103,6 +109,7 @@ namespace SceneReplay.Unity.Editor
             var rows = new JArray();
             foreach (var p in scan.Parts)
                 rows.Add(new JObject { ["id"] = p.Id, ["vertices"] = p.Vertices.Length, ["triangles"] = p.Faces.Count,
+                    ["role"] = p.Role, ["evidence"] = p.Evidence, ["score"] = p.Score,
                     ["center"] = Vec(p.Box.center), ["size"] = Vec(p.Box.size),
                     ["slots"] = new JArray(p.Faces.Select(f => f.slot).Distinct()) });
             return new JObject { ["regions"] = rows, ["total"] = rows.Count };
@@ -150,7 +157,12 @@ namespace SceneReplay.Unity.Editor
                     Undo.AddComponent<MeshRenderer>(child).sharedMaterials = groups.Select(group =>
                         group.Key < materials.Length ? materials[group.Key] : null).ToArray();
                 }
-                Undo.AddComponent<UnityShapeModel>(result).BindNative(bindings);
+                var model = Undo.AddComponent<UnityShapeModel>(result);
+                model.BindNative(bindings);
+                var roles = scan.Parts.ToDictionary(p => p.Id);
+                foreach (var pair in model.EnumerateSemantics())
+                    if (roles.TryGetValue(bindings[pair.Key], out var part) && part.Score >= 0.6f)
+                        pair.Value.RoleOverride = part.Role;
                 Selection.activeGameObject = result;
             });
             return new JObject { ["parts"] = scan.Parts.Count, ["name"] = result.name };
