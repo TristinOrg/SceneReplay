@@ -140,6 +140,39 @@ namespace SceneReplay.Unity.Tests
             Assert.AreEqual(expected,(int)UnityMeshRegions.Inspect(root,segments:true)["total"]);
         }
 
+        [TestCase("把椅子加宽20%，保持腿部比例")]
+        [TestCase("chair wider 20%")]
+        public void SemanticChairResizesPanelsAndRepositionsLegs(string instruction)
+        {
+            Chair();
+            var report = UnitySemanticModeling.Run(root,instruction);
+            var copy = Selection.activeGameObject;
+            try
+            {
+                Assert.IsTrue((bool)report["accepted"],report.ToString());
+                Assert.AreEqual(4,(int)report["steps"][0]["moves"]);
+                Assert.AreEqual(2,report["steps"][0]["scaled"].Count());
+                var renderers = copy.GetComponentsInChildren<MeshRenderer>();
+                Assert.AreEqual(2,renderers.Count(r=>Mathf.Abs(r.bounds.size.x-2.4f)<0.001f));
+                Assert.AreEqual(4,renderers.Count(r=>Mathf.Abs(r.bounds.size.x-0.15f)<0.001f &&
+                    Mathf.Abs(r.bounds.center.x)>0.95f));
+                Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+                Undo.PerformUndo();
+                Assert.IsTrue(copy==null);
+            }
+            finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
+        }
+
+        [Test]
+        public void MissingSeatAbortsHybridAndRestoresSelection()
+        {
+            Selection.activeGameObject=root;
+            int count = root.scene.rootCount;
+            Assert.Throws<ArgumentException>(()=>UnitySemanticModeling.Run(root,"chair wider 20%"));
+            Assert.AreEqual(count,root.scene.rootCount);
+            Assert.AreSame(root,Selection.activeGameObject);
+        }
+
         [Test]
         public void CageMovesOnlySelectedCornerIncludingAllSeams()
         {

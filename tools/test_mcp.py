@@ -50,6 +50,11 @@ public static class SmokeBridge
                 Selection.activeGameObject = System.Array.Find(restored.GetRootGameObjects(),g => g.name == "MCP graph");
                 File.WriteAllText("reload.done","ok");
             }
+            if (File.Exists("chair.request") && !File.Exists("chair.done"))
+            {
+                Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/merged-chair.fbx");
+                File.WriteAllText("chair.done","ok");
+            }
             if (File.Exists("lamp.request") && !File.Exists("lamp.done"))
             {
                 Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/hybrid-lamp.fbx");
@@ -77,11 +82,11 @@ async def exercise(project, env, server):
                 await client.initialize()
                 for _ in range(12):
                     names = sorted(t.name for t in (await client.list_tools()).tools if t.name.startswith("scenereplay_"))
-                    if len(names) >= 16:
+                    if len(names) >= 19:
                         break
                     await asyncio.sleep(1)
                 print("Native tools", names, flush=True)
-                if len(names) < 16:
+                if len(names) < 19:
                     raise RuntimeError("Missing native tools")
 
                 called = set()
@@ -102,6 +107,12 @@ async def exercise(project, env, server):
                 print("Status", status, flush=True)
                 if Path(status["project"]).resolve() != (project / "Assets").resolve():
                     raise RuntimeError("Wrong instance")
+                inferred = await call("infer")
+                if inferred["proposed"] != 2:
+                    raise RuntimeError(str(inferred))
+                alternatives = [[{"nodeId": "a", "parameters": {"topWidth": size}}] for size in (1.4, 0.9)]
+                if (await call("compare", json=json.dumps({"candidates": alternatives})))["selected"] != 1:
+                    raise RuntimeError("Unexpected visual ranking")
                 links = [{"from": "b/topWidth", "to": "c/topDepth", "offset": 0.1},
                          {"from": "a/topWidth", "to": "b/topWidth", "scale": 0.5}]
                 preview = await call("graph", json=json.dumps({"links": links}))
@@ -139,6 +150,22 @@ async def exercise(project, env, server):
                 (project / "review.png").write_bytes(image)
                 (project / "result.json").write_text(json.dumps({"tools": names, "goal": goal, "result": outcome,
                     "final": node, "links": links}, indent=2), encoding="utf-8")
+                (project / "chair.request").touch()
+                for _ in range(120):
+                    if (project / "chair.done").exists():
+                        break
+                    await asyncio.sleep(0.25)
+                else:
+                    raise TimeoutError("Chair selection failed")
+                await call("bind")
+                for label in ("before", "after"):
+                    if label == "after":
+                        chair = await call("model", instruction="把椅子加宽20%，保持腿部比例")
+                        if not chair["accepted"] or chair["steps"][0]["moves"] != 4:
+                            raise RuntimeError(str(chair))
+                        print("Chair", chair["steps"], chair["silhouetteIoU"], flush=True)
+                    view = await call("review")
+                    (project / f"chair-{label}.png").write_bytes(base64.b64decode(view["imageBase64"], validate=True))
                 (project / "lamp.request").touch()
                 for _ in range(120):
                     if (project / "lamp.done").exists():
@@ -181,6 +208,7 @@ def main():
     project = args.project.resolve()
     project.mkdir(parents=True, exist_ok=False)
     prepare(project)
+    shutil.copy2(ROOT / "Samples/agent/merged-chair.fbx", project / "Assets")
     shutil.copy2(ROOT / "Samples/agent/hybrid-lamp.fbx", project / "Assets")
     shutil.copytree(ROOT / "Assets/Editor", project / "Assets/Editor")
     (project / "Assets/Editor/SmokeBridge.cs").write_text(BOOT, encoding="utf-8")

@@ -42,6 +42,38 @@ namespace SceneReplay.Integration.Editor
         }
     }
 
+    [McpForUnityTool("scenereplay_infer", Description = "Read proposed parameter links, evidence and proportional face contacts. Review graph before installing.")]
+    public static class SceneReplayInfer
+    {
+        public static object HandleCommand(JObject input) => NativeRequest.Run(UnityParameterGraph.Infer);
+    }
+
+    [McpForUnityTool("scenereplay_model", Description = "Apply one linked furniture edit with Undo. Examples: chair wider 20%, tabletop deeper 10%, 把椅子加宽20%，保持腿部比例. Creates a hybrid copy of native inputs.")]
+    public static class SceneReplayModel
+    {
+        public class Parameters
+        {
+            [ToolParameter("Bilingual percentage resize instruction for chair, seat, backrest or tabletop")]
+            public string instruction { get; set; }
+        }
+
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnitySemanticModeling.Run(root,NativeRequest.Text(input,"instruction")));
+    }
+
+    [McpForUnityTool("scenereplay_compare", Description = "Rank 2–8 geometry edit arrays by four views. Returns a preview for the best eligible candidate.")]
+    public static class SceneReplayCompare
+    {
+        public class Parameters
+        {
+            [ToolParameter("JSON string containing candidates array of edit arrays and optional minSilhouetteIoU")]
+            public string json { get; set; }
+        }
+
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnityGeometryEdit.Compare(root,NativeRequest.Text(input,"json")));
+    }
+
     [McpForUnityTool("scenereplay_status", Description = "Read the current Unity project and active selection before editing.")]
     public static class SceneReplayStatus
     {

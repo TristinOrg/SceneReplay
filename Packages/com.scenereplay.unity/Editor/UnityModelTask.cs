@@ -48,6 +48,11 @@ namespace SceneReplay.Unity.Editor
                     if (step is not JObject fields || fields.Count != 1)
                         throw new ArgumentException("Supply one action per step.");
                     var action = fields.Properties().Single();
+                    if (action.Name == "resize")
+                    {
+                        results.Add(UnitySemanticModeling.Resize(root,(JObject)action.Value));
+                        continue;
+                    }
                     string value = action.Value.ToString();
                     JObject plan = action.Name switch
                     {

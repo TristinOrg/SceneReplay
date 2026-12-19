@@ -13,6 +13,9 @@
 | regions、fit_report | 分析单个静态网格，查看重建候选、误差和保留理由 |
 | hybrid | 创建并选中混合副本，保留无法拟合的部件 |
 | geometry | 传入 nodeId 查询几何，或传入 edits 预览修改 |
+| infer | 从同级重复几何和面接触推断依赖，返回 graph、assembly 和证据，默认不安装 |
+| model | instruction 传入「把椅子加宽20%，保持腿部比例」或「tabletop deeper 10%」，成功后直接应用，支持一次撤销 |
+| compare | json 传入 candidates 数组，每项为一组几何编辑。以四视图最低和平均轮廓重叠率择优，仅暂存预览 |
 | graph、graph_read | 预览安装参数关系，或读取当前依赖图 |
 | apply | 消费单次票据，写入对应预览 |
 | topology、contacts | 检查边界和拓扑，识别三角面接触 |
@@ -20,6 +23,10 @@
 | optimize | 传入 goals 连续参数目标，自动尝试、检查轮廓并在失败时减小步长 |
 | score | 读取质量分数、隐藏部件和放置问题 |
 | task | 自动应用多步任务并验收，失败回滚。MCP 不接受 PNG 路径 |
+
+model 支持椅子、椅面、靠背、桌面的加宽、缩窄、加深和部件加高，幅度为 0.1% 到 50%。整椅高度需要明确指定部件。选择已绑定的合并静态网格时先建混合副本。生成模型直接修改，要求局部轴与目标世界轴对齐，角色唯一且有支撑接触。整椅加宽同步调整靠背，保持腿部尺寸，通过接触约束移动腿部。任一步失败均回滚。
+
+infer 对显式数值参数提出同值关联，已有链接保留。审阅后把 graph 对象序列化给 graph 工具，再用 apply 安装。assembly 中的数字 align 表示沿某轴的中心偏移与两部件半尺寸差的比值，范围为 [-1,1]。命令行可用 scene-infer、scene-compare、scene-segments、scene-seam。seam 接收 anchor、moving 和可选 maxGap，以三角面接触验证小间隙平移。
 
 ## 依赖传播示例
 
@@ -50,4 +57,4 @@
 python tools/test_mcp.py --editor <Unity.exe> --provider <MCPForUnity目录> --server <mcp-for-unity可执行文件> --project <临时工程路径>
 ```
 
-测试逐一调用 16 个原生工具，保存并重新打开场景后验证参数传播和目标优化，再绑定混合 FBX 台灯，检查重建选择、支架厚度修改与部件接触。临时工程中的 result.json 和 review.png 记录联动测试，lamp.json 和 lamp.png 记录台灯测试。
+测试逐一调用 19 个原生工具，保存并重新打开场景后验证参数传播和目标优化，再绑定混合 FBX 台灯，检查重建选择、支架厚度修改与部件接触。临时工程中的 result.json 和 review.png 记录联动测试，lamp.json 和 lamp.png 记录台灯测试。
