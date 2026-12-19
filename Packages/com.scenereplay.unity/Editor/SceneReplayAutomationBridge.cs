@@ -78,6 +78,8 @@ namespace SceneReplay.Unity.Editor
                 case "scene-unbind":
                     UnityNativeBinding.Unbind(Selection.activeGameObject);
                     return Result(true, new JObject { ["unbound"] = true });
+                case "scene-recognize":
+                    return Result(true, JToken.Parse(UnityPartRecognition.Report(Selection.activeGameObject, request.Offset, request.Limit)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

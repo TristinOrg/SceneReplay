@@ -101,7 +101,7 @@ def run_document(args: argparse.Namespace) -> int:
                        repair=args.repair, maxCorrection=args.max_correction)
     if args.command == "scene-relate":
         request.update(reference=args.reference, tolerance=args.tolerance)
-    if args.command in ("scene-query", "scene-history"):
+    if args.command in ("scene-query", "scene-history", "scene-recognize"):
         request.update(offset=args.offset, limit=args.limit)
     (WORK / "request.json").write_text(json.dumps(request), encoding="utf-8")
     client = McpClient(args.instance)
@@ -258,6 +258,11 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("-o", "--output")
     cmd.set_defaults(handler=run_document)
     cmd = commands.add_parser("scene-unbind")
+    cmd.add_argument("-o", "--output")
+    cmd.set_defaults(handler=run_document)
+    cmd = commands.add_parser("scene-recognize")
+    cmd.add_argument("--offset", type=int, default=0)
+    cmd.add_argument("--limit", type=int, default=32)
     cmd.add_argument("-o", "--output")
     cmd.set_defaults(handler=run_document)
     create = commands.add_parser("scene-create", help="Create and select a new model from ShapeDefinition JSON")

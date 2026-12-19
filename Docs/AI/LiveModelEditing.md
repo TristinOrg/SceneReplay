@@ -150,3 +150,7 @@ Read selected numbers with `{"nodeId":"roof","coordinates":["/profile/2/y","/pro
 Use `scene-bind` with a scene hierarchy selected. To instantiate a linked model from the project, select its asset or run `scene-bind --asset Assets/Models/Chair.fbx`. Repeating scene-bind on the selected instance refreshes the map. Save the scene to retain local IDs. Source-linked nodes use GUID and file ID where unique. Unlinked or repeated references use serialized per-instance IDs. A reimport that changes source IDs may require new checkpoints.
 
 The binding preserves components, mesh references and prefab links. scene-query reports materials and vertex counts. Use scene-preview for names and transforms, scene-save and scene-restore for local checkpoints, and scene-unbind to remove the added binding only. Binding does not infer a procedural mesh recipe. Regeneration is blocked for imported objects. Static GLB export refuses skinned models to prevent a partial export. No importer settings or source models are rewritten.
+
+## Recognizing parts
+
+Use `scene-recognize --limit 50` on the selection, then pass e.g. `{"where":{"role":"furniture.leg"}}` to scene-select. The report includes each ID, candidate role and evidence. Rig and palette metadata take priority. Other hints include English and Chinese names, parent names, shared material names and simple furniture proportions. These rules classify existing transforms, not individual regions of a combined mesh. Review ambiguous matches before editing. A missing cue yields unknown.
