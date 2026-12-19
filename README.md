@@ -4,6 +4,8 @@
 
 **Edit a selected Unity model with an agent.** [Query parts, preview a patch and apply it with native Undo](Docs/AI/LiveModelEditing.md).
 
+Use `scenereplay_agent` on a selected static FBX to analyze, preview a goal, apply a checked result, or reuse a versioned recipe across selections. [MCP examples and limits](Docs/AI/NativeMCP.zh-CN.md)
+
 Run `scene-bind` on a selected Unity hierarchy or `scene-bind --asset Assets/Chair.fbx` to create a linked instance. Use `scene-recognize` to inspect part IDs and evidence, then `scene-annotate roles.json` to correct roles. Save the scene to retain annotations.
 
 **The semantic middle layer for editable 3D assets across game engines.**

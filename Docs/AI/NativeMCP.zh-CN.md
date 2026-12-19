@@ -48,6 +48,40 @@
 
 `edit` 对每个可用的锚点和间距策略分别试算、撤销，检查质量与轮廓，再执行得分最高的合格方案。最低视图 IoU、平均 IoU、归一化质量分分别占 45%、45%、10%。装配位移超限时可尝试分步调整。检查 `attempts` 中的拒绝原因和 `selected`。仅当 `accepted` 与 `applied` 同为真时才把编辑视为完成。成功后用 `after.parts` 或 geometry 回读，可一次撤销。已有参数模型直接在场景上修改。命令行也可用 `scene-search` 单独调用方案搜索。
 
+## 试改、回读与撤销
+
+对选中的合并椅子 FBX，先向 `scenereplay_agent` 发送一条完整预览。下面均为参数 `json` 的字符串内容。
+
+```json
+{"mode":"preview","instruction":"把椅子加宽15%，把靠背宽度设为椅面的90%，再把靠背加高15%","checks":[{"role":"furniture.seat","axis":"x","length":0.598},{"role":"furniture.back","axis":"x","length":0.5382}],"review":true}
+```
+
+`preview` 实际执行后撤回，保留四视图和 `changes` 摘要。摘要比较部件中心、包围盒和公开参数，最多 128 个部件，详细目标还应查看 `route`、`steps` 和 `validation`。确认结果后，向同一个 agent 传入 `{"mode":"apply","ticket":"上一步返回的 ticket"}`。仅最新预览有效，票据使用一次。切换目标、变更网格或材质、重导入源资产后要重新预览。应用时重算并重新验收。
+
+每次可声明 1 至 16 个检查项。通过唯一 `role` 或 `nodeId` 指定目标。长度为世界轴包围盒尺寸，`tolerance` 默认 0.0001。形如 `{"nodeId":"m0.r2","preserve":true}` 的检查保护重建后该子树的变换、网格和材质。任一项失败则整次修改回滚。
+
+成功修改可返回 `focus` 与 `context`。保留编辑结果的选区并发送 `{"mode":"edit","context":"上次返回的 context","instruction":"再把它加高5%"}`。英文可用 `make it taller 5%`。只记住当前编辑器内最近一次成功修改的目标，切换目标、部件被替换或姿态改变后应重新明确指定。不会记录聊天内容。
+
+## 工业部件与故障诊断
+
+- 默认分析的 `diagnostics.counts` 按原因统计保留区域，`examples` 最多 32 个。每个例子返回证据、可用节点和下一步建议。多材质和带顶点色的轮廓模型须先验证顶点对应关系。
+- `{"mode":"analyze","mechanical":true}` 专用于原始轮廓分析，临时保留网格。查看 `features` 中的贯穿圆孔、等距倒角和相切 90 度圆角，仅支持能验证双端面的封闭直挤出件。`assembly.constraints` 提供轴孔配合证据与试探行程。真实机械限位需要设计数据。
+- `{"mode":"edit","goal":{"kind":"throughHole","factor":1.1}}` 将唯一孔半径放大 10%。也可指定 `fillet` 或 `chamfer`。这些目标保留源轮廓，用原三角形和 UV 编辑。因子范围为 0.5 至 1.5，不能等于 1。多目标默认拒绝。指定 `nodeId` 可缩小范围，`select:"largest"` 按测得尺寸取最大值。
+- `{"mode":"edit","goal":{"kind":"firstRadius","factor":0.99,"select":"largest"}}` 从可编辑旋转体中按三角形数选择最大者，将第一个轮廓点的半径缩小 1%。首点必须为正，平局按节点 ID 排序。完成后 `route` 返回工具选择、匹配数和实际回读结果。
+- `repeats` 列出等距直线阵列和等角圆周阵列的驱动建议。检查 `graph.links` 后再通过 graph 和 apply 安装。命令行也提供 `scene-repeat-parts`、`scene-mechanical-assembly`、`scene-features` 和 `scene-feature`。task 的 `feature` 动作接收检查所得 `focus`、`id` 与网格局部单位绝对值 `value`。
+
+## 批次与配方
+
+预览或编辑成功时，`recipe` 仅保存版本、目标和验收要求。跨模型复用时优先用语义角色。显式 ID 只适合 ID 对应关系已确认的模型。在别的模型上用 `{"mode":"preview","recipe":{"version":1,"instruction":"把靠背加高10%"}}` 重新试算。
+
+在 Unity 中多选 1 至 16 个互不包含的静态模型根对象，先做试运行。下例中的 `commit` 和 `atomic` 默认为 false。
+
+```json
+{"mode":"batch","recipe":{"version":1,"instruction":"把靠背加高10%"},"commit":false,"atomic":true}
+```
+
+`commit:true` 才写入。逐件检查 `items`，`passed` 表示通过验收的件数，`committed` 表示实际保留的件数。默认保留通过的模型，失败件独立回滚。`atomic:true` 在任何一件失败时撤销整批。成功写入后可用一次 Unity Undo 撤销整批。
+
 ## 组合建模
 
 先给 plan 传入 instruction 查看步骤，再将同一指令交给 model。命令行对应 scene-intent 和 scene-model。一次最多六个操作，按顺序求值。
@@ -76,7 +110,7 @@ infer 对显式数值参数提出同值关联，已有链接保留。审阅后�
 
 task 还支持 `deform`、`patch-fit` 和 `joint` 步骤。对带孔的开放静态表面，可通过 `scene-field` 查看局部坐标系，用 `scene-deform` 预览弯曲、扭转或渐缩，用 `scene-patch-fit` 对局部连通区域拟合二次曲面。编辑沿用原有拓扑。`scene-joint` 在参考对象坐标系内预览限位转动或滑动。行程按 2 至 36 个位置采样检查碰撞，采样间仍可能漏检。
 
-部分相邻环顶点数不同的开放旋转体需要混合副本保存原始三角形和表面数据。使用 `python tools/benchmark_fbx.py --editor <Unity.exe>` 测试本机样本，或重复传入 `--fbx <模型路径>` 测自有静态 FBX。按组汇总的 `coverage` 以源三角形数加权。`probeTriangles` 仅统计实际改参并撤销验证的旋转体和拉伸轮廓。
+部分相邻环顶点数不同的开放旋转体需要混合副本保存原始三角形和表面数据。使用 `python tools/benchmark_fbx.py --editor <Unity.exe>` 测试本机样本，或重复传入 `--fbx <模型路径>` 测自有静态 FBX。按组汇总的 `coverage` 以源三角形数加权。`probeTriangles` 统计实际改参并撤销验证的源三角形，覆盖旋转体、挤出、扫掠、截面笼和四棱台。仅能通过变换调整的基础体不计入实改覆盖。
 
 ## 依赖传播示例
 
@@ -99,7 +133,33 @@ task 还支持 `deform`、`patch-fit` 和 `joint` 步骤。对带孔的开放静
 
 多源依赖可用 terms 代替 from 和 scale，例如 \`{"terms":{"a/topWidth":0.5,"b/topWidth":0.5},"to":"c/topDepth"}\`。一个目标只允许一个计算规则，最多可组合 16 个输入。
 
-## 在隔离工程验证
+## 完整验收
+
+测试环境使用 Unity 2022.3.62f3、随编辑器安装的 HDRP 和 Shader Graph 示例，以及仓库锁定的 Coplay Unity MCP 10.1.0。需要 Unity 编辑器许可和 Python 3.10 或更新版本。用 Coplay Server 的虚拟环境执行，也可以用 `--mcp-python` 指定其解释器。
+
+```text
+python tools/verify_modeling.py --editor <Unity.exe> --provider <MCPForUnity目录> --server <mcp-for-unity可执行文件> --mcp-python <Coplay环境的python>
+```
+
+命令依次运行仓库检查、Python 测试、真实 MCP、FBX 基准、全量 EditMode 和跨编辑器会话导出测试。默认清理临时工程。调试时可用 `--results <新目录>` 保留 MCP 隔离工程、截图和 EditMode 日志。验证只涉及静态模型与编辑器工作流。例子中的尺寸来自仓库测试椅子，换模型后应重新量取。
+
+基准对每件样本检查四视图重建轮廓最低 IoU，门槛为 0.999。原六件工业样本的实际改参三角形占比至少 27%，吊灯至少 87%，FrameSide、FrameCorner 和 Panel 各至少 99%。未支持的区域允许保留原始几何，轮廓相同不能证明可编辑性。另用 `--fbx` 评估自己的资产时，直接调用 `tools/benchmark_fbx.py`，按本项目需要设置门槛。
+
+### 本地静态 FBX 基准
+
+以下结果来自 Unity 2022.3.62f3 的样本。实改件数表示模型中至少一个轮廓参数通过变形、通道检查和撤销回读。占比按每组源三角形数加权。资产版本或导入设置改变后应重新运行。
+
+| 分组 | 实改件数 | 实改三角形 | 比例 |
+| --- | --- | --- | --- |
+| 原工业与建筑样本 | 4 / 6 | 9,588 / 35,044 | 27.36% |
+| 展示硬件 | 3 / 8 | 300 / 1,552 | 19.33% |
+| 材质球 | 0 / 3 | 0 / 57,990 | 0% |
+| 石块和茶壶 | 0 / 2 | 0 / 24,216 | 0% |
+| 仓库对照样本 | 1 / 2 | 308 / 764 | 40.31% |
+
+21 件的重建四视图最低 IoU 均为 1.0，实改和撤销共 48 次。原工业组中位数为 9.07%，主要贡献来自吊灯。转台、聚光灯和全部材质球仍保留原始几何。仓库椅子的尺寸编辑通过 MCP 独立验证，未纳入轮廓改参次数。展示组的三件成功样本使用混合截面笼，将截面补点用于控制，渲染仍采用源三角形。
+
+## 单独验证 MCP
 
 使用与仓库锁文件一致的 Coplay 源码。在 Server 目录运行 `uv sync --frozen --no-dev`，再用该虚拟环境的 Python 从 SceneReplay 根目录执行以下命令。project 必须为新的临时目录，测试会保留日志。
 
@@ -107,6 +167,6 @@ task 还支持 `deform`、`patch-fit` 和 `joint` 步骤。对带孔的开放静
 python tools/test_mcp.py --editor <Unity.exe> --provider <MCPForUnity目录> --server <mcp-for-unity可执行文件> --project <临时工程路径>
 ```
 
-测试逐一调用 21 个原生工具，保存并重新打开场景后验证参数传播和目标优化，再绑定混合 FBX 台灯，检查重建选择、支架厚度修改与部件接触。临时工程中的 result.json 和 review.png 记录联动测试，lamp.json 和 lamp.png 记录台灯测试。椅子测试从选中 FBX 直接完成组合编辑，并检查靠背和椅面的宽度比例。
+测试逐一调用 21 个原生工具，保存并重新打开场景后验证参数传播和目标优化，再绑定混合 FBX 台灯，检查重建选择、支架厚度修改与部件接触。临时工程中的 result.json 和 review.png 记录联动测试，lamp.json 和 lamp.png 记录台灯测试。椅子测试从选中 FBX 预览组合编辑，验收尺寸后应用票据，再用上次修改的部件做跟进编辑。多选椅子和台灯复用配方，验证只保留通过的模型。
 
 安装了 HDRP 吊灯样本的编辑器可在上述命令末尾添加 `--equipment`。测试从分析结果中选取三角形数最多、首点半径为正的开放旋转体，将首点半径缩小 1%，再通过 geometry 独立回读。源资产仅复制到隔离工程，未随仓库分发。

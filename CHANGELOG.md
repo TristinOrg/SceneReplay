@@ -6,6 +6,10 @@ All notable repository-level changes are documented here. Package-specific detai
 
 ### Added
 
+- Selection-aware static FBX editing with mechanical feature discovery, repeat and assembly evidence, geometric goals and follow-up commands.
+- Full-goal previews, source change detection, dimension and preservation checks, reusable recipes and batch rollback.
+- Sampled profile cages for beveled parts and per-asset measured edit and undo checks.
+
 - First Three.js adapter slice for stable semantic IDs, hierarchy, local transforms, four Low Poly primitives, and an independent consuming sample.
 - Three.js adapter preservation of anchors, gameplay tags, damage zones, collider rules, and LOD metadata.
 - Three.js adapter geometry support for Low Poly wedges and parameterized frustums.

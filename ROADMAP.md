@@ -17,6 +17,20 @@ AI / Authoring Tool / Existing Asset
 
 SceneReplay owns stable semantic identity, editable structure, deterministic validation and patches, semantic completeness, and portable engine adaptation. Rendering, geometry authoring, and image-to-3D reconstruction belong to external engines and tools. Core and Schema must remain independent of render engines, concrete art styles, and AI providers.
 
+## Static Unity modeling acceptance scope
+
+The following stages target editable static Unity hierarchies and FBX assets. The user-facing entry point is `scenereplay_agent`. See [usage, limits and verification](Docs/AI/NativeMCP.zh-CN.md).
+
+| Stage | Scope | Verification |
+| --- | --- | --- |
+| P9-01 through P9-04 | Source-aware candidate ranking, bore/chamfer/fillet edits, repeat arrays and coaxial constraints | Compare correspondence, measured feature values, graph propagation, collision previews and original channels after Undo |
+| P9-05 through P9-08 | Retained-region diagnostics, automatic tool selection, explicit follow-up context and wider benchmark | Check independent parameter readback, ambiguous targets, stale context and 21 separate FBX outcomes |
+| P10-01 through P10-03 | Full goal preview, single-use tickets, stale state rejection and postconditions | Check model and asset changes, world lengths and protected subtrees. Roll back all changes on failure |
+| P11-01 through P11-03 | Versioned recipes, isolated per-selection trials and optional atomic batches | Re-evaluate roles on another model, compare accepted and committed counts and verify one native Undo |
+| P12-01 through P12-02 | Recover sampled beveled sections, run live integration and publish a repeatable acceptance command | Run `python tools/verify_modeling.py --help` for inputs. Test the pinned provider and local assets without redistributing them |
+
+The stopping criterion is a verified and reversible editor workflow for this bounded set of model classes. Record unsupported regions and report source-triangle coverage separately from visual fidelity. Future expansion should be driven by failing representative models or measured workflow gaps. Assembly suggestions require mechanical review. No claim of arbitrary CAD or skinned-mesh reconstruction is made.
+
 ## Resume instructions
 
 Before changing code:
