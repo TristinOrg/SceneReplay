@@ -192,7 +192,7 @@ namespace SceneReplay.Unity.Editor
                     scan.Mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color) ||
                     (material!=null && material.GetTexturePropertyNames().Any(n=>material.GetTexture(n)!=null)));
                 if (retain) row["requiresSurface"]=true;
-                var chosen = UnityRecoveryRanking.Choose(scan,part,node,row,ref budget,retain);
+                var chosen = UnityRecoveryRanking.Choose(scan,part,node,row,ref budget,retain,hybrid);
                 row["accepted"] = chosen != null;
                 if (chosen == null) { rejected++; continue; }
                 if (chosen != node)

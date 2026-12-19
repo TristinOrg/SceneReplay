@@ -18,7 +18,7 @@ namespace SceneReplay.Unity.Editor
         }
 
         internal static ShapeNode Choose(UnityMeshRegions scan,Part part,ShapeNode primitive,
-            JObject row,ref int budget,bool retainSurface)
+            JObject row,ref int budget,bool retainSurface,bool hybrid)
         {
             var candidates = new JArray();
             row["candidates"] = candidates;
@@ -38,8 +38,9 @@ namespace SceneReplay.Unity.Editor
             double volume = Volume(original,origin);
             ShapeNode best = null;
             double minimum = double.PositiveInfinity;
+            var sectioned=hybrid ? UnitySectionRecovery.Recover(scan,part) : null;
             foreach (var node in new[] { primitive, UnityProfileRecovery.Lathe(scan,part),
-                UnityProfileRecovery.Extrusion(scan,part), UnitySweepRecovery.Recover(scan,part), UnityProfileRecovery.Cage(scan,part) })
+                UnityProfileRecovery.Extrusion(scan,part), UnitySweepRecovery.Recover(scan,part), UnityProfileRecovery.Cage(scan,part), sectioned })
             {
                 if (node == null || budget <= 0) continue;
                 budget--;
@@ -52,9 +53,9 @@ namespace SceneReplay.Unity.Editor
                 try
                 {
                     temp = compiler.Compile(definition);
-                    if (retainSurface)
+                    if (retainSurface || node==sectioned)
                     {
-                        bool matched=UnitySurfaceTransfer.Attach(scan,part,temp.transform,node.Type,probe:true);
+                        bool matched=UnitySurfaceTransfer.Attach(scan,part,temp.transform,node.Type,probe:true,sampledShell:node==sectioned);
                         report["correspondence"]=matched;
                         if (!matched)
                         {
@@ -84,6 +85,11 @@ namespace SceneReplay.Unity.Editor
             }
             row["decision"] = best == null ? "no verified candidate; preserve original" : "lowest verified loss";
             if (best != null) row["loss"] = minimum;
+            if (best!=null && best==sectioned)
+            {
+                row["sampledCage"]=true;
+                row["requiresSurface"]=true;
+            }
             return best;
         }
     }

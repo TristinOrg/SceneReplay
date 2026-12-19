@@ -93,20 +93,21 @@ namespace SceneReplay.Unity.Editor
                     string id = group.Id + "." + part.Id;
                     var row = (JObject)byId[part.Id];
                     row["id"] = id;
+                    bool sampled = row["sampledShell"]!=null || row["sampledCage"]!=null;
                     bool detailed = row["openShell"] != null || row["requiresSurface"] != null;
                     bool accurate = row["max"] == null || row["max"].Type == JTokenType.Null ||
                         ((float)row["max"] <= 0.01f && (float)row["volumeError"] <= 0.03f);
                     bool colored = mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color);
                     if (accurate && nodes.TryGetValue(part.Id,out var node) &&
                         (!colored || node.Profile.Count>0 || node.ProfileCageSections.Count>0) &&
-                        (!detailed || row["openShell"] != null || CanTransfer(node,scan,part)))
+                        (!detailed || row["openShell"] != null || CanTransfer(node,scan,part,sampled)))
                     {
                         node.Id = id;
                         group.Add(node);
                         if (detailed)
                         {
                             row["surface"] = "source";
-                            transfers.Add((scan,part,node,row["sampledShell"]!=null));
+                            transfers.Add((scan,part,node,sampled));
                         }
                         row["mode"] = "parametric";
                         rows.Add(row);
