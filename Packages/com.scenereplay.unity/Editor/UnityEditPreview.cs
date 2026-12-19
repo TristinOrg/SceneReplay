@@ -12,9 +12,12 @@ namespace SceneReplay.Unity.Editor
         private static UnityModelEdit pending;
         private static GameObject selection;
         private static string ticket;
+        private static Action verifyContext;
 
         /// <summary>Returns the exact before and requested values. No scene changes are made.</summary>
-        public static string Preview(GameObject root, string json)
+        public static string Preview(GameObject root, string json) => Preview(root, json, null);
+
+        internal static string Preview(GameObject root, string json, Action verify)
         {
             Clear();
             UnityModelEdit.RequireScene(root);
@@ -66,6 +69,7 @@ namespace SceneReplay.Unity.Editor
             }
             pending = new UnityModelEdit(root, patch);
             selection = root;
+            verifyContext = verify;
             ticket = Guid.NewGuid().ToString("N");
             return new JObject { ["ticket"] = ticket, ["root"] = root.name, ["changes"] = changes,
                 ["affectedTransforms"] = pending.AffectedTransformCount }.ToString(Formatting.None);
@@ -77,7 +81,9 @@ namespace SceneReplay.Unity.Editor
             if (pending == null || token != ticket || root == null || selection != root)
                 throw new InvalidOperationException("shape.preview.stale: query the selection and preview again.");
             var plan = pending;
+            var verify = verifyContext;
             Clear();
+            verify?.Invoke();
             plan.Apply();
             return plan.ChangedCount;
         }
@@ -85,6 +91,7 @@ namespace SceneReplay.Unity.Editor
         private static void Clear()
         {
             pending = null;
+            verifyContext = null;
             selection = null;
             ticket = null;
         }

@@ -78,3 +78,9 @@ Run `python tools/scenereplay.py scene-select selector.json`. For example, use t
 ```
 
 Omit edit to list up to 100 matches and the full count. Predicates combine with AND. Name is a case-insensitive substring. ID prefix uses `idPrefix`. Exact matches are available for `tag` (Unity tag), `material` (shared material name), `shapeType`, `rigRole` and `colorRole`. The last three are serialized on newly generated bindings and returned by scene-query. A mirrored instance inherits the authored shape and palette, while rig roles use explicit IDs. The edit requires 1–64 matches and rejects nested targets. Use scene-apply with the returned ticket to commit the entire preview as one Undo group.
+
+## Quality checks and support repair
+
+Run `python tools/scenereplay.py scene-quality --ground-y 0 --tolerance 0.001 --max-aspect 20` to inspect the selected subtree. It checks up to 1,024 active enabled renderers and returns the first 100 findings plus a total count. It uses world-space renderer boxes and assumes Y is up. A positive gap means the bottom sits above the highest horizontal support or ground. Review intentional suspension, thin parts, and intersecting or rotated shapes manually. Geometry outside the selected hierarchy is not considered.
+
+Add `--repair --max-correction 0.25` to propose vertical corrections in Unity units. Only independent leaf mesh renderers with a small gap or ground penetration qualify. The check excludes overlaps, extreme aspect ratios, degenerate boxes, supports in contact with other parts and moves that would create an overlap. A changed bounds snapshot blocks application. Inspect `preview.changes`, run `scene-apply` with `preview.ticket`, then repeat the check with the same ground and tolerance. Use native Undo to revert the whole batch. If more than 64 corrections qualify, inspect a smaller subtree.

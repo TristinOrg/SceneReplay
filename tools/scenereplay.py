@@ -86,6 +86,9 @@ def run_document(args: argparse.Namespace) -> int:
         request["other"] = str(Path(args.other).resolve())
     if getattr(args, "argument", None):
         request["argument"] = args.argument
+    if args.command == "scene-quality":
+        request.update(groundY=args.ground_y, tolerance=args.tolerance, maxAspect=args.max_aspect,
+                       repair=args.repair, maxCorrection=args.max_correction)
     if args.command == "scene-relate":
         request.update(reference=args.reference, tolerance=args.tolerance)
     if args.command == "scene-query":
@@ -227,6 +230,14 @@ def parser() -> argparse.ArgumentParser:
             command.add_argument("other", metavar=other)
         command.add_argument("-o", "--output")
         command.set_defaults(handler=run_document)
+    quality = commands.add_parser("scene-quality", help="Check active renderer bounds and preview support fixes")
+    quality.add_argument("--ground-y", type=float, default=0.0)
+    quality.add_argument("--tolerance", type=float, default=0.001)
+    quality.add_argument("--max-aspect", type=float, default=20)
+    quality.add_argument("--max-correction", type=float, default=0.25)
+    quality.add_argument("--repair", action="store_true", help="Preview conservative corrections without applying")
+    quality.add_argument("-o", "--output")
+    quality.set_defaults(handler=run_document)
     select = commands.add_parser("scene-select", help="Query semantic parts or preview a batch edit")
     select.add_argument("source", metavar="selector")
     select.add_argument("-o", "--output")

@@ -77,6 +77,20 @@ class SceneReplayCliTests(unittest.TestCase):
                     request = json.loads((work / "request.json").read_text(encoding="utf-8"))
                     self.assertEqual(request, {"command": command, field: value})
 
+    def test_scene_quality_is_read_only_by_default(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            with patch.object(scenereplay, "WORK", work), patch.object(
+                scenereplay, "McpClient", FakeDocumentClient
+            ), redirect_stdout(StringIO()):
+                for repair in (False, True):
+                    args = scenereplay.parser().parse_args(["scene-quality", "--ground-y", "-2",
+                        "--max-correction", "0.1"] + (["--repair"] if repair else []))
+                    self.assertEqual(args.handler(args), 0)
+                    request = json.loads((work / "request.json").read_text(encoding="utf-8"))
+                    self.assertEqual(request, {"command": "scene-quality", "groundY": -2, "maxCorrection": 0.1,
+                                               "repair": repair, "maxAspect": 20, "tolerance": 0.001})
+
     def test_scene_relation_keeps_ids_and_tolerance(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
