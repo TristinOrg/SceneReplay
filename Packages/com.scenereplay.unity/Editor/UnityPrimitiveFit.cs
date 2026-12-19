@@ -136,14 +136,22 @@ namespace SceneReplay.Unity.Editor
                     ["type"] = fit?.Type, ["rms"] = fit?.Rms, ["max"] = fit?.Max, ["volumeError"] = fit?.VolumeError,
                     ["yaw"] = fit?.Angle, ["size"] = fit == null ? null : UnityMeshRegions.Vec(fit.Size) });
                 var row = (JObject)rows.Last;
-                if (!closed)
+                bool sampled=false;
+                int[] rowsByVertex=null;
+                var shell=!closed && budget>0 ? UnityOpenLathe.Recover(scan,part,hybrid,out sampled) : null;
+                if (!closed && hybrid && budget>0 && shell==null)
+                    shell=UnityRotaryRecovery.Recover(scan,part,out rowsByVertex);
+                if (!closed || shell!=null)
                 {
                     row["decision"] = "open or inconsistent topology";
-                    bool sampled = false;
-                    var shell = budget>0 ? UnityOpenLathe.Recover(scan,part,hybrid,out sampled) : null;
                     if (shell!=null)
                     {
                         budget--;
+                        if (rowsByVertex!=null)
+                        {
+                            part.RadialRows=rowsByVertex;
+                            part.RadialProfile=shell.Profile;
+                        }
                         try
                         {
                             if (UnityHybridRecovery.CanTransfer(shell,scan,part,sampledShell:sampled))
@@ -156,7 +164,9 @@ namespace SceneReplay.Unity.Editor
                                 row["parameters"]=JObject.FromObject(shell.Parameters);
                                 row["points"]=shell.Profile.Count;
                                 row["accepted"]=true;
-                                row["decision"]=sampled ? "mixed-resolution lathe rings with original indexed surface" :
+                                if (rowsByVertex!=null) row["measuredRings"]=true;
+                                row["decision"]=rowsByVertex!=null ? "verified radial strips retaining source samples and cap triangulation" :
+                                    sampled ? "mixed-resolution lathe rings with original indexed surface" :
                                     "oriented annular strips with verified vertex correspondence";
                                 foreach (string key in new[] { "rms","max","volumeError","yaw","size" }) row.Remove(key);
                                 continue;

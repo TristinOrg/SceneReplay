@@ -135,7 +135,7 @@ namespace SceneReplay.Unity.Editor
             return node;
         }
 
-        private static bool Simple(IList<ForgeVector2> profile,float eps)
+        internal static bool Simple(IList<ForgeVector2> profile,float eps)
         {
             // Stay away from coincident or crossing walls even before the compiler's exact checks.
             static Vector2 Point(ForgeVector2 v) => new(v.X,v.Y);

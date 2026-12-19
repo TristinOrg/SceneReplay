@@ -15,6 +15,24 @@ namespace SceneReplay.Unity.Editor
             var filter = t.GetComponent<MeshFilter>();
             var template = filter.sharedMesh;
             var local = Matrix4x4.TRS(t.localPosition,t.localRotation,t.localScale);
+            if (part.RadialRows!=null)
+            {
+                if (type!="lowpoly/lathe-profile" || part.RadialRows.Length!=part.Vertices.Length) return false;
+                // Resolve profile anchors geometrically instead of depending on the generator's vertex order.
+                var keys=new Dictionary<Vector3,int>();
+                var vertices=template.vertices;
+                for (int i=0;i<vertices.Length;i++)
+                    if (vertices[i].z==0 && vertices[i].x>0) keys.TryAdd(vertices[i],i);
+                var indices=new int[part.RadialProfile.Count];
+                for (int i=0;i<indices.Length;i++)
+                {
+                    var point=part.RadialProfile[i];
+                    if (!keys.TryGetValue(new Vector3(point.X,point.Y,0),out indices[i])) return false;
+                }
+                if (part.RadialRows.Any(k=>k<0 || k>=indices.Length) ||
+                    part.RadialRows.Distinct().Count()!=indices.Length) return false;
+                return probe || Transfer(scan,part,t,type,local,template,part.RadialRows.Select(k=>indices[k]).ToArray());
+            }
             var projected = template.vertices.Select(local.MultiplyPoint3x4).ToArray();
             float eps = part.Box.size.magnitude*0.00005f;
             if (eps<=0 || !float.IsFinite(eps)) return false;
@@ -52,7 +70,13 @@ namespace SceneReplay.Unity.Editor
             }
             // Only verified mixed-resolution shells may omit template sectors in a sparse ring.
             if (!sampledShell && matched.Any(m=>!m)) return false;
-            if (probe) return true;
+            return probe || Transfer(scan,part,t,type,local,template,mapping);
+        }
+
+        private static bool Transfer(UnityMeshRegions scan,Part part,Transform t,string type,
+            Matrix4x4 local,Mesh template,int[] mapping)
+        {
+            var filter=t.GetComponent<MeshFilter>();
             var remap = part.Vertices.Select((v,i) => (v,i)).ToDictionary(x => x.v,x => x.i);
             var mesh = new Mesh { name = part.Id + " UV", indexFormat = scan.Mesh.indexFormat };
             Undo.RegisterCreatedObjectUndo(mesh,"Transfer surface");
@@ -82,7 +106,9 @@ namespace SceneReplay.Unity.Editor
             var renderer = t.GetComponent<MeshRenderer>();
             renderer.SetPropertyBlock(null);
             renderer.sharedMaterials = scan.Filter.GetComponent<MeshRenderer>().sharedMaterials;
-            Undo.AddComponent<UnitySurfaceBinding>(t.gameObject).Initialize(template,mapping,type);
+            var binding=Undo.AddComponent<UnitySurfaceBinding>(t.gameObject);
+            if (part.RadialRows!=null) binding.InitializeRadial(template,mapping,mesh.vertices,part.RadialProfile.Count);
+            else binding.Initialize(template,mapping,type);
             return true;
         }
     }
