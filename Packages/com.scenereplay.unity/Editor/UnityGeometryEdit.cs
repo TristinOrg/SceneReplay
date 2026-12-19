@@ -88,6 +88,7 @@ namespace SceneReplay.Unity.Editor
         {
             private readonly UnityShapeModel model;
             private readonly string graph;
+            private readonly string[] inputs;
             private readonly List<Swap> swaps = new();
             internal int Count => swaps.Count;
             internal Dictionary<Transform, Bounds> ProjectedBounds() =>
@@ -97,6 +98,8 @@ namespace SceneReplay.Unity.Editor
             {
                 model = RequireModel(root);
                 graph = model.DependencyGraph;
+                if (!string.IsNullOrEmpty(graph))
+                    inputs = model.EnumerateSemantics().Select(p => p.Value.Geometry).ToArray();
                 if (!expanded && !string.IsNullOrEmpty(graph))
                 {
                     if (replace) throw new InvalidOperationException("Clear graph before restoring geometry history.");
@@ -144,7 +147,8 @@ namespace SceneReplay.Unity.Editor
             {
                 if (model == null) throw new InvalidOperationException("shape.edit.conflict: missing model.");
                 UnityModelEdit.RequireScene(model.gameObject);
-                if (model.DependencyGraph != graph) throw new InvalidOperationException("Graph changed after preview.");
+                if (model.DependencyGraph != graph || inputs != null &&
+                    !inputs.SequenceEqual(model.EnumerateSemantics().Select(p => p.Value.Geometry))) throw new InvalidOperationException("Graph changed after preview.");
                 var current = model.EnumerateSemantics().ToDictionary(p => p.Key, p => p.Value);
                 foreach (var swap in swaps) swap.Check(model, current);
             }

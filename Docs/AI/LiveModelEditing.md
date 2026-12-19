@@ -298,3 +298,5 @@ Scene-fit-report, scene-reconstruct and scene-hybrid share the same deterministi
 ## Optimize numeric modeling goals
 
 `scene-optimize goals.json` executes a bounded search, e.g. `{"goals":[{"nodeId":"a","parameter":"topWidth","value":1.1}],"maxStep":0.1,"passes":6,"minSilhouetteIoU":0.85}`. Use 1–16 independent continuous parameters. Each trial applies the parameter graph, checks quality against the initial state and compares four fixed-frame silhouettes. Rejected trials roll back and halve the step. Up to 12 trials. Unless allowPartial is explicitly true the entire plan rolls back on an unmet target. Invalid geometry or dependency constraints abort the transaction. Success forms one Undo entry.
+
+A rule can instead specify `{"terms":{"a/topWidth":0.5,"b/topWidth":0.5},"to":"c/topDepth","offset":0.1}` for a weighted sum. Up to 16 distinct inputs can contribute. Graph previews check the input snapshot again at apply time. Parallel branches meeting at one target produce one source edit.

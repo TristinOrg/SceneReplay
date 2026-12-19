@@ -39,6 +39,28 @@ namespace SceneReplay.Unity.Tests
         private void Install() => UnityEditPreview.Apply(root,(string)UnityParameterGraph.Preview(root,Chain)["ticket"]);
 
         [Test]
+        public void DiamondGraphEvaluatesSharedTargetsOnceAndUsesBothNewInputs()
+        {
+            const string graph = "{'links':[{'terms':{'b/topWidth':0.5,'b/topDepth':0.5},'to':'c/topDepth'}," +
+                "{'from':'a/topWidth','to':'b/topDepth','scale':0.25},{'from':'a/topWidth','to':'b/topWidth'}]}";
+            UnityEditPreview.Apply(root,(string)UnityParameterGraph.Preview(root,graph)["ticket"]);
+            Assert.AreEqual(0.5f,Depth(),0.0001f);
+            var plan = JObject.Parse(UnityGeometryEdit.Run(root,"{'edits':[{'nodeId':'a','parameters':{'topWidth':1.2}}]}"));
+            Assert.AreEqual(3,((JArray)plan["changes"]).Count);
+            UnityEditPreview.Apply(root,(string)plan["ticket"]);
+            Assert.AreEqual(0.75f,Depth(),0.0001f);
+            Undo.PerformUndo();
+            Assert.AreEqual(0.5f,Depth(),0.0001f);
+        }
+
+        [Test]
+        public void WeightedRuleRejectsCycleHiddenInLastTerm()
+        {
+            Assert.Throws<ArgumentException>(() => UnityParameterGraph.Preview(root,
+                "{'links':[{'terms':{'b/topWidth':0.5,'a/topWidth':0.5},'to':'a/topWidth'}]}"));
+        }
+
+        [Test]
         public void OptimizationPropagatesEveryRoundAndUndoesAsOne()
         {
             Install();

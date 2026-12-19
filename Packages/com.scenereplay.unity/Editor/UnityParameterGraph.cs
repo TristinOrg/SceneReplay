@@ -28,7 +28,7 @@ namespace SceneReplay.Unity.Editor
         {
             if (links.Count > 256 || edits.Count > 64) throw new ArgumentException("Graph size limit exceeded.");
             var endpoints = new Dictionary<string,(string id,string parameter,float current)>();
-            var drivers = new Dictionary<string,(string from,float scale,float offset)>();
+            var drivers = new Dictionary<string,(Dictionary<string,float> terms,float offset)>();
             var changes = new Dictionary<string,JObject>();
             var values = new Dictionary<string,float>();
             var dirty = new HashSet<string>();
@@ -49,10 +49,19 @@ namespace SceneReplay.Unity.Editor
             }
             foreach (var item in links)
             {
-                if (item is not JObject link || link.Properties().Any(p => p.Name is not ("from" or "to" or "scale" or "offset")))
+                if (item is not JObject link || link.Properties().Any(p => p.Name is not ("from" or "to" or "scale" or "offset" or "terms")))
                     throw new ArgumentException("Invalid graph rule.");
-                var from = Endpoint(link["from"]); var to = Endpoint(link["to"]);
-                if (!drivers.TryAdd(to,(from,Number(link["scale"] ?? 1),Number(link["offset"] ?? 0))))
+                var to = Endpoint(link["to"]);
+                var terms = new Dictionary<string,float>();
+                if (link["terms"] != null)
+                {
+                    if (link["terms"] is not JObject termsJson || termsJson.Count < 1 || termsJson.Count > 16 ||
+                        link["from"] != null || link["scale"] != null)
+                        throw new ArgumentException("Use either from/scale or 1–16 weighted terms.");
+                    foreach (var term in termsJson.Properties()) terms.Add(Endpoint(term.Name),Number(term.Value));
+                }
+                else terms.Add(Endpoint(link["from"]),Number(link["scale"] ?? 1));
+                if (!drivers.TryAdd(to,(terms,Number(link["offset"] ?? 0))))
                     throw new ArgumentException("Multiple drivers for " + to);
             }
             foreach (var input in edits)
@@ -81,9 +90,16 @@ namespace SceneReplay.Unity.Editor
                 float value = node.current;
                 if (drivers.TryGetValue(key,out var rule))
                 {
-                    value = Evaluate(rule.from)*rule.scale + rule.offset;
+                    double sum = rule.offset;
+                    bool affected = install;
+                    foreach (var term in rule.terms)
+                    {
+                        sum += (double)Evaluate(term.Key)*term.Value;
+                        affected |= dirty.Contains(term.Key);
+                    }
+                    value = (float)sum;
                     if (!float.IsFinite(value)) throw new ArgumentException("Nonfinite result for " + key);
-                    if (install || dirty.Contains(rule.from))
+                    if (affected)
                     {
                         dirty.Add(key);
                         if (!changes.TryGetValue(node.id,out var edit))
