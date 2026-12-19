@@ -23,6 +23,12 @@ public static class SceneReplayAgentSmoke
         return (JObject)reply["data"];
     }
 
+    private static JObject Character(string request)
+    {
+        File.WriteAllText("character.json",JObject.Parse(request).ToString());
+        return Run("scene-agent",source:"character.json");
+    }
+
     private static void Create()
     {
         if ((int)Run("scene-create", source: "town.json")["bindings"] < 50) throw new Exception("Incomplete town.");
@@ -94,6 +100,19 @@ public static class SceneReplayAgentSmoke
         if (!UnityEditor.SceneManagement.EditorSceneManager.SaveScene(
             UnityEngine.SceneManagement.SceneManager.GetActiveScene(), "Assets/Hybrid.unity"))
             throw new Exception("Could not save hybrid.");
+        var person=Character("{'mode':'character','action':'create','options':{'height':1.82,'build':1.08}}");
+        if (!(bool)person["analysis"]["rig"]["complete"]) throw new Exception("Incomplete character.");
+        var preview=Character("{'mode':'character','action':'preview','edits':["+
+            "{'kind':'legLength','factor':1.08},{'kind':'pose','bone':'LeftUpperArm','euler':[0,0,43],'mirror':true},"+
+            "{'kind':'blendShape','name':'Smile','weight':80}]}");
+        var applied=Character("{'mode':'character','action':'apply','ticket':'"+preview["ticket"]+"'}");
+        if (!(bool)applied["applied"] || (int)applied["verification"]["movedVertices"]<100)
+            throw new Exception("Character preview did not deform the skin.");
+        var variant=Character("{'mode':'character','action':'save'}");
+        File.WriteAllText("person.json",new JObject {
+            ["prefab"]=variant["prefab"],["original"]=person["prefab"],
+            ["leg"]=applied["after"]["rig"]["measurements"]["leftLegLength"]
+        }.ToString());
         Debug.Log("AGENT_PASS Save");
     }
 
@@ -154,6 +173,28 @@ public static class SceneReplayAgentSmoke
             throw new Exception("Expected two lamp joints without transverse crossings: " + contacts);
         Run("scene-review","lamp.png");
         Run("scene-export","lamp.glb");
+        var person=JObject.Parse(File.ReadAllText("person.json"));
+        foreach (string key in new[]{"original","prefab"})
+        {
+            var prefab=AssetDatabase.LoadAssetAtPath<GameObject>((string)person[key]);
+            var actor=(GameObject)PrefabUtility.InstantiatePrefab(prefab);
+            Selection.activeGameObject=actor;
+            var info=Character("{'mode':'character','action':'analyze'}")["analysis"];
+            var animator=actor.GetComponent<Animator>();
+            if (!(bool)info["skin"]["valid"] || !(bool)info["rig"]["complete"] ||
+                !animator.avatar.isValid || !animator.avatar.isHuman || !animator.GetBoneTransform(HumanBodyBones.Head))
+                throw new Exception("Character skin or avatar lost on reload.");
+            var mouth=actor.GetComponentsInChildren<SkinnedMeshRenderer>().Single(r=>r.name=="Mouth");
+            float smile=mouth.GetBlendShapeWeight(mouth.sharedMesh.GetBlendShapeIndex("Smile"));
+            float leg=(float)info["rig"]["measurements"]["leftLegLength"];
+            float pose=Quaternion.Angle(Quaternion.identity,animator.GetBoneTransform(HumanBodyBones.LeftUpperArm).localRotation);
+            bool edited=key=="prefab";
+            if (smile!=(edited?80:0) || Mathf.Abs(pose-(edited?43:0))>0.005f ||
+                Mathf.Abs(leg*(edited?1:1.08f)-(float)person["leg"])>1e-4f)
+                throw new Exception($"Character state changed on reload: {key} {smile} {pose} {leg}");
+            UnityEngine.Object.DestroyImmediate(actor);
+        }
+        Debug.Log("CHARACTER_PASS Restore");
         Debug.Log("AGENT_PASS Restore");
     }
 }

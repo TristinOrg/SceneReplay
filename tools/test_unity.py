@@ -71,6 +71,9 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
         ], timeout=timeout, check=True)
         if f"AGENT_PASS {phase}" not in log.read_text(encoding="utf-8", errors="replace"):
             raise SystemExit(f"Smoke step did not complete. See {log}")
+    if "CHARACTER_PASS Restore" not in log.read_text(encoding="utf-8", errors="replace"):
+        raise SystemExit(f"Character prefab reload not verified. See {log}")
+    print("Character source and edited variant reloaded with skin, avatar, pose, proportions and expression.")
     shutil.copy2(project / "town.png", run / "edited-town.png")
     for name in ("house.json", "house.png", "house.glb"):
         shutil.copy2(project / name, run / name)
