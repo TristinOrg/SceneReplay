@@ -101,6 +101,8 @@ class SceneReplayCliTests(unittest.TestCase):
                     (["library-place", "id"], {"argument": "id"}),
                     (["scene-import-fbx", "seat.fbx"], {"source": str(Path("seat.fbx").resolve())}),
                     (["scene-annotate", "roles.json"], {"source": str(Path("roles.json").resolve())}),
+                    (["scene-regions", "--focus", "id"], {"argument": "id"}),
+                    (["scene-split", "--focus", "id"], {"argument": "id"}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),

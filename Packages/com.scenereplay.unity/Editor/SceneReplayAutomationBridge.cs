@@ -111,6 +111,10 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, JToken.Parse(UnityNativeBinding.ImportFbx(request.Source)));
                 case "scene-annotate":
                     return Result(true, UnityPartRecognition.Annotate(Selection.activeGameObject, Read(request.Source)));
+                case "scene-regions":
+                    return Result(true, UnityMeshRegions.Inspect(Selection.activeGameObject, request.Argument));
+                case "scene-split":
+                    return Result(true, UnityMeshRegions.Split(Selection.activeGameObject, request.Argument));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

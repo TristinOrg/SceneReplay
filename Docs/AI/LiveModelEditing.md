@@ -209,3 +209,7 @@ to other instances with matching IDs. Role edits are outside transform checkpoin
 
 The isolated smoke test also reloads an annotated native scene, retrieves a house from the library,
 compares its definition, and exports validated house and town GLBs with four-view PNGs.
+
+## Inspect merged static meshes
+
+Use `scene-regions` to read mesh-local components or `scene-split` to create a separate selected assembly at the origin. Both accept `--focus ID` when the selection has multiple filters. Region IDs follow first triangle order and must be refreshed after topology changes. Exact positions weld UV seams across slots. Point-only contacts stay separate. Continuous welded surfaces remain one region. Limits are 200k nondegenerate triangles and 1024 islands. Split preserves common vertex channels and material slots in temporary meshes, without colliders or animation. Export or persist meshes before closing the scene.

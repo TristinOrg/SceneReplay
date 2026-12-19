@@ -1,0 +1,159 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Newtonsoft.Json.Linq;
+using UnityEditor;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace SceneReplay.Unity.Editor
+{
+    /// <summary>Edge-connected islands in one static mesh, in mesh-local coordinates.</summary>
+    public sealed class UnityMeshRegions
+    {
+        internal sealed class Region
+        {
+            internal string Id;
+            internal Bounds Box;
+            internal int[] Vertices;
+            internal readonly List<(int slot, int a, int b, int c)> Faces = new();
+        }
+
+        internal readonly MeshFilter Filter;
+        internal readonly Mesh Mesh;
+        internal readonly Vector3[] Points;
+        internal readonly List<Region> Parts = new();
+        internal static JArray Vec(Vector3 v) => new(v.x, v.y, v.z);
+
+        internal UnityMeshRegions(GameObject root, string focus)
+        {
+            UnityModelEdit.RequireScene(root);
+            Filter = focus == null ? root.GetComponentsInChildren<MeshFilter>(true).SingleOrDefault() :
+                UnityModelEdit.Resolve(root, root.GetComponent<UnityShapeModel>(), focus).GetComponent<MeshFilter>();
+            if (Filter == null || Filter.sharedMesh == null)
+                throw new ArgumentException("shape.region.mesh: select one static mesh or supply its focus ID.");
+            Mesh = Filter.sharedMesh;
+            if (Mesh.vertexCount > 600000 || Mesh.blendShapeCount != 0 || Mesh.subMeshCount > 256)
+                throw new ArgumentException("shape.region.limit: use a static mesh with at most 600k vertices and 256 slots.");
+            Points = Mesh.vertices;
+            var welded = new Dictionary<Vector3, int>();
+            var ids = new int[Points.Length];
+            for (int i = 0; i < Points.Length; i++)
+            {
+                if (!float.IsFinite(Points[i].sqrMagnitude)) throw new ArgumentException("Nonfinite vertex.");
+                if (!welded.TryGetValue(Points[i], out ids[i])) welded.Add(Points[i], ids[i] = i);
+            }
+            var faces = new List<(int slot, int a, int b, int c)>();
+            var parents = new List<int>();
+            var edges = new Dictionary<(int, int), int>();
+            int Find(int i)
+            {
+                while (parents[i] != i) { parents[i] = parents[parents[i]]; i = parents[i]; }
+                return i;
+            }
+            void Join(int i, int j, int face)
+            {
+                var key = i < j ? (i, j) : (j, i);
+                if (edges.TryGetValue(key, out int other)) parents[Find(face)] = Find(other);
+                else edges.Add(key, face);
+            }
+            for (int s = 0; s < Mesh.subMeshCount; s++)
+            {
+                if (Mesh.GetTopology(s) != MeshTopology.Triangles || faces.Count + Mesh.GetIndexCount(s)/3 > 200000)
+                    throw new ArgumentException("shape.region.topology: expected at most 200k triangles.");
+                var indices = Mesh.GetTriangles(s);
+                for (int i = 0; i < indices.Length; i += 3)
+                {
+                    int a = indices[i], b = indices[i+1], c = indices[i+2], f = faces.Count;
+                    if (Vector3.Cross(Points[b]-Points[a], Points[c]-Points[a]).sqrMagnitude == 0)
+                        throw new ArgumentException("shape.region.degenerate: remove zero-area faces first.");
+                    parents.Add(f);
+                    faces.Add((s,a,b,c));
+                    Join(ids[a], ids[b], f);
+                    Join(ids[b], ids[c], f);
+                    Join(ids[c], ids[a], f);
+                }
+            }
+            var map = new Dictionary<int, Region>();
+            for (int i = 0; i < faces.Count; i++)
+            {
+                int key = Find(i);
+                if (!map.TryGetValue(key, out var region))
+                {
+                    if (Parts.Count >= 1024) throw new ArgumentException("shape.region.limit: over 1024 islands.");
+                    region = new Region { Id = "r" + Parts.Count };
+                    Parts.Add(region);
+                    map.Add(key, region);
+                }
+                region.Faces.Add(faces[i]);
+            }
+            if (Parts.Count == 0) throw new ArgumentException("shape.region.empty: no faces.");
+            foreach (var part in Parts)
+            {
+                part.Vertices = part.Faces.SelectMany(f => new[] { f.a, f.b, f.c }).Distinct().ToArray();
+                part.Box = new Bounds(Points[part.Vertices[0]], Vector3.zero);
+                foreach (int i in part.Vertices) part.Box.Encapsulate(Points[i]);
+            }
+        }
+
+        /// <summary>Inspect islands without modifying the source mesh.</summary>
+        public static JObject Inspect(GameObject root, string focus = null)
+        {
+            var scan = new UnityMeshRegions(root, focus);
+            var rows = new JArray();
+            foreach (var p in scan.Parts)
+                rows.Add(new JObject { ["id"] = p.Id, ["vertices"] = p.Vertices.Length, ["triangles"] = p.Faces.Count,
+                    ["center"] = Vec(p.Box.center), ["size"] = Vec(p.Box.size),
+                    ["slots"] = new JArray(p.Faces.Select(f => f.slot).Distinct()) });
+            return new JObject { ["regions"] = rows, ["total"] = rows.Count };
+        }
+
+        /// <summary>Create a separate local-space assembly with compact meshes and preserved material slots.</summary>
+        public static JObject Split(GameObject root, string focus = null)
+        {
+            var scan = new UnityMeshRegions(root, focus);
+            var mesh = scan.Mesh;
+            var materials = scan.Filter.GetComponent<MeshRenderer>()?.sharedMaterials ?? Array.Empty<Material>();
+            var normals = mesh.normals;
+            var tangents = mesh.tangents;
+            var colors = mesh.colors;
+            var uv = new List<Vector4>[8];
+            for (int i = 0; i < 8; i++) mesh.GetUVs(i, uv[i] = new List<Vector4>());
+            GameObject result = null;
+            UnityModelEdit.Commit(() =>
+            {
+                result = new GameObject(scan.Filter.name + " Regions");
+                Undo.RegisterCreatedObjectUndo(result, "Split mesh");
+                var bindings = new Dictionary<Transform, string> { [result.transform] = "regions" };
+                foreach (var part in scan.Parts)
+                {
+                    var child = new GameObject(part.Id);
+                    Undo.RegisterCreatedObjectUndo(child, "Split part");
+                    Undo.SetTransformParent(child.transform, result.transform, "Split part");
+                    child.transform.localPosition = part.Box.center;
+                    bindings.Add(child.transform, part.Id);
+                    var copy = new Mesh { name = part.Id, indexFormat = mesh.indexFormat };
+                    Undo.RegisterCreatedObjectUndo(copy, "Create region mesh");
+                    var ids = part.Vertices;
+                    var remap = ids.Select((v,i) => (v,i)).ToDictionary(p => p.v, p => p.i);
+                    copy.vertices = ids.Select(i => scan.Points[i] - part.Box.center).ToArray();
+                    if (normals.Length > 0) copy.normals = ids.Select(i => normals[i]).ToArray();
+                    if (tangents.Length > 0) copy.tangents = ids.Select(i => tangents[i]).ToArray();
+                    if (colors.Length > 0) copy.colors = ids.Select(i => colors[i]).ToArray();
+                    for (int k = 0; k < 8; k++)
+                        if (uv[k].Count > 0) copy.SetUVs(k, ids.Select(i => uv[k][i]).ToList());
+                    var groups = part.Faces.GroupBy(f => f.slot).ToArray();
+                    copy.subMeshCount = groups.Length;
+                    for (int k = 0; k < groups.Length; k++)
+                        copy.SetTriangles(groups[k].SelectMany(f => new[] { remap[f.a], remap[f.b], remap[f.c] }).ToArray(), k);
+                    Undo.AddComponent<MeshFilter>(child).sharedMesh = copy;
+                    Undo.AddComponent<MeshRenderer>(child).sharedMaterials = groups.Select(group =>
+                        group.Key < materials.Length ? materials[group.Key] : null).ToArray();
+                }
+                Undo.AddComponent<UnityShapeModel>(result).BindNative(bindings);
+                Selection.activeGameObject = result;
+            });
+            return new JObject { ["parts"] = scan.Parts.Count, ["name"] = result.name };
+        }
+    }
+}
