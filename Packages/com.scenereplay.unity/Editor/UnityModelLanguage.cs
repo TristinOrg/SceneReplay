@@ -43,11 +43,12 @@ namespace SceneReplay.Unity.Editor
                     continue;
                 }
                 if (steps.Count>=6) throw new ArgumentException("At most six modeling actions.");
-                var parameter=Parse(item,Prefix+@"#(?<id>[a-z0-9_./:-]+?)(?:的|:)(?<param>[a-z][a-z0-9_]*?)(?:设为|改为|=|to)(?<value>-?[0-9]+(?:\.[0-9]+)?)$");
+                var parameter=Parse(item,Prefix+@"#(?<id>[a-z0-9_./:-]+?)(?:的|:)(?<param>[a-z][a-z0-9_]*?|/profile/[0-9]+/[xy])(?:设为|改为|=|to)(?<value>-?[0-9]+(?:\.[0-9]+)?)$");
                 if (parameter.Success)
                 {
+                    string key=parameter.Groups["param"].Value;
                     var edit=new JObject { ["nodeId"]=parameter.Groups["id"].Value,
-                        ["parameters"]=new JObject { [parameter.Groups["param"].Value]=Value(parameter) } };
+                        [key[0]=='/'?"coordinates":"parameters"]=new JObject { [key]=Value(parameter) } };
                     steps.Add(new JObject { ["geometry"]=new JObject { ["edits"]=new JArray(edit) } });
                     continue;
                 }

@@ -38,35 +38,48 @@ namespace SceneReplay.Unity.Editor
             var groups = model.EnumerateSemantics().Where(p => !string.IsNullOrEmpty(p.Value.Geometry) &&
                 p.Key.TryGetComponent<MeshFilter>(out _) && model.TryGetNodeId(p.Key,out var id) && id == p.Value.SourceId)
                 .OrderBy(p => p.Value.SourceId,StringComparer.Ordinal)
-                .GroupBy(p => (p.Key.parent,p.Value.Geometry,p.Value.RoleOverride,p.Value.ColorRole,p.Key.localScale,p.Key.localRotation));
+                .GroupBy(p => (p.Value.Geometry,p.Value.RoleOverride,p.Value.ColorRole,
+                    WorldBasis(p.Key,0),WorldBasis(p.Key,1),WorldBasis(p.Key,2)));
             var sources = new HashSet<string>();
             foreach (var group in groups)
             {
                 var members = group.ToArray();
-                if (members.Length < 2 || members.Select(p => p.Key.localPosition).Distinct().Count() != members.Length) continue;
+                if (members.Length < 2 || members.Select(p => p.Key.position).Distinct().Count() != members.Length) continue;
+                bool nested=members.Select(p=>p.Key.parent).Distinct().Count()>1;
                 var lead = members[0].Value;
-                var parameters = JObject.Parse(lead.Geometry)["parameters"] as JObject;
-                if (parameters == null || parameters.Count == 0) continue;
-                var catalog = UnityGeometryEdit.Capability(lead.ShapeType).Parameters;
-                foreach (var field in parameters.Properties().Where(f => catalog.Any(c => c.Name == f.Name && !c.WholeNumber)))
+                var geometry=JObject.Parse(lead.Geometry);
+                // Coordinate rules use the local recipe frame. A different hierarchy need not
+                // have the same local rotation or scale to describe an equivalent world part.
+                var fields=new List<string>();
+                if (lead.ShapeType=="lowpoly/lathe-profile" && geometry["profile"] is JArray rings && rings.Count<=64)
                 {
-                    string from = lead.SourceId+"/"+field.Name;
+                    for (int i=0;i<rings.Count;i++) fields.Add("@/profile/"+i+"/x");
+                }
+                else if (geometry["parameters"] is JObject parameters && parameters.Count>0)
+                {
+                    var catalog=UnityGeometryEdit.Capability(lead.ShapeType).Parameters;
+                    fields.AddRange(parameters.Properties().Where(f=>catalog.Any(c=>c.Name==f.Name && !c.WholeNumber))
+                        .Select(f=>f.Name));
+                }
+                foreach (var field in fields)
+                {
+                    string from = lead.SourceId+"/"+field;
                     if (occupied.Contains(from)) continue;
                     foreach (var other in members.Skip(1))
                     {
-                        string to = other.Value.SourceId+"/"+field.Name;
+                        string to = other.Value.SourceId+"/"+field;
                         if (occupied.Contains(to)) continue;
                         sources.Add(other.Value.SourceId);
                         if (links.Count+existing.Count >= 256 || sources.Count >= 64)
                             throw new ArgumentException("Narrow selection before inferring dependencies.");
                         links.Add(new JObject { ["from"] = from, ["to"] = to });
                         evidence.Add(new JObject { ["target"] = to, ["copies"] = members.Length,
-                            ["reason"] = "identical sibling geometry, role, scale and orientation at distinct positions" });
+                            ["crossHierarchy"]=nested, ["reason"]="identical recipes, roles and world axes at distinct locations" });
                     }
                 }
             }
             UnityContactExpressions.Propose(model,assembly,occupied,links,evidence);
-            if (links.Count+existing.Count>256 || links.Concat(existing).Select(l=>((string)l["to"]).Substring(0,((string)l["to"]).LastIndexOf('/'))).Distinct().Count()>64)
+            if (links.Count+existing.Count>256 || links.Concat(existing).Select(l=>Node((string)l["to"])).Distinct().Count()>64)
                 throw new ArgumentException("Narrow selection before inferring dependencies.");
             report["graph"]["links"] = new JArray(existing.Concat(links));
             report["proposed"] = evidence.Count;
@@ -110,6 +123,17 @@ namespace SceneReplay.Unity.Editor
                 ["formula"]="targetCenter - driverCenter = scale * driverSize + offset" };
         }
 
+        private static Vector3Int WorldBasis(Transform t,int axis) =>
+            Vector3Int.RoundToInt((Vector3)t.localToWorldMatrix.GetColumn(axis)*100000);
+
+        private static string Node(string key)
+        {
+            int split=key.LastIndexOf("/@/",StringComparison.Ordinal);
+            if (split<0) split=key.LastIndexOf('/');
+            if (split<=0) throw new ArgumentException("Expected nodeId/parameter or nodeId/@/profile/index/x.");
+            return key.Substring(0,split);
+        }
+
         private static float Number(JToken value)
         {
             if (value == null || (value.Type != JTokenType.Float && value.Type != JTokenType.Integer) ||
@@ -128,12 +152,16 @@ namespace SceneReplay.Unity.Editor
             string Endpoint(JToken token)
             {
                 string key = (string)token ?? "";
-                int split = key.LastIndexOf('/');
-                if (split <= 0) throw new ArgumentException("Expected nodeId/parameter.");
                 if (endpoints.ContainsKey(key)) return key;
-                string id = key.Substring(0,split), name = key.Substring(split+1);
+                string id=Node(key), name=key.Substring(id.Length+1);
                 var meta = UnityGeometryEdit.Resolve(model,id);
                 if (meta.SourceId != id) throw new ArgumentException("Use the source ID for mirrored nodes.");
+                if (name.StartsWith("@/",StringComparison.Ordinal))
+                {
+                    float coordinate=Number(UnityGeometryEdit.Coordinate(JObject.Parse(meta.Geometry),name.Substring(1)));
+                    endpoints.Add(key,(id,name,coordinate));
+                    return key;
+                }
                 var param = UnityGeometryEdit.Capability(meta.ShapeType).Parameters.FirstOrDefault(p => p.Name == name)
                     ?? throw new ArgumentException("Unknown parameter " + key);
                 float current = (float?)JObject.Parse(meta.Geometry)["parameters"]?[name] ?? param.DefaultValue;
@@ -165,10 +193,14 @@ namespace SceneReplay.Unity.Editor
                 if (!changes.TryAdd(id,(JObject)edit.DeepClone())) throw new ArgumentException("Duplicate source.");
                 if (edit["type"] != null && endpoints.Values.Any(e => e.id == id))
                     throw new ArgumentException("Detach parameter links before changing type.");
-                if (edit["parameters"] is not JObject parameters) continue;
+                if (endpoints.Values.Any(e=>e.id==id && e.parameter.StartsWith("@/",StringComparison.Ordinal)) &&
+                    edit.Properties().Any(p=>p.Name is not ("nodeId" or "coordinates")))
+                    throw new ArgumentException("Detach coordinate links before changing profile topology.");
+                bool coords=edit["coordinates"]!=null;
+                if (edit[coords?"coordinates":"parameters"] is not JObject parameters) continue;
                 foreach (var field in parameters.Properties())
                 {
-                    string key = id+"/"+field.Name;
+                    string key = id+(coords?"/@":"/")+field.Name;
                     if (drivers.ContainsKey(key)) throw new ArgumentException("Edit the driver of " + key);
                     values[key] = Number(field.Value);
                     dirty.Add(key);
@@ -197,8 +229,10 @@ namespace SceneReplay.Unity.Editor
                         dirty.Add(key);
                         if (!changes.TryGetValue(node.id,out var edit))
                             changes[node.id] = edit = new JObject { ["nodeId"] = node.id };
-                        if (edit["parameters"] == null) edit["parameters"] = new JObject();
-                        edit["parameters"][node.parameter] = value;
+                        bool coordinate=node.parameter.StartsWith("@/",StringComparison.Ordinal);
+                        string kind=coordinate ? "coordinates" : "parameters";
+                        if (edit[kind]==null) edit[kind]=new JObject();
+                        edit[kind][coordinate ? node.parameter.Substring(1) : node.parameter] = value;
                     }
                 }
                 visiting.Remove(key);

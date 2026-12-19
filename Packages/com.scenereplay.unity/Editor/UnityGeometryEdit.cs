@@ -191,7 +191,7 @@ namespace SceneReplay.Unity.Editor
             }
         }
 
-        private static JToken Coordinate(JObject geometry, string path)
+        internal static JToken Coordinate(JObject geometry, string path)
         {
             string[] keys = path.Split('/');
             if (keys.Length < 4 || keys.Length > 6 || keys[0].Length != 0 || !Arrays.Contains(keys[1]))

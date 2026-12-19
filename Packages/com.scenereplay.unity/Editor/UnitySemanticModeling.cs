@@ -28,8 +28,9 @@ namespace SceneReplay.Unity.Editor
                     throw new ArgumentException("Auto-link only geometry parameters. Run dimension edits separately.");
                 var edit=step["geometry"]["edits"][0];
                 var source=UnityGeometryEdit.Resolve(model,(string)edit["nodeId"]).SourceId;
-                var field=((JObject)edit["parameters"]).Properties().Single();
-                active.Add(source+"/"+field.Name);
+                bool coordinate=edit["coordinates"]!=null;
+                var field=((JObject)edit[coordinate?"coordinates":"parameters"]).Properties().Single();
+                active.Add(source+(coordinate?"/@":"/")+field.Name);
             }
             var candidates=inferred["graph"]["links"].Skip(links.Count).ToList();
             var selected=new HashSet<string>();

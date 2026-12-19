@@ -73,6 +73,47 @@ namespace SceneReplay.Unity.Tests
             finally { UnityEngine.Object.DestroyImmediate(stack); }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void CrossHierarchyRingLinksRespectWorldFramesAndUndo(bool mismatch)
+        {
+            var group=new ShapeNode("rack","Rack",ShapeTypes.Group);
+            foreach (var id in new[] { "left","right" })
+            {
+                var parent=new ShapeNode(id,id,ShapeTypes.Group);
+                var shell=new ShapeNode(id+".cup","Cup","lowpoly/lathe-profile");
+                shell.Profile.Add(new(0.5f,0)); shell.Profile.Add(new(0.4f,0.5f)); shell.Profile.Add(new(0.55f,1));
+                if (id=="right")
+                {
+                    parent.Transform.Position=new ForgeVector3(2,0,0);
+                    parent.Transform.Scale=new ForgeVector3(2,2,2);
+                    if (!mismatch) shell.Transform.Scale=new ForgeVector3(0.5f,0.5f,0.5f);
+                }
+                parent.Add(shell);
+                group.Add(parent);
+            }
+            var rack=UnitySceneAssets.Create(new ShapeJsonSerializer().Serialize(new ShapeDefinition("Rack",group)));
+            try
+            {
+                var inferred=UnityParameterGraph.Infer(rack);
+                Assert.AreEqual(mismatch?0:3,(int)inferred["proposed"],inferred.ToString());
+                if (mismatch) return;
+                Assert.IsTrue((bool)inferred["evidence"][0]["crossHierarchy"]);
+                var result=UnitySemanticModeling.Run(rack,"auto link then set #left.cup:/profile/1/x to 0.45");
+                Assert.IsTrue((bool)result["accepted"],result.ToString());
+                float Radius()=> (float)JObject.Parse(UnityGeometryEdit.Run(rack,"{'nodeId':'right.cup'}"))["geometry"]["profile"][1]["x"];
+                Assert.AreEqual(0.45f,Radius(),0.0001f);
+                Assert.Throws<ArgumentException>(()=>UnityGeometryEdit.Run(rack,
+                    "{'edits':[{'nodeId':'right.cup','coordinates':{'/profile/1/x':0.7}}]}"));
+                Assert.Throws<ArgumentException>(()=>UnityGeometryEdit.Run(rack,
+                    "{'edits':[{'nodeId':'left.cup','profile':[]}]}"));
+                Undo.PerformUndo();
+                Assert.AreEqual(0.4f,Radius(),0.0001f);
+                Assert.AreEqual(0,((JArray)UnityParameterGraph.Read(rack)["links"]).Count);
+            }
+            finally { UnityEngine.Object.DestroyImmediate(rack); }
+        }
+
         [Test]
         public void AutoLinkPlanIsReadOnlyAndUndoRestoresBothGeometryAndGraph()
         {
