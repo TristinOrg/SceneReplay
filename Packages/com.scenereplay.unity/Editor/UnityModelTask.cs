@@ -10,7 +10,11 @@ namespace SceneReplay.Unity.Editor
     /// <summary>Executes bounded local plans as one undoable transaction with visual acceptance gates.</summary>
     public static class UnityModelTask
     {
-        public static JObject Run(GameObject root,string json)
+        public static JObject Run(GameObject root,string json) => Execute(root,json,false);
+
+        internal static JObject Trial(GameObject root,string json) => Execute(root,json,true);
+
+        private static JObject Execute(GameObject root,string json,bool trial)
         {
             UnityModelEdit.RequireScene(root);
             var task = JObject.Parse(json,new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
@@ -91,7 +95,7 @@ namespace SceneReplay.Unity.Editor
                     result["silhouetteIoU"] = new JArray(scores);
                     result["accepted"] = accepted;
                 }
-                if (!accepted)
+                if (!accepted || trial)
                 {
                     Undo.RevertAllDownToGroup(group);
                     Selection.activeObject = previous;

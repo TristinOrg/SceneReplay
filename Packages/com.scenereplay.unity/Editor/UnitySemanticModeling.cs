@@ -154,7 +154,7 @@ namespace SceneReplay.Unity.Editor
             float factor = (float?)request["factor"] ?? 0;
             if (axis<0 || axis>2 || new[] { "factor","delta","length","ratio" }.Count(k=>request[k]!=null)!=1)
                 throw new ArgumentException("Choose one resize mode.");
-            var assembly = JObject.Parse(UnityAssembly.Infer(root,proportional:true));
+            var assembly = JObject.Parse(UnityAssembly.Infer(root,proportional:(bool?)request["fixedSpacing"]!=true));
             var patch = new ShapePatchDocument();
             var scaled = new JArray();
             string Add(string role)

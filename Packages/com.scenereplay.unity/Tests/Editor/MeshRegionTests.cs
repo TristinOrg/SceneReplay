@@ -221,6 +221,37 @@ namespace SceneReplay.Unity.Tests
             finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
         }
 
+        [TestCase(0.5f,true)]
+        [TestCase(1f,false)]
+        public void VisualSearchKeepsOnlyBestValidLayoutOrRestoresSelection(float minimum,bool accept)
+        {
+            Chair();
+            Selection.activeGameObject=root;
+            int count=root.scene.rootCount;
+            var request=new JObject { ["instruction"]="chair wider 15% then backrest taller 10%", ["minSilhouetteIoU"]=minimum };
+            var report=UnityPlanSearch.Run(root,request.ToString());
+            var copy=Selection.activeGameObject;
+            try
+            {
+                Assert.AreEqual(accept,(bool)report["accepted"],report.ToString());
+                Assert.AreEqual(4,report["attempts"].Count());
+                Assert.AreEqual(count+(accept?1:0),root.scene.rootCount);
+                if (accept)
+                {
+                    var best=report["attempts"].Where(a=>(bool)a["accepted"]).OrderByDescending(a=>(float)a["score"]).First();
+                    Assert.AreEqual((string)best["strategy"],(string)report["selected"]);
+                    Assert.IsTrue(JToken.DeepEquals(best["views"],report["silhouetteIoU"]));
+                    var boxes=copy.GetComponentsInChildren<MeshRenderer>().Select(r=>r.bounds);
+                    Assert.AreEqual(2.3f,boxes.Max(b=>b.size.x),0.0001f);
+                    Undo.PerformUndo();
+                    Assert.IsTrue(copy==null);
+                }
+                else Assert.AreSame(root,copy);
+                Assert.AreEqual(count,root.scene.rootCount);
+            }
+            finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
+        }
+
         [Test]
         public void HeightGoalRetriesFromGroundAndUndoesBothAttemptsTogether()
         {

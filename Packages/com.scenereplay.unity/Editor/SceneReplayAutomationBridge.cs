@@ -186,6 +186,8 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityPatchFit.Preview(Selection.activeGameObject,Read(request.Source)));
                 case "scene-joint":
                     return Result(true, UnityJointMotion.Preview(Selection.activeGameObject,Read(request.Source)));
+                case "scene-search":
+                    return Result(true, UnityPlanSearch.Run(Selection.activeGameObject,Read(request.Source)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
