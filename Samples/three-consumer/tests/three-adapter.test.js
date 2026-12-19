@@ -366,3 +366,18 @@ test('local edits preserve manual changes and avoid all town mesh and material c
   assert.equal(meshes[0].position.x, 123);
   assert.equal(disposals, 0);
 });
+
+test('structural edits reuse unchanged render resources without resolving colors again', async () => {
+  const shape = await readJson('../scene.json');
+  const arm = shape.root.children[2].children.find(node => node.id === 'sample.arm');
+  arm.appearance = { colorRole: 'body' };
+  let calls = 0;
+  const root = compileShapeDefinition(shape, { resolveColorRole: () => { calls++; return new Color(); } });
+  assert.ok(calls > 0);
+  calls = 0;
+  const group = { ...shape.root, id: 'empty.group', children: [] };
+  applyShapePatch(root, { schema: 'scenereplay.patch/1.0', operations: [
+    { kind: 'addNode', parentId: shape.root.id, node: group },
+  ] });
+  assert.equal(calls, 0);
+});

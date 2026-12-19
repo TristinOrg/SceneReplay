@@ -6,6 +6,7 @@ import {
 } from './geometries.js';
 import { applyPatchToDefinition } from './patch.js';
 
+const resources = Symbol('previous resources');
 const instanceAxes = new WeakMap();
 const compilationOptionsByRoot = new WeakMap();
 const sourceDefinitionsByRoot = new WeakMap();
@@ -71,15 +72,14 @@ export function applyShapePatch(compiledRoot, patch, options = {}) {
   }
   const nextRoot = compileShapeDefinition(nextDefinition, {
     ...nextOptions,
+    [resources]: {
+      live,
+      previous: collectDefinitionNodes(sourceDefinition),
+      samePalette: currentOptions.resolveColorRole === nextOptions.resolveColorRole,
+    },
   });
 
-  reconcileChildren(
-    compiledRoot,
-    nextRoot,
-    collectDefinitionNodes(sourceDefinition),
-    collectDefinitionNodes(nextDefinition),
-    currentOptions.resolveColorRole === nextOptions.resolveColorRole,
-  );
+  reconcileChildren(compiledRoot, nextRoot);
   compiledRoot.name = nextRoot.name;
   compiledRoot.userData.sceneReplay = nextRoot.userData.sceneReplay;
   compilationOptionsByRoot.set(compiledRoot, compilationOptionsByRoot.get(nextRoot));
@@ -383,7 +383,7 @@ function compileNodeInstances(node, style, options, idSuffix = '') {
 }
 
 function compileNode(node, style, options, idSuffix, mirrorAxis = 'none') {
-  const object = createObject(node, style, options);
+  const object = createObject(node, style, options, node.id + idSuffix);
   instanceAxes.set(object, mirrorAxis);
   applyName(object, node, mirrorAxis);
   applyTransform(object, node, mirrorAxis);
@@ -410,12 +410,19 @@ function applyMirrorTransform(object, axis) {
   object.quaternion.copy(mirroredRotation);
 }
 
-function createObject(node, style, options) {
+function createObject(node, style, options, id) {
   if (node.type === groupType) return new Group();
-  return createMesh(createLowPolyGeometry(node), node, style, options);
+  const pool = options[resources];
+  const current = pool?.live.get(id);
+  const previous = current instanceof Mesh ? pool.previous.get(sourceNodeId(current)) : undefined;
+  const geometry = previous && geometrySignature(previous) === geometrySignature(node)
+    ? current.geometry : createLowPolyGeometry(node);
+  const material = previous && pool.samePalette && jsonSignature(previous.appearance) === jsonSignature(node.appearance)
+    ? current.material : createMaterial(node, style, options);
+  return new Mesh(geometry, material);
 }
 
-function createMesh(geometry, node, style, options) {
+function createMaterial(node, style, options) {
   const appearance = node.appearance;
   const roleColor = appearance?.colorRole
     ? options.resolveColorRole?.(appearance.colorRole, style)
@@ -424,26 +431,25 @@ function createMesh(geometry, node, style, options) {
     ? new Color().setRGB(appearance.color.r, appearance.color.g, appearance.color.b)
     : roleColor;
   const alpha = appearance?.hasColorOverride && appearance.color ? appearance.color.a : 1;
-  const material = new MeshStandardMaterial({
+  return new MeshStandardMaterial({
     color: color ?? 0xffffff,
     transparent: alpha < 1,
     opacity: alpha,
   });
-  return new Mesh(geometry, material);
 }
 
 function degreesToRadians(degrees) {
   return degrees * Math.PI / 180;
 }
 
-function reconcileChildren(currentParent, nextParent, currentDefinitions, nextDefinitions, reuseMaterials) {
+function reconcileChildren(currentParent, nextParent) {
   const existing = new Map();
   currentParent.traverse(object => {
     const key = objectIdentityKey(object);
     if (key) existing.set(key, object);
   });
   const nextChildren = nextParent.children.map(child => materializeObject(
-    child, existing, currentDefinitions, nextDefinitions, reuseMaterials,
+    child, existing,
   ));
   const unused = new Set(existing.values());
   for (const object of unused) {
@@ -453,7 +459,7 @@ function reconcileChildren(currentParent, nextParent, currentDefinitions, nextDe
   if (nextChildren.length > 0) currentParent.add(...nextChildren);
 }
 
-function materializeObject(next, existing, currentDefinitions, nextDefinitions, reuseMaterials) {
+function materializeObject(next, existing) {
   const key = objectIdentityKey(next);
   const current = key ? existing.get(key) : undefined;
   let result = next;
@@ -461,40 +467,30 @@ function materializeObject(next, existing, currentDefinitions, nextDefinitions, 
     existing.delete(key);
     instanceAxes.set(current, instanceAxes.get(next));
     current.parent?.remove(current);
-    syncObject(
-      current,
-      next,
-      currentDefinitions.get(sourceNodeId(current)),
-      nextDefinitions.get(sourceNodeId(next)),
-      reuseMaterials,
-    );
+    syncObject(current, next);
     result = current;
   }
 
   const children = next.children.map(child => materializeObject(
-    child, existing, currentDefinitions, nextDefinitions, reuseMaterials,
+    child, existing,
   ));
   result.clear();
   if (children.length > 0) result.add(...children);
   return result;
 }
 
-function syncObject(current, next, currentDefinition, nextDefinition, reuseMaterials) {
+function syncObject(current, next) {
   current.name = next.name;
   current.position.copy(next.position);
   current.rotation.copy(next.rotation);
   current.scale.copy(next.scale);
   current.userData = next.userData;
   if (current instanceof Mesh) {
-    if (geometrySignature(currentDefinition) === geometrySignature(nextDefinition)) {
-      next.geometry.dispose();
-    } else {
+    if (current.geometry !== next.geometry) {
       current.geometry.dispose();
       current.geometry = next.geometry;
     }
-    if (reuseMaterials && jsonSignature(currentDefinition?.appearance) === jsonSignature(nextDefinition?.appearance)) {
-      disposeMaterial(next.material);
-    } else {
+    if (current.material !== next.material) {
       disposeMaterial(current.material);
       current.material = next.material;
     }
