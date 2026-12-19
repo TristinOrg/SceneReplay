@@ -9,7 +9,7 @@ namespace SceneReplay.Unity.Editor
     internal static class UnityAgentPreview
     {
         private static GameObject selection;
-        private static string ticket;
+        private static string ticket,stamp;
         private static JObject command;
 
         internal static JObject Preview(GameObject root,JObject request)
@@ -33,6 +33,7 @@ namespace SceneReplay.Unity.Editor
             }
             result["changes"]=changes;
             result["truncated"]=(bool)before["truncated"] || (bool)after["truncated"];
+            stamp=UnitySelectionStamp.Capture(root);
             selection=root;
             command=(JObject)request.DeepClone();
             result["ticket"]=ticket=Guid.NewGuid().ToString("N");
@@ -48,6 +49,8 @@ namespace SceneReplay.Unity.Editor
             command=null;
             ticket=null;
             selection=null;
+            if (stamp!=UnitySelectionStamp.Capture(root))
+                throw new InvalidOperationException("shape.agent.changed: selection changed since preview.");
             return UnityModelAgent.Execute(root,edit,false);
         }
     }

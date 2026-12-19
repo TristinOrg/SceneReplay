@@ -276,6 +276,22 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void PreviewCannotOverwriteMeshChangedWithoutMovingBounds()
+        {
+            Chair();
+            var preview=UnityModelAgent.Run(root,"{'mode':'preview','instruction':'chair wider 10%'}");
+            var apply=new JObject { ["mode"]="apply",["ticket"]=preview["ticket"] }.ToString();
+            var uv=mesh.uv;
+            mesh.uv=uv.Select(v=>v+Vector2.one).ToArray();
+            int count=root.scene.rootCount;
+            StringAssert.Contains("changed",Assert.Throws<InvalidOperationException>(
+                ()=>UnityModelAgent.Run(root,apply)).Message);
+            mesh.uv=uv;
+            Assert.Throws<InvalidOperationException>(()=>UnityModelAgent.Run(root,apply));
+            Assert.AreEqual(count,root.scene.rootCount);
+        }
+
+        [Test]
         public void WholeGoalPreviewRevertsThenAppliesOnceAndOnlyReportsChangedParts()
         {
             Chair();
