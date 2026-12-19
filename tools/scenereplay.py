@@ -86,6 +86,10 @@ def run_document(args: argparse.Namespace) -> int:
         request["other"] = str(Path(args.other).resolve())
     if getattr(args, "argument", None):
         request["argument"] = args.argument
+    if args.command == "scene-assembly":
+        request["tolerance"] = args.tolerance
+    if args.command == "scene-fit":
+        request["maxCorrection"] = args.max_correction
     if args.command == "scene-context":
         request.update(focus=args.focus, offset=args.offset, budget=args.budget, depth=args.depth)
     if args.command == "scene-quality":
@@ -245,6 +249,16 @@ def parser() -> argparse.ArgumentParser:
     quality.add_argument("--repair", action="store_true", help="Preview conservative corrections without applying")
     quality.add_argument("-o", "--output")
     quality.set_defaults(handler=run_document)
+    assembly = commands.add_parser("scene-assembly", help="Infer assembly contacts and offsets")
+    assembly.add_argument("--tolerance", type=float, default=0.001)
+    assembly.add_argument("-o", "--output")
+    assembly.set_defaults(handler=run_document)
+    fit = commands.add_parser("scene-fit", help="Preview fitting a saved assembly to current geometry")
+    fit.add_argument("source", metavar="assembly")
+    fit.add_argument("--anchor", dest="argument")
+    fit.add_argument("--max-correction", type=float, default=1.0)
+    fit.add_argument("-o", "--output")
+    fit.set_defaults(handler=run_document)
     save = commands.add_parser("scene-save", help="Checkpoint the selected generated model locally")
     save.add_argument("--label", dest="argument")
     save.add_argument("-o", "--output")

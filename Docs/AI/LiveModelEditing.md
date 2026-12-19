@@ -112,3 +112,11 @@ Use this view to identify parts. It omits Euler angles and renderer bounds and r
 With a generated model selected, run `python tools/scenereplay.py scene-save --label "Before roof redesign"` to create an immutable checkpoint. Run `scene-history --limit 20` to list version IDs, then `scene-restore <revision>` to preview a rollback. Apply the returned ticket with scene-apply. Both mesh and scene field changes share one native Undo group.
 
 Checkpoints live in the project-local, Git-ignored UserSettings/SceneReplayHistory folder. Back up this directory to retain history across machines or clean checkouts. Checkpoints match by stable root and binding hierarchy. Models sharing the same root and binding IDs can share revisions, so check the preview. The snapshot covers names, local transforms, active flags and source geometry. It does not capture arbitrary Unity components, textures, materials or changes in topology of the object hierarchy. Incompatible hierarchies and restores with more than 64 changed geometry sources are rejected. Scene and prefab files remain unsaved until the author saves them.
+
+## Infer and refit an assembly
+
+1. Before resizing parts, run `python tools/scenereplay.py scene-assembly --tolerance 0.001 -o links.json`. Review the inferred face contacts. Remove intentional near misses from the file.
+2. Resize the parts. Run `python tools/scenereplay.py scene-fit links.json --anchor base --max-correction 1`, substituting a connected ID. The result returns one fixed part per connected component. Without an anchor the lowest part wins, with ID as a tie breaker.
+3. Review the translations and apply the preview ticket. A second fit should return zero moves. Use native Undo for the entire fit.
+
+World-axis-aligned boxes describe face contact on X, Y or Z. Offsets preserve in-plane center spacing while allowing the face distance to follow resized extents. Support points from lower to upper, side contacts from negative to positive. These are editable geometric hypotheses, not mesh proofs or physics joints. The solver is explicit, never a per-frame driver. It rejects inconsistent cycles, missing contacts, nested renderer movement, new overlaps, excessive shifts and stale previews. Limits are 512 active mesh renderers, 1,024 contacts and 64 moves. Generated stable IDs can be reused across sessions. Temporary Unity IDs cannot.

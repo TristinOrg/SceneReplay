@@ -73,6 +73,11 @@ namespace SceneReplay.Unity.Editor
             ShapeJsonSerializer serializer = new();
             switch (request.Command)
             {
+                case "scene-assembly":
+                    return Result(true, JToken.Parse(UnityAssembly.Infer(Selection.activeGameObject, request.Tolerance)));
+                case "scene-fit":
+                    return Result(true, JToken.Parse(UnityAssembly.Fit(Selection.activeGameObject,
+                        Read(request.Source), request.Argument, request.MaxCorrection)));
                 case "scene-save":
                     return Result(true, JToken.Parse(UnityModelHistory.Save(Selection.activeGameObject, request.Argument)));
                 case "scene-history":
