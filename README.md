@@ -2,6 +2,8 @@
 
 # SceneReplay
 
+**Edit a selected Unity model with an agent.** [Query parts, preview a patch and apply it with native Undo](Docs/AI/LiveModelEditing.md).
+
 **The semantic middle layer for editable 3D assets across game engines.**
 
 <p align="center">

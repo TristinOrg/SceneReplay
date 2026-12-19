@@ -2,6 +2,8 @@
 
 # SceneReplay
 
+**让 AI 直接编辑选中的 Unity 模型。** [查询部件、预览修改、应用并使用 Unity 原生撤销](Docs/AI/LiveModelEditing.md)。
+
 **面向多种游戏引擎的可编辑 3D 资产语义中间层。**
 
 <p align="center">

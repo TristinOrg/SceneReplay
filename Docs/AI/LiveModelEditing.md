@@ -1,0 +1,60 @@
+# Editing a selected Unity model with an agent
+
+Use Edit Mode in Unity 2022.3.62f3 with Unity MCP connected to this checkout. Select the model root in a loaded scene. Run the commands from the repository root. Pass `--instance <name@id>` before the command when multiple editors are connected. The CLI uses the existing file bridge and the SceneReplay automation menu. Run one request at a time.
+
+## Find the part
+
+```sh
+python tools/scenereplay.py scene-query --filter arm --limit 16 --offset 0
+```
+
+The filter matches names or IDs without case sensitivity. Read `total` and page forward using the offset. The maximum page size is 100. Each result contains a parent ID, local transform, world position and active state. Mesh renderers also expose world-space bounds. A group has no aggregate bounds.
+
+Use the returned ID exactly. SceneReplay bindings have stable IDs. Ordinary scene objects have temporary `unity:<instance-id>` identifiers. Query again after scene reloads. Mirrored instances are separate targets in this live view.
+
+## Preview the change
+
+Save the following as `edit.json`, substituting an ID from the query.
+
+```json
+{
+  "schema": "scenereplay.patch/1.0",
+  "operations": [
+    {"kind": "updateNode", "nodeId": "sample.arm", "update": {"name": "Forearm"}}
+  ]
+}
+```
+
+```sh
+python tools/scenereplay.py scene-preview edit.json
+```
+
+Review the selected root, before/after values, affected transform count and ticket. Supply one update per target and 1–64 updates per preview. To move a part, copy its complete `transform` from the query, change the intended components and pass it under `update.transform`. Include position, eulerAngles and scale, each with numeric x, y and z. Omit transform for a rename to preserve local adjustments.
+
+## Apply and verify
+
+```sh
+python tools/scenereplay.py scene-apply <ticket>
+python tools/scenereplay.py scene-query --filter Forearm
+```
+
+Replace the placeholder with the actual ticket. A new preview invalidates the previous ticket. The selection must match at apply time. A modified target field, missing target or changed direct parent aborts the operation before any writes. Query again and review a fresh preview if this happens. A ticket is consumed when execution starts, even on conflict.
+
+The operation creates one native Unity Undo group and records prefab instance overrides. Scene and prefab files are never saved automatically. These are scene-instance edits. They do not rewrite the portable definition, update embedded source metadata or regenerate geometry. Use the document patch and compilation APIs for structural edits. Regeneration can overwrite live overrides.
+
+## Resource and validation boundaries
+
+- Core defaults to 4,096 authored nodes, depth 64, 262,144 authored points and 8,192 expanded instances. Mirror IDs must be unique.
+- Unity model generation defaults to 4,000,000 mesh vertices per model. Set `maximumMilliseconds` on `UnityShapeModelGenerator` to opt into a deadline. Checks occur between node operations and after appearance completion. A custom generator can finish its current call before cancellation. Vertex counts are charged after individual meshes are created.
+- The shared FIFO cache retains up to 512 generated mesh and palette entries. `UnityResourceCache.CountReferences` scans loaded renderer, mesh filter and mesh collider references on demand. Eviction drops cache ownership. Unity reclaims unreferenced native assets on its normal unload cycle. Capacity limits entries, not bytes.
+- Three.js name and transform patches with unchanged options write only dirty instances. Structural edits still build a candidate hierarchy and reuse matching geometry and materials. Core patching still validates and clones the document.
+
+## Repeatable checks
+
+```sh
+python .github/scripts/validate_repository.py
+python -m unittest discover -s tools/tests
+python tools/test_unity.py --editor "<path-to-Unity-executable>"
+```
+
+The Unity runner copies the four packages into a temporary project. It rejects missing suites, skipped cases and failed tests. XML and logs are retained under `Library/SceneReplayTests`. The 2,001-node benchmark reports 20 reversible document patches after warm-up. Compare repeated runs on the same host. It does not measure rendering or network round trips.

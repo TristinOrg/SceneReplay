@@ -173,7 +173,13 @@ MCP must remain a thin orchestration surface, not a second implementation of Sce
 - Adding primitives without a demonstrated semantic/template requirement.
 - Starting multi-engine adapters before the conformance contracts are stable.
 
-## Immediate continuation
+## Agent editing milestone
+
+The first live workflow supports bounded selection queries, local name and transform previews, stale-edit detection and native Unity Undo for ordinary scene instances and SceneReplay models. See [the command guide](Docs/AI/LiveModelEditing.md).
+
+Prioritize repeatable edits to existing assets. Measure unintended changes, restoration after undo, edit latency and context size per request. The next milestones are persisted overrides that survive regeneration, semantic selection across repeated parts, spatial constraints and shared replay fixtures across adapters. Keep Unreal dependent on a real consumer.
+
+## Adapter and export continuation
 
 1. build and validate the Unreal adapter against a real consuming project; keep native LOD and mirrored-geometry gaps visible in the feature matrix until they have engine-native implementations;
 2. validate metadata and reversible edits through each engine's native asset workflow;
