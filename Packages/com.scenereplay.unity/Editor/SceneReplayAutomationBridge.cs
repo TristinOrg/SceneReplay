@@ -97,6 +97,16 @@ namespace SceneReplay.Unity.Editor
                 case "scene-review":
                     return Result(true, JToken.Parse(UnityVisualReview.Run(Selection.activeGameObject, request.Argument,
                         request.Passes, request.Resolution, request.GroundY, request.MaxCorrection)));
+                case "library-add":
+                    return Result(true, UnityAssetLibrary.Add(request.Argument, Read(request.Source), null));
+                case "library-link":
+                    return Result(true, UnityAssetLibrary.Add(request.Argument, null, request.Asset));
+                case "library-list":
+                    return Result(true, UnityAssetLibrary.List(request.Argument, request.Offset, request.Limit));
+                case "library-get":
+                    return Result(true, UnityAssetLibrary.Get(request.Argument));
+                case "library-place":
+                    return Result(true, UnityAssetLibrary.Place(request.Argument));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
@@ -292,6 +302,7 @@ namespace SceneReplay.Unity.Editor
             public float MaxAspect { get; set; } = 20;
             public float MaxCorrection { get; set; } = 0.25f;
             public bool Repair { get; set; }
+            public string Asset { get; set; }
             public string Reference { get; set; }
             public float Tolerance { get; set; } = 0.001f;
             public int Offset { get; set; }

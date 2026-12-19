@@ -23,6 +23,51 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void LibraryTracksPrefabMovesAndDeletion()
+        {
+            string label = Guid.NewGuid().ToString("N");
+            string path = "Assets/" + label + ".prefab";
+            string moved = "Assets/" + label + "-new.prefab";
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            string id = null;
+            try
+            {
+                PrefabUtility.SaveAsPrefabAsset(cube, path);
+                id = (string)UnityAssetLibrary.Add(label, null, path)["id"];
+                Assert.AreEqual("", AssetDatabase.MoveAsset(path, moved));
+                JObject Page() => UnityAssetLibrary.List(label.ToUpperInvariant(), 0, 1);
+                Assert.AreEqual(moved, (string)Page()["entries"][0]["path"]);
+                Assert.AreEqual(0, ((JArray)UnityAssetLibrary.List(label, 1, 1)["entries"]).Count);
+                Assert.Throws<InvalidOperationException>(() => UnityAssetLibrary.Get(id));
+                UnityAssetLibrary.Place(id);
+                root = Selection.activeGameObject;
+                Assert.IsTrue(root.GetComponent<UnityShapeModel>().IsImported);
+                Assert.IsTrue(PrefabUtility.IsPartOfPrefabInstance(root));
+                Undo.PerformUndo();
+                Assert.IsTrue(root == null);
+                Assert.IsTrue(AssetDatabase.DeleteAsset(moved));
+                Assert.IsTrue((bool)Page()["entries"][0]["missing"]);
+                Assert.Throws<ArgumentException>(() => UnityAssetLibrary.Place(id));
+            }
+            finally
+            {
+                Object.DestroyImmediate(cube);
+                if (id != null) File.Delete("UserSettings/SceneReplayAssets/" + id + ".json");
+                if (File.Exists(path)) AssetDatabase.DeleteAsset(path);
+                if (File.Exists(moved)) AssetDatabase.DeleteAsset(moved);
+            }
+        }
+
+        [Test]
+        public void LibraryRejectsUnsafeIdsAndAmbiguousInputs()
+        {
+            Assert.Throws<ArgumentException>(() => UnityAssetLibrary.Get("../x"));
+            Assert.Throws<ArgumentException>(() => UnityAssetLibrary.Add("X", "{}", "Assets/a.fbx"));
+            Assert.Throws<ArgumentException>(() => UnityAssetLibrary.Add("X", null, "../a.fbx"));
+            Assert.Throws<ArgumentOutOfRangeException>(() => UnityAssetLibrary.List(null, 0, 101));
+        }
+
+        [Test]
         public void DuplicateNamesRenamesAndInactiveChildrenKeepIdentityAcrossRefreshAndUndo()
         {
             root = new GameObject("Chair");

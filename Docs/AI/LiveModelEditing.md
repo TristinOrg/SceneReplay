@@ -178,3 +178,14 @@ Budgets are 200,000 triangles and 120 million candidate pixels per sheet.
 Up to five support correction passes use quality previews. A pass must reduce the issue count,
 keep the renderer count and introduce no newly unseen IDs. The first rejected step is reverted.
 Accepted steps form a single Unity Undo operation. No scene save is performed.
+
+## Reuse local definitions and linked assets
+
+1. Run `template chair --height 1.2 -o chair.json`, then `library-add chair.json --label "Dining chair"`.
+2. For an existing prefab or FBX, run `library-link Assets/Seat.fbx --label "Dining seat"`.
+3. Use `library-list --filter Dining --offset 0 --limit 20` to find the entry ID.
+4. `library-place ID` creates and selects an undoable instance. `library-get ID -o copy.json` retrieves a definition for editing.
+
+Entries are project-local files in `UserSettings/SceneReplayAssets`. Adding a new snapshot leaves earlier IDs intact.
+Native links resolve by Unity GUID across moves, report missing assets, and require the original project.
+The library does not capture unsaved scene overrides. Use scene-save for instance edits.

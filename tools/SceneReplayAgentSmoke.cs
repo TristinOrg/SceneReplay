@@ -38,6 +38,9 @@ public static class SceneReplayAgentSmoke
         Run("scene-apply", (string)Run("scene-preview", source: "town-roof-name.json")["ticket"]);
         var saved = Run("scene-save", "Town smoke");
         File.WriteAllText("revision.txt", (string)saved["revision"]);
+        File.WriteAllText("house.json", Run("template", "house").ToString());
+        var entry = Run("library-add", "Smoke House", "house.json");
+        File.WriteAllText("house-id.txt", (string)entry["id"]);
         Debug.Log("AGENT_PASS Save");
     }
 
@@ -56,6 +59,12 @@ public static class SceneReplayAgentSmoke
         Undo.PerformUndo();
         if ((string)Run("scene-query", Target)["parts"][0]["name"] == "Modified roof")
             throw new Exception("Failed to undo restoration.");
+        string house = File.ReadAllText("house-id.txt");
+        if (!JToken.DeepEquals(Run("library-get", house), JObject.Parse(File.ReadAllText("house.json"))))
+            throw new Exception("House snapshot changed.");
+        if ((int)Run("library-place", house)["bindings"] < 5) throw new Exception("Incomplete house.");
+        Run("scene-export", "house.glb");
+        Run("scene-review", "house.png");
         Debug.Log("AGENT_PASS Restore");
     }
 }

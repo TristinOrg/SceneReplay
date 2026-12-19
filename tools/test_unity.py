@@ -72,6 +72,11 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
         if f"AGENT_PASS {phase}" not in log.read_text(encoding="utf-8", errors="replace"):
             raise SystemExit(f"Smoke step did not complete. See {log}")
     shutil.copy2(project / "town.png", run / "edited-town.png")
+    for name in ("house.json", "house.png", "house.glb"):
+        shutil.copy2(project / name, run / name)
+    house = validate_glb(run / "house.glb")
+    if not house["valid"]:
+        raise SystemExit(house["errors"])
     asset = run / "edited-town.glb"
     shutil.copy2(project / "town.glb", asset)
     report = validate_glb(asset)

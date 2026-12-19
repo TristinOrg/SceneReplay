@@ -86,6 +86,8 @@ def run_document(args: argparse.Namespace) -> int:
         request["other"] = str(Path(args.other).resolve())
     if getattr(args, "argument", None):
         request["argument"] = args.argument
+    if args.command == "library-link":
+        request["asset"] = args.asset
     if args.command == "template":
         request.update(width=args.width, height=args.height, modelDepth=args.depth, rows=args.rows, bays=args.bays)
     if args.command == "scene-review":
@@ -105,7 +107,7 @@ def run_document(args: argparse.Namespace) -> int:
                        repair=args.repair, maxCorrection=args.max_correction)
     if args.command == "scene-relate":
         request.update(reference=args.reference, tolerance=args.tolerance)
-    if args.command in ("scene-query", "scene-history", "scene-recognize"):
+    if args.command in ("scene-query", "scene-history", "scene-recognize", "library-list"):
         request.update(offset=args.offset, limit=args.limit)
     (WORK / "request.json").write_text(json.dumps(request), encoding="utf-8")
     client = McpClient(args.instance)
@@ -288,6 +290,30 @@ def parser() -> argparse.ArgumentParser:
     cmd.add_argument("--resolution", type=int, default=384)
     cmd.add_argument("--ground-y", type=float, default=0)
     cmd.add_argument("--max-correction", type=float, default=0.25)
+    cmd.add_argument("-o", "--output")
+    cmd.set_defaults(handler=run_document)
+    cmd = commands.add_parser("library-add")
+    cmd.add_argument("source")
+    cmd.add_argument("--label", dest="argument", required=True)
+    cmd.add_argument("-o", "--output")
+    cmd.set_defaults(handler=run_document)
+    cmd = commands.add_parser("library-link")
+    cmd.add_argument("asset")
+    cmd.add_argument("--label", dest="argument", required=True)
+    cmd.add_argument("-o", "--output")
+    cmd.set_defaults(handler=run_document)
+    cmd = commands.add_parser("library-list")
+    cmd.add_argument("--filter", dest="argument")
+    cmd.add_argument("--offset", type=int, default=0)
+    cmd.add_argument("--limit", type=int, default=32)
+    cmd.add_argument("-o", "--output")
+    cmd.set_defaults(handler=run_document)
+    cmd = commands.add_parser("library-get")
+    cmd.add_argument("argument", metavar="id")
+    cmd.add_argument("-o", "--output")
+    cmd.set_defaults(handler=run_document)
+    cmd = commands.add_parser("library-place")
+    cmd.add_argument("argument", metavar="id")
     cmd.add_argument("-o", "--output")
     cmd.set_defaults(handler=run_document)
     create = commands.add_parser("scene-create", help="Create and select a new model from ShapeDefinition JSON")

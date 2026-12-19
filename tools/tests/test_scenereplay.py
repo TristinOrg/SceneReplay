@@ -94,6 +94,11 @@ class SceneReplayCliTests(unittest.TestCase):
                         "width": 0, "height": 8, "modelDepth": 0, "rows": 2, "bays": 0}),
                     (["scene-review", "check.png"], {"argument": str(Path("check.png").resolve()),
                         "passes": 0, "resolution": 384, "groundY": 0, "maxCorrection": 0.25}),
+                    (["library-add", "a.json", "--label", "Home"], {"source": str(Path("a.json").resolve()), "argument": "Home"}),
+                    (["library-link", "Assets/a.fbx", "--label", "A"], {"asset": "Assets/a.fbx", "argument": "A"}),
+                    (["library-list", "--filter", "A"], {"argument": "A", "offset": 0, "limit": 32}),
+                    (["library-get", "id"], {"argument": "id"}),
+                    (["library-place", "id"], {"argument": "id"}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),
