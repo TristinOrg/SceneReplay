@@ -45,7 +45,9 @@ namespace SceneReplay.Unity
         private static void Apply(AppearanceBinding binding)
         {
             Renderer renderer = binding.Renderer;
-            if (renderer == null)
+            // A retained surface owns the imported slots and UVs. Reapplying the generator
+            // palette during Undo, scene reload or activation would replace its first slot.
+            if (renderer == null || renderer.TryGetComponent<UnitySurfaceBinding>(out _))
                 return;
 
             renderer.sharedMaterial = binding.BaseMaterial;

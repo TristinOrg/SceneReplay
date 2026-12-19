@@ -167,6 +167,13 @@ namespace SceneReplay.Unity.Tests
                 Assert.AreSame(material,filter.GetComponent<MeshRenderer>().sharedMaterials[1]);
                 UnityEditor.Undo.PerformUndo();
                 Assert.AreSame(old,filter.sharedMesh);
+                var renderer=filter.GetComponent<MeshRenderer>();
+                CollectionAssert.AreEqual(new[]{material,material},renderer.sharedMaterials);
+                var manifest=rebuilt.GetComponentInChildren<UnityShapeAppearanceManifest>();
+                Assert.IsNotNull(manifest);
+                manifest.Apply();
+                CollectionAssert.AreEqual(new[]{material,material},renderer.sharedMaterials);
+                Assert.IsFalse(renderer.HasPropertyBlock());
             }
             finally { Object.DestroyImmediate(material); }
         }
