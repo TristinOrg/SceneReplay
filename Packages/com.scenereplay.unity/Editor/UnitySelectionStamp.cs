@@ -262,9 +262,11 @@ namespace SceneReplay.Unity.Editor
                     var shader = material == null ? null : material.shader;
                     if (First(material))
                     {
-                        Value(material.ComputeCRC());
                         First(shader);
+                        // Accessing an imported material's textures can initialize its shader properties.
+                        // Compute the checksum after this lazy initialization, including on the first preview.
                         foreach (int id in material.GetTexturePropertyNameIDs()) Image(material.GetTexture(id));
+                        Value(material.ComputeCRC());
                     }
                     if (!overrides) continue;
                     renderer.GetPropertyBlock(block);
