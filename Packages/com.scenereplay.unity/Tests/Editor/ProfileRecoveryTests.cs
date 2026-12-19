@@ -47,6 +47,51 @@ namespace SceneReplay.Unity.Tests
             source.triangles = cap.Reverse().Concat(cap.Select(i => i+6)).Concat(sides).ToArray();
         }
 
+        private void Vase()
+        {
+            var radii = new[] { 1f, 0.45f, 0.86f, 0.3f };
+            var rotation = Quaternion.Euler(15,28,37);
+            var vertices = new System.Collections.Generic.List<Vector3>();
+            var indices = new System.Collections.Generic.List<int>();
+            for (int j = 0; j < radii.Length; j++)
+            for (int k = 0; k < 12; k++)
+            {
+                float angle = k*Mathf.PI/6;
+                vertices.Add(rotation*new Vector3(Mathf.Cos(angle)*radii[j],j,Mathf.Sin(angle)*radii[j]));
+                int a = j*12+k, b = j*12+(k+1)%12;
+                if (j < 3) indices.AddRange(new[] { b,a,a+12,b,a+12,b+12 });
+                if (j == 0) indices.AddRange(new[] {48,a,b,49,b+36,a+36});
+            }
+            vertices.Add(Vector3.zero);
+            vertices.Add(rotation*Vector3.up*3);
+            source.vertices = vertices.ToArray();
+            source.triangles = indices.ToArray();
+        }
+
+        [Test]
+        public void TiltedVaseRecoversFourRadiiAndPhase()
+        {
+            Vase();
+            var fit = UnityPrimitiveFit.Run(root,report:true)["parts"][0];
+            Assert.AreEqual("lowpoly/lathe-profile",(string)fit["type"],fit.ToString());
+            Assert.AreEqual(4,(int)fit["points"]);
+            Assert.AreEqual(12,(int)fit["parameters"]["radialSegments"]);
+            rebuilt = UnitySceneAssets.Create(UnityPrimitiveFit.Run(root).ToString());
+            var filter = rebuilt.GetComponentInChildren<MeshFilter>();
+            var points = filter.sharedMesh.vertices.Select(filter.transform.TransformPoint).ToArray();
+            foreach (var p in source.vertices) Assert.Less(points.Min(v => (p-v).magnitude),0.0001f);
+        }
+
+        [Test]
+        public void IrregularRingIsNotSilentlyRevolved()
+        {
+            Vase();
+            var points = source.vertices;
+            points[15] += Vector3.right*0.2f;
+            source.vertices = points;
+            Assert.AreEqual(1,(int)UnityPrimitiveFit.Run(root,report:true)["rejected"]);
+        }
+
         [Test]
         public void RotatedConcavePrismRecoversOutlineAndDepth()
         {

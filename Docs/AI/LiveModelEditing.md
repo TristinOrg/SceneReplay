@@ -251,3 +251,5 @@ Use `scene-persist` after splitting or editing to store temporary meshes in a ne
 ## Recover profiles
 
 For closed shapes outside the primitive fit thresholds, scene-fit-report and scene-reconstruct also test for straight extrusions. Two matching planar caps must have a single outline of 3–128 corners and a matching side strip. Concave footprints and tilted axes are supported. Parameters use mesh-local units. Holes and unmatched boundaries do not qualify.
+
+Recovery also checks capped surfaces of revolution with 2–128 rings, each sharing 6–64 uniformly spaced samples and a common angular phase. It estimates the axis from principal directions and cap normals, checks strip connectivity and recovers the radius/height profile and radialSegments. Irregular or twisted rings are not accepted as lathes.

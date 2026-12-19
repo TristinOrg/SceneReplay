@@ -122,7 +122,8 @@ namespace SceneReplay.Unity.Editor
             {
                 var fit = Fit(scan, part, out bool closed);
                 bool ok = closed && fit != null && fit.Rms <= 0.035f && fit.Max <= 0.10f && fit.VolumeError <= 0.12f;
-                var profile = closed && !ok ? UnityProfileRecovery.Extrusion(scan,part) : null;
+                var profile = closed && !ok ? UnityProfileRecovery.Lathe(scan,part) ??
+                    UnityProfileRecovery.Extrusion(scan,part) : null;
                 if (profile != null)
                 {
                     rows.Add(new JObject { ["id"] = part.Id, ["role"] = part.Role, ["closed"] = true,

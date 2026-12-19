@@ -8,6 +8,87 @@ namespace SceneReplay.Unity.Editor
 {
     internal static class UnityProfileRecovery
     {
+        // Resolve the axis from cap normals, then verify every ring, angular sample and strip.
+        internal static ShapeNode Lathe(UnityMeshRegions scan, Part part)
+        {
+            if (part.Faces.Count > 16384) return null;
+            var verts = scan.Points;
+            var points = part.Vertices.Select(i => verts[i]).Distinct().ToArray();
+            float eps = part.Box.size.magnitude*1e-5f;
+            var axes = new List<Vector3> { Vector3.up, Vector3.right, Vector3.forward };
+            var normals = part.Faces.Select(f => Vector3.Cross(verts[f.b]-verts[f.a],verts[f.c]-verts[f.a]))
+                .Select(n => n/n.magnitude).GroupBy(n => Vector3Int.RoundToInt(n*1000)).OrderByDescending(g => g.Count());
+            foreach (var g in normals.Take(16))
+                if (axes.All(a => Mathf.Abs(Vector3.Dot(g.First(),a)) < 0.999999f)) axes.Add(g.First());
+            foreach (var axis in axes)
+            {
+                var rings = new List<List<Vector3>>();
+                foreach (var p in points.OrderBy(v => Vector3.Dot(v,axis)))
+                {
+                    if (rings.Count == 0 || Vector3.Dot(p-rings.Last()[0],axis) > eps)
+                        rings.Add(new List<Vector3>());
+                    rings.Last().Add(p);
+                    if (rings.Count > 128) break;
+                }
+                if (rings.Count < 2 || rings.Count > 128) continue;
+                int segments = rings.Max(r => r.Count);
+                if (segments < 6 || segments > 65) continue;
+                var origin = rings[0].Aggregate(Vector3.zero,(a,b) => a+b)/rings[0].Count;
+                var radial = rings[0].OrderByDescending(v => (v-origin).sqrMagnitude).First()-origin;
+                if (radial.magnitude < eps) continue;
+                var rotation = Quaternion.LookRotation(Vector3.Cross(radial,axis),axis);
+                var inv = Quaternion.Inverse(rotation);
+                var profile = new List<ForgeVector2>();
+                var indices = new Dictionary<Vector3,(int ring,int segment)>();
+                bool valid = true;
+                int count = 0;
+                for (int i = 0; i < rings.Count && valid; i++)
+                {
+                    var ring = rings[i];
+                    float height = Vector3.Dot(ring[0]-origin,axis);
+                    var rim = ring.Where(p => (p-origin-axis*height).magnitude > eps).ToArray();
+                    if (i == 0) count = rim.Length;
+                    if (count < 6 || count > 64 || rim.Length != count ||
+                        (ring.Count != count && i != 0 && i != rings.Count-1)) { valid = false; break; }
+                    float radius = (rim[0]-origin-axis*height).magnitude;
+                    var seen = new HashSet<int>();
+                    foreach (var p in ring)
+                    {
+                        var v = inv*(p-origin);
+                        if (new Vector2(v.x,v.z).magnitude <= eps) { indices[p] = (i,-1); continue; }
+                        int k = (Mathf.RoundToInt(Mathf.Atan2(v.z,v.x)*count/(2*Mathf.PI))+count)%count;
+                        float angle = k*2*Mathf.PI/count;
+                        if (!seen.Add(k) || (v-new Vector3(radius*Mathf.Cos(angle),height,radius*Mathf.Sin(angle))).magnitude > eps)
+                        { valid = false; break; }
+                        indices[p] = (i,k);
+                    }
+                    profile.Add(new(radius,height));
+                }
+                if (!valid) continue;
+                bool Link((int ring,int segment) a,(int ring,int segment) b)
+                {
+                    if (a.ring == b.ring && (a.ring == 0 || a.ring == rings.Count-1)) return true;
+                    int diff = Math.Abs(a.segment-b.segment);
+                    return Math.Abs(a.ring-b.ring) <= 1 && a.segment >= 0 && b.segment >= 0 &&
+                        (diff <= 1 || diff == count-1);
+                }
+                foreach (var f in part.Faces)
+                {
+                    var a = indices[verts[f.a]]; var b = indices[verts[f.b]]; var c = indices[verts[f.c]];
+                    if (!Link(a,b) || !Link(b,c) || !Link(c,a)) { valid = false; break; }
+                }
+                if (!valid) continue;
+                var node = new ShapeNode(part.Id,part.Role,"lowpoly/lathe-profile");
+                node.Transform.Position = new(origin.x,origin.y,origin.z);
+                var e = rotation.eulerAngles;
+                node.Transform.EulerAngles = new(e.x,e.y,e.z);
+                node.Parameters["radialSegments"] = count;
+                foreach (var point in profile) node.Profile.Add(point);
+                return node;
+            }
+            return null;
+        }
+
         // A prism has two matching planar cap boundaries and one quad strip per boundary edge.
         internal static ShapeNode Extrusion(UnityMeshRegions scan, Part part)
         {
