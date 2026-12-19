@@ -6,6 +6,9 @@ All notable repository-level changes are documented here. Package-specific detai
 
 ### Added
 
+- Static FBX recovery for capped and polar surfaces, stepped sections, offset shafts and bent tubes with measured ends.
+- Agent goals `latheRadius` and `tubeRadius` with full profile readback, plus per-asset displacement and undo checks.
+
 - Selection-aware static FBX editing with mechanical feature discovery, repeat and assembly evidence, geometric goals and follow-up commands.
 - Full-goal previews, source change detection, dimension and preservation checks, reusable recipes and batch rollback.
 - Sampled profile cages for beveled parts and per-asset measured edit and undo checks.
@@ -16,6 +19,10 @@ All notable repository-level changes are documented here. Package-specific detai
 - Reversible semantic patch transactions that return an inverse patch for undoing AI edits.
 - GLB 2.0 structural validation with optional external validator execution and machine-readable reports.
 - Auditable FBX/USD converter profiles that pin tool identity, version, license, formats, and command.
+
+### Fixed
+
+- Preserve imported material slots during hybrid undo and reload. Reject stale surface bindings and discontinuous sweep frame changes.
 
 ### Removed
 

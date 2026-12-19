@@ -28,6 +28,8 @@ The following stages target editable static Unity hierarchies and FBX assets. Th
 | P10-01 through P10-03 | Full goal preview, single-use tickets, stale state rejection and postconditions | Check model and asset changes, world lengths and protected subtrees. Roll back all changes on failure |
 | P11-01 through P11-03 | Versioned recipes, isolated per-selection trials and optional atomic batches | Re-evaluate roles on another model, compare accepted and committed counts and verify one native Undo |
 | P12-01 through P12-02 | Recover sampled beveled sections, run live integration and publish a repeatable acceptance command | Run `python tools/verify_modeling.py --help` for inputs. Test the pinned provider and local assets without redistributing them |
+| P13-01 through P13-06 | Recover source-bound radial samples, capped and polar surfaces, stepped sections, offset shafts and swept handles | Check face orientation, channel layout, displacement and exact restoration on imported regions |
+| P13-07 through P13-14 | Preserve materials, guard edits, add whole-profile goals, validate native tickets and enforce asset-level coverage | Exercise the local lamp and turntable via MCP. Require at least 61% verified industrial coverage and per-asset limits |
 
 The stopping criterion is a verified and reversible editor workflow for this bounded set of model classes. Record unsupported regions and report source-triangle coverage separately from visual fidelity. Future expansion should be driven by failing representative models or measured workflow gaps. Assembly suggestions require mechanical review. No claim of arbitrary CAD or skinned-mesh reconstruction is made.
 
