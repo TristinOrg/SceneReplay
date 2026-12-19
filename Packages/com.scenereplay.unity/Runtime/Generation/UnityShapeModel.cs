@@ -61,7 +61,8 @@ namespace SceneReplay.Unity
             parentIdsById = null;
         }
 
-        internal bool TryGetTransform(string nodeId, out Transform target)
+        /// <summary>Resolves a stable binding without allocating a motion target wrapper.</summary>
+        public bool TryGetTransform(string nodeId, out Transform target)
         {
             EnsureLookup();
             return targetsById.TryGetValue(nodeId, out target);

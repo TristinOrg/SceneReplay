@@ -18,6 +18,51 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void PreviewWritesOnlySelectedFieldsAndSupportsNativeUndoRedo()
+        {
+            ShapeNode root = new("root", "Root", ShapeTypes.Group);
+            root.Add(new ShapeNode("part", "Part", TestGenerator.Type));
+            generatedRoot = new UnityShapeModelGenerator(new IUnityShapeGenerator[] { new CubeGenerator() })
+                .Generate(new ShapeDefinition("Test", root));
+            var child = generatedRoot.transform.GetChild(0);
+            var mesh = child.GetComponent<MeshFilter>().sharedMesh;
+            ShapePatchDocument patch = new();
+            patch.Operations.Add(new() { Kind = ShapePatchOperationKind.UpdateNode, NodeId = "part",
+                Update = new ShapeNodeUpdate { Name = "Edited" } });
+            var plan = new SceneReplay.Unity.Editor.UnityModelEdit(generatedRoot, patch);
+            Assert.AreEqual("Part", child.name);
+            child.localPosition = Vector3.up;
+            plan.Apply();
+            Assert.AreEqual("Edited", child.name);
+            UnityEditor.Undo.PerformUndo();
+            Assert.AreEqual("Part", child.name);
+            UnityEditor.Undo.PerformRedo();
+            Assert.AreEqual("Edited", child.name);
+            Assert.AreEqual(Vector3.up, child.localPosition);
+            Assert.AreSame(mesh, child.GetComponent<MeshFilter>().sharedMesh);
+        }
+
+        [Test]
+        public void StaleTransformAbortsEveryWriteBeforeChangingTheScene()
+        {
+            generatedRoot = new GameObject("Root");
+            Transform child = new GameObject("Part").transform;
+            child.SetParent(generatedRoot.transform);
+            ShapePatchDocument patch = new();
+            patch.Operations.Add(new() { Kind = ShapePatchOperationKind.UpdateNode,
+                NodeId = $"unity:{child.GetInstanceID()}", Update = new ShapeNodeUpdate { Name = "Edited" } });
+            patch.Operations.Add(new() { Kind = ShapePatchOperationKind.UpdateNode,
+                NodeId = $"unity:{generatedRoot.transform.GetInstanceID()}",
+                Update = new ShapeNodeUpdate { Transform = new ShapeTransform { Position = new(3, 0, 0) } } });
+            var plan = new SceneReplay.Unity.Editor.UnityModelEdit(generatedRoot, patch);
+            Assert.AreEqual(2, plan.AffectedTransformCount);
+            generatedRoot.transform.localScale = Vector3.one * 2;
+            Assert.Throws<System.InvalidOperationException>(plan.Apply);
+            Assert.AreEqual("Part", child.name);
+            Assert.AreEqual(Vector3.zero, generatedRoot.transform.localPosition);
+        }
+
+        [Test]
         public void BudgetFailureRemovesPartialHierarchy()
         {
             generatedRoot = new GameObject("Host");
