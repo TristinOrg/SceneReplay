@@ -33,6 +33,8 @@ namespace SceneReplay.Unity.Editor
             Undo.RegisterCreatedObjectUndo(mesh,"Transfer surface");
             var inv = local.inverse;
             mesh.vertices = part.Vertices.Select(i => inv.MultiplyPoint3x4(scan.Points[i])).ToArray();
+            var colors = scan.Mesh.colors;
+            if (colors.Length>0) mesh.colors = part.Vertices.Select(i=>colors[i]).ToArray();
             var normals = scan.Mesh.normals;
             if (normals.Length > 0) mesh.normals = part.Vertices.Select(i => local.transpose.MultiplyVector(normals[i]).normalized).ToArray();
             var tangents = scan.Mesh.tangents;

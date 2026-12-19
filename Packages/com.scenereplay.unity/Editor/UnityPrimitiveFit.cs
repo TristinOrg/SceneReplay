@@ -136,7 +136,38 @@ namespace SceneReplay.Unity.Editor
                     ["type"] = fit?.Type, ["rms"] = fit?.Rms, ["max"] = fit?.Max, ["volumeError"] = fit?.VolumeError,
                     ["yaw"] = fit?.Angle, ["size"] = fit == null ? null : UnityMeshRegions.Vec(fit.Size) });
                 var row = (JObject)rows.Last;
-                if (!closed) { row["decision"] = "open or inconsistent topology"; rejected++; continue; }
+                if (!closed)
+                {
+                    row["decision"] = "open or inconsistent topology";
+                    var shell = budget>0 ? UnityOpenLathe.Recover(scan,part) : null;
+                    if (shell!=null)
+                    {
+                        budget--;
+                        try
+                        {
+                            if (UnityHybridRecovery.CanTransfer(shell,scan,part))
+                            {
+                                Decorate(shell,part);
+                                group.Add(shell);
+                                row["openShell"]=true;
+                                row["type"]=shell.Type;
+                                row["parameters"]=JObject.FromObject(shell.Parameters);
+                                row["points"]=shell.Profile.Count;
+                                row["accepted"]=true;
+                                row["decision"]="oriented annular strips with verified vertex correspondence";
+                                foreach (string key in new[] { "rms","max","volumeError","yaw","size" }) row.Remove(key);
+                                continue;
+                            }
+                        }
+                        catch (Exception e) when (e is ArgumentException || e is InvalidOperationException ||
+                            e is ShapeValidationException || e is UnityShapeGenerationException)
+                        {
+                            row["decision"]=e.Message;
+                        }
+                    }
+                    rejected++;
+                    continue;
+                }
                 ShapeNode node = null;
                 if (ok)
                 {

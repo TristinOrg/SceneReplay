@@ -19,7 +19,7 @@ namespace SceneReplay.Unity.Editor
             internal string Id;
         }
 
-        private static bool CanTransfer(ShapeNode node,UnityMeshRegions scan,UnityMeshRegions.Region part)
+        internal static bool CanTransfer(ShapeNode node,UnityMeshRegions scan,UnityMeshRegions.Region part)
         {
             var definition = new ShapeDefinition("Correspondence",node);
             var compiler = ShapeAutomationCatalogRegistry.GetModelCompilers().FirstOrDefault(c => c.CanCompile(definition));
@@ -91,12 +91,12 @@ namespace SceneReplay.Unity.Editor
                     row["id"] = id;
                     int slot = part.Faces[0].slot;
                     var material = slot < slots.Length ? slots[slot] : null;
-                    bool detailed = part.Faces.Any(f => f.slot != slot) ||
+                    bool detailed = row["openShell"] != null || part.Faces.Any(f => f.slot != slot) ||
                         (material != null && material.GetTexturePropertyNames().Any(n => material.GetTexture(n) != null));
                     bool accurate = row["max"] == null || row["max"].Type == JTokenType.Null ||
                         ((float)row["max"] <= 0.01f && (float)row["volumeError"] <= 0.03f);
-                    if (accurate && !mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color) &&
-                        nodes.TryGetValue(part.Id,out var node) && (!detailed || CanTransfer(node,scan,part)))
+                    if (accurate && (row["openShell"] != null || !mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color)) &&
+                        nodes.TryGetValue(part.Id,out var node) && (!detailed || row["openShell"] != null || CanTransfer(node,scan,part)))
                     {
                         node.Id = id;
                         group.Add(node);
