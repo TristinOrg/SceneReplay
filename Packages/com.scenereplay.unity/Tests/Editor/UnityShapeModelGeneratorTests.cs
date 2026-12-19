@@ -17,6 +17,34 @@ namespace SceneReplay.Unity.Tests
                 Object.DestroyImmediate(generatedRoot);
         }
 
+        [System.Serializable]
+        private class PreviewResult { public string ticket = ""; }
+
+        [Test]
+        public void PreviewRequiresOriginalSelectionAndRejectsReplayAndPartialTransforms()
+        {
+            generatedRoot = new GameObject("Root");
+            var part = new GameObject("Arm");
+            part.transform.SetParent(generatedRoot.transform);
+            ShapePatchDocument patch = new();
+            patch.Operations.Add(new() { Kind = ShapePatchOperationKind.UpdateNode,
+                NodeId = $"unity:{part.transform.GetInstanceID()}",
+                Update = new ShapeNodeUpdate { Name = "Forearm", Transform = new ShapeTransform { Position = new(3, 2, 1) } } });
+            string json = new ShapeJsonSerializer().Serialize(patch);
+            string preview = SceneReplay.Unity.Editor.UnityEditPreview.Preview(generatedRoot, json);
+            string token = JsonUtility.FromJson<PreviewResult>(preview).ticket;
+            Assert.IsNotEmpty(token);
+            Assert.AreEqual("Arm", part.name);
+            Assert.Throws<System.InvalidOperationException>(() => SceneReplay.Unity.Editor.UnityEditPreview.Apply(part, token));
+            Assert.AreEqual(1, SceneReplay.Unity.Editor.UnityEditPreview.Apply(generatedRoot, token));
+            Assert.AreEqual("Forearm", part.name);
+            Assert.AreEqual(new Vector3(3, 2, 1), part.transform.localPosition);
+            Assert.Throws<System.InvalidOperationException>(() =>
+                SceneReplay.Unity.Editor.UnityEditPreview.Apply(generatedRoot, token));
+            Assert.Throws<System.ArgumentException>(() =>
+                SceneReplay.Unity.Editor.UnityEditPreview.Preview(generatedRoot, json.Replace("scale", "typo")));
+        }
+
         [Test]
         public void QueryFiltersStableBindingsAndPaginatesInactiveMeshes()
         {

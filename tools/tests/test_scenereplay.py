@@ -60,9 +60,22 @@ class SceneReplayCliTests(unittest.TestCase):
         for command in (
             "validate", "diff", "patch", "quality", "inventory", "game",
             "plan", "step", "export-glb", "validate-glb", "export-external", "discover",
-            "repository", "verify"
+            "repository", "verify", "scene-query", "scene-preview", "scene-apply"
         ):
             self.assertIn(command, help_text)
+
+    def test_scene_preview_and_apply_use_distinct_request_types(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            source = work / "changes.json"
+            with patch.object(scenereplay, "WORK", work), patch.object(
+                scenereplay, "McpClient", FakeDocumentClient
+            ), redirect_stdout(StringIO()):
+                for command, value, field in (("scene-preview", str(source), "source"), ("scene-apply", "abc", "argument")):
+                    args = scenereplay.parser().parse_args([command, value])
+                    self.assertEqual(args.handler(args), 0)
+                    request = json.loads((work / "request.json").read_text(encoding="utf-8"))
+                    self.assertEqual(request, {"command": command, field: value})
 
     def test_scene_query_forwards_filter_and_page(self):
         with tempfile.TemporaryDirectory() as directory:

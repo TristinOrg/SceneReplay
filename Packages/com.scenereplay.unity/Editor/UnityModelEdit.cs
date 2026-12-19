@@ -59,7 +59,7 @@ namespace SceneReplay.Unity.Editor
                 throw new InvalidOperationException("shape.scene.required: use a loaded scene instance in Edit Mode.");
         }
 
-        private static Transform Resolve(GameObject root, UnityShapeModel model, string id)
+        internal static Transform Resolve(GameObject root, UnityShapeModel model, string id)
         {
             Transform target = null;
             if (model != null) model.TryGetTransform(id, out target);

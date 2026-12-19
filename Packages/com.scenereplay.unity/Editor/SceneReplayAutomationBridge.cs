@@ -44,6 +44,13 @@ namespace SceneReplay.Unity.Editor
             ShapeJsonSerializer serializer = new();
             switch (request.Command)
             {
+                case "scene-preview":
+                    return Result(true, JToken.Parse(UnityEditPreview.Preview(Selection.activeGameObject, Read(request.Source))));
+                case "scene-apply":
+                    return Result(true, new JObject
+                    {
+                        ["changed"] = UnityEditPreview.Apply(Selection.activeGameObject, request.Argument)
+                    });
                 case "scene-query":
                     return Result(true, JToken.Parse(UnityModelInventory.Query(Selection.activeGameObject,
                         request.Argument, request.Offset, request.Limit)));
