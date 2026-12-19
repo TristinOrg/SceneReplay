@@ -82,11 +82,11 @@ async def exercise(project, env, server):
                 await client.initialize()
                 for _ in range(12):
                     names = sorted(t.name for t in (await client.list_tools()).tools if t.name.startswith("scenereplay_"))
-                    if len(names) >= 19:
+                    if len(names) >= 20:
                         break
                     await asyncio.sleep(1)
                 print("Native tools", names, flush=True)
-                if len(names) < 19:
+                if len(names) < 20:
                     raise RuntimeError("Missing native tools")
 
                 called = set()
@@ -166,8 +166,14 @@ async def exercise(project, env, server):
                     raise RuntimeError("Expected a single merged mesh")
                 for label in ("before", "after"):
                     if label == "after":
-                        chair = await call("model", instruction="把椅子加宽20%，保持腿部比例")
-                        if not chair["accepted"] or chair["steps"][0]["moves"] != 4:
+                        instruction = "把椅子加宽20%，保持腿部比例，再把靠背加高10%"
+                        plan = await call("plan", instruction=instruction)
+                        if len(plan["steps"]) != 2 or not plan["hybrid"]:
+                            raise RuntimeError(str(plan))
+                        chair = await call("model", instruction=instruction)
+                        print("Attempts", chair["attempts"], flush=True)
+                        if (not chair["accepted"] or chair["steps"][0]["moves"] != 4
+                                or chair["attempts"][-1]["strategy"] != "support"):
                             raise RuntimeError(str(chair))
                         print("Chair", chair["steps"], chair["silhouetteIoU"], flush=True)
                     view = await call("review")

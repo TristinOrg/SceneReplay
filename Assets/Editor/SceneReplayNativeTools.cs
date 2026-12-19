@@ -48,12 +48,25 @@ namespace SceneReplay.Integration.Editor
         public static object HandleCommand(JObject input) => NativeRequest.Run(UnityParameterGraph.Infer);
     }
 
-    [McpForUnityTool("scenereplay_model", Description = "Apply one linked furniture edit with Undo. Examples: chair wider 20%, tabletop deeper 10%, 把椅子加宽20%，保持腿部比例. Creates a hybrid copy of native inputs.")]
+    [McpForUnityTool("scenereplay_plan", Description = "Parse up to six bilingual modeling steps without changing the scene. Target resolution occurs on execution.")]
+    public static class SceneReplayPlan
+    {
+        public class Parameters
+        {
+            [ToolParameter("Instruction such as make the chair 20% wider and then set the backrest height to 42cm")]
+            public string instruction { get; set; }
+        }
+
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnitySemanticModeling.Plan(root,NativeRequest.Text(input,"instruction")));
+    }
+
+    [McpForUnityTool("scenereplay_model", Description = "Execute up to six linked modeling actions with rollback and retry. Examples: chair wider 20% then backrest taller 10%, #m0.r0 wider 5%, set #a:topWidth to 1.2, 把墙加高20厘米. Native inputs create a hybrid copy.")]
     public static class SceneReplayModel
     {
         public class Parameters
         {
-            [ToolParameter("Bilingual percentage resize instruction for chair, seat, backrest or tabletop")]
+            [ToolParameter("Bilingual modeling instruction. Use scenereplay_plan to inspect the actions first.")]
             public string instruction { get; set; }
         }
 

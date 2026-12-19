@@ -74,6 +74,25 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void NaturalParameterEditsFollowGraphAndRollbackConflictingCommands()
+        {
+            var model=root.GetComponent<UnityShapeModel>();
+            model.TryGetTransform("b",out var b);
+            model.TryGetTransform("c",out var c);
+            b.localPosition=Vector3.left*2;
+            c.localPosition=Vector3.right*2;
+            Install();
+            Assert.Throws<ArgumentException>(()=>UnitySemanticModeling.Run(root,
+                "set #a:topWidth to 0.9 then set #b:topWidth to 0.5"));
+            Assert.AreEqual(0.5f,Depth(),0.0001f);
+            var result=UnitySemanticModeling.Run(root,"将#a的topWidth设为0.9");
+            Assert.IsTrue((bool)result["accepted"],result.ToString());
+            Assert.AreEqual(0.55f,Depth(),0.0001f);
+            Undo.PerformUndo();
+            Assert.AreEqual(0.5f,Depth(),0.0001f);
+        }
+
+        [Test]
         public void VirtualAlternativesOnlyStageWinnerAndRespectWorstView()
         {
             Install();

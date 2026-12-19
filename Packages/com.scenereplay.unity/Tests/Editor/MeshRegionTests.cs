@@ -163,6 +163,44 @@ namespace SceneReplay.Unity.Tests
             finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
         }
 
+        [TestCase("把这张椅子加宽20%，保持腿部比例，再把靠背高度设为132厘米")]
+        [TestCase("make the chair 20% wider and then set the backrest height to 132cm")]
+        [TestCase("chair wider by 20% then backrest taller 120mm")]
+        public void BilingualCompositionExecutesInOrderWithOneUndo(string text)
+        {
+            Chair();
+            int before=root.scene.rootCount;
+            var plan=UnitySemanticModeling.Plan(root,text);
+            Assert.AreEqual(2,plan["steps"].Count());
+            Assert.AreEqual(before,root.scene.rootCount);
+            var result=UnitySemanticModeling.Run(root,text);
+            var copy=Selection.activeGameObject;
+            try
+            {
+                Assert.IsTrue((bool)result["accepted"],result.ToString());
+                Assert.AreEqual(2,(int)result["requestedSteps"]);
+                var parts=copy.GetComponentsInChildren<MeshRenderer>().Select(r=>r.bounds).ToArray();
+                Assert.AreEqual(1.32f,parts.Max(p=>p.size.y),0.0001f);
+                Assert.AreEqual(2.4f,parts.Max(p=>p.size.x),0.0001f);
+                Undo.PerformUndo();
+                Assert.AreEqual(before,root.scene.rootCount);
+            }
+            finally { if (copy!=null && copy!=root) Object.DestroyImmediate(copy); }
+        }
+
+        [TestCase("把椅子加宽10%，再把墙加高1米")]
+        [TestCase("chair wider 10% then unknown operation")]
+        [TestCase("chair wider 150%")]
+        public void BadCompositionDoesNotLeavePartialHybrid(string text)
+        {
+            Chair();
+            Selection.activeGameObject=root;
+            int count=root.scene.rootCount;
+            Assert.Throws<ArgumentException>(()=>UnitySemanticModeling.Run(root,text));
+            Assert.AreEqual(count,root.scene.rootCount);
+            Assert.AreSame(root,Selection.activeGameObject);
+        }
+
         [Test]
         public void HeightGoalRetriesFromGroundAndUndoesBothAttemptsTogether()
         {

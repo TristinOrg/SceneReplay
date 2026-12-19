@@ -1,7 +1,5 @@
 using System;
-using System.Globalization;
 using System.Linq;
-using System.Text.RegularExpressions;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
 
@@ -10,31 +8,17 @@ namespace SceneReplay.Unity.Editor
     /// <summary>Translate bounded intent into a verified assembly edit, without accepting arbitrary code.</summary>
     public static class UnitySemanticModeling
     {
-        public static JObject Run(GameObject root,string instruction)
+        public static JObject Plan(GameObject root,string instruction)
         {
             UnityModelEdit.RequireScene(root);
-            if (string.IsNullOrWhiteSpace(instruction) || instruction.Length>256)
-                throw new ArgumentException("Supply one short modeling instruction.");
-            var text = Regex.Replace(instruction.ToLowerInvariant(),@"\s+","");
-            var match = Regex.Match(text,@"^(?:把|将|scale)?(?:这张|这个)?(椅子|座面|椅面|桌面|靠背|chair|seat|tabletop|backrest)(加宽|缩窄|加深|加高|wider|narrower|deeper|taller)([0-9]+(?:\.[0-9]+)?)%(?:，保持腿部比例)?$");
-            if (!match.Success) throw new ArgumentException("Try 把椅子加宽20%，保持腿部比例 or tabletop deeper 10%.");
-            string part = match.Groups[1].Value, action = match.Groups[2].Value;
-            float amount = float.Parse(match.Groups[3].Value,CultureInfo.InvariantCulture);
-            if (!float.IsFinite(amount) || amount < 0.1f || amount > 50)
-                throw new ArgumentException("Use 0.1–50 percent.");
-            string role = part switch
-            {
-                "桌面" or "tabletop" => "furniture.top",
-                "靠背" or "backrest" => "furniture.back",
-                _ => "furniture.seat"
-            };
-            int axis = action switch { "加高" or "taller" => 1, "加深" or "deeper" => 2, _ => 0 };
-            bool chair = part is "椅子" or "chair";
-            if (chair && axis == 1) throw new ArgumentException("Choose seat or backrest height explicitly.");
-            var resize = new JObject { ["role"]=role, ["axis"]=axis, ["includeBack"]=chair && axis==0,
-                ["factor"]=1+(action is "缩窄" or "narrower" ? -amount : amount)/100 };
-            return Execute(root,new JArray(new JObject { ["resize"]=resize }));
+            var steps=UnityModelLanguage.Compile(instruction);
+            var model=root.GetComponent<UnityShapeModel>();
+            return new JObject { ["steps"]=steps, ["hybrid"]=model==null || model.IsImported,
+                ["minSilhouetteIoU"]=0.5, ["maxAttempts"]=3 };
         }
+
+        public static JObject Run(GameObject root,string instruction) =>
+            Execute(root,(JArray)Plan(root,instruction)["steps"]);
 
         // Every candidate preserves the requested final dimensions and the same visual threshold.
         // UnityModelTask owns rollback, including the copied hierarchy, between attempts.
@@ -100,19 +84,33 @@ namespace SceneReplay.Unity.Editor
         {
             var model = root.GetComponent<UnityShapeModel>() ?? throw new ArgumentException("Reconstruct the model first.");
             int axis = (int)request["axis"];
-            float factor = (float)request["factor"];
-            if (axis<0 || axis>2 || !float.IsFinite(factor) || factor<0.5f || factor>1.5f || factor==1)
-                throw new ArgumentException("Invalid resize.");
+            float factor = (float?)request["factor"] ?? 0;
+            if (axis<0 || axis>2 || new[] { "factor","delta","length" }.Count(k=>request[k]!=null)!=1)
+                throw new ArgumentException("Choose one resize mode.");
             var assembly = JObject.Parse(UnityAssembly.Infer(root,proportional:true));
             var patch = new ShapePatchDocument();
             var scaled = new JArray();
             string Add(string role)
             {
-                var matches = model.EnumerateSemantics().Where(p => !string.IsNullOrEmpty(role) &&
-                    (p.Value.RoleOverride ?? p.Value.ColorRole)==role && p.Key.TryGetComponent<MeshRenderer>(out _)).ToArray();
+                string node = scaled.Count==0 ? (string)request["nodeId"] : null;
+                var matches = model.EnumerateSemantics().Where(p => p.Key.TryGetComponent<MeshRenderer>(out _) &&
+                    (node!=null ? model.TryGetNodeId(p.Key,out string key) && key==node :
+                        !string.IsNullOrEmpty(role) && (p.Value.RoleOverride==role ||
+                        string.IsNullOrEmpty(p.Value.RoleOverride) && (p.Value.ColorRole==role ||
+                        UnityPartRecognition.Identify(p.Key,p.Value).Role==role)))).ToArray();
                 if (matches.Length!=1 || !model.TryGetNodeId(matches[0].Key,out string id))
                     throw new ArgumentException("Expected one "+role+", found "+matches.Length);
                 var t = matches[0].Key;
+                var renderer=t.GetComponent<MeshRenderer>();
+                if (!renderer.enabled || !t.gameObject.activeInHierarchy)
+                    throw new ArgumentException("Resize active parts only.");
+                if (scaled.Count==0 && request["factor"]==null)
+                {
+                    float current=renderer.bounds.size[axis];
+                    factor=request["length"]!=null ? (float)request["length"]/current : 1+(float)request["delta"]/current;
+                }
+                if (!float.IsFinite(factor) || factor<0.5f || factor>1.5f || factor==1)
+                    throw new ArgumentException("Each resize must change the span by at most 50%.");
                 if (t.GetComponentsInChildren<Renderer>(true).Length!=1)
                     throw new ArgumentException("Resize leaf parts only.");
                 var scale = t.localScale;
@@ -134,10 +132,11 @@ namespace SceneReplay.Unity.Editor
             }
             string anchor = Add((string)request["role"]);
             if ((bool?)request["includeBack"]==true) Add("furniture.back");
-            if (!assembly["links"].Any(l => (string)l["a"]==anchor || (string)l["b"]==anchor))
+            bool attached=assembly["links"].Any(l => (string)l["a"]==anchor || (string)l["b"]==anchor);
+            if (!attached && (bool?)request["includeBack"]==true)
                 throw new ArgumentException("No supporting contacts for this role.");
             new UnityModelEdit(root,patch).Apply();
-            string fixedId=(bool?)request["supportAnchor"]==true ? null : anchor;
+            string fixedId=!attached || (bool?)request["supportAnchor"]==true ? null : anchor;
             var fit = JObject.Parse(UnityAssembly.Fit(root,assembly.ToString(),fixedId));
             int moves = (int)fit["moves"];
             if (moves>0) UnityEditPreview.Apply(root,(string)fit["preview"]["ticket"]);

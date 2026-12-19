@@ -174,6 +174,10 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityMeshRegions.Inspect(Selection.activeGameObject, request.Argument, curvature:true));
                 case "scene-stitch":
                     return Result(true, UnitySeamRepair.Preview(Selection.activeGameObject,Read(request.Source)));
+                case "scene-intent":
+                    return Result(true, UnitySemanticModeling.Plan(Selection.activeGameObject,request.Argument));
+                case "scene-model":
+                    return Result(true, UnitySemanticModeling.Run(Selection.activeGameObject,request.Argument));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));
