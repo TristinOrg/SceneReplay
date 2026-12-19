@@ -2,13 +2,22 @@ import argparse
 import unittest
 from pathlib import Path
 
-from tools.benchmark_fbx import INDUSTRIAL, asset_floor, evaluate, ratio, sample_groups
+from tools.benchmark_fbx import INDUSTRIAL, asset_floor, asset_limit, evaluate, ratio, sample_groups
 
 
 def result(name, fitted, residual, output, worst=1):
     return dict(name=name, triangles=fitted + residual, outputTriangles=output,
                 algorithms={"lowpoly/cube": fitted}, reasons={"fit or topology": residual},
                 views=[1, 1, worst, 1])
+
+
+def measured(name):
+    check = dict(id="m0.r0", type="lowpoly/lathe-profile", method="polar-caps",
+                 sourceTriangles=60, outputTriangles=90, movedTriangles=80,
+                 maxDisplacement=0.01, minAreaRatio=0.98, minNormalCos=0.999)
+    return dict(result(name, 80, 20, 140), fit=2, probes=1, probeTriangles=60,
+                algorithms={"lowpoly/lathe-profile": 60, "lowpoly/cube": 20},
+                verifiedAlgorithms={"lowpoly/lathe-profile": 60}, editChecks=[check])
 
 
 class FbxBenchmarkTests(unittest.TestCase):
@@ -93,6 +102,54 @@ class FbxBenchmarkTests(unittest.TestCase):
                     dict(row, verifiedAlgorithms={"lowpoly/cube": 59})):
             with self.assertRaises(ValueError):
                 evaluate([bad], groups)
+
+    def test_algorithm_evidence_is_weighted_by_input_not_moved_or_tessellated_faces(self):
+        a, b = measured("cap.fbx"), measured("rim.fbx")
+        b["editChecks"][0]["method"] = "measured-rings"
+        b["algorithms"] = {"lowpoly/lathe-profile": 80}
+        totals, failures = evaluate([a, b], {"cap.fbx": "materials", "rim.fbx": "materials"})
+        self.assertFalse(failures)
+        total = totals["materials"]
+        self.assertEqual({"polar-caps": 60, "measured-rings": 60}, total["verifiedMethods"])
+        self.assertEqual(160, total["movedOutputTriangles"])
+        self.assertEqual(180, total["testedOutputTriangles"])
+        self.assertEqual(120, total["probeTriangles"])
+        self.assertEqual(2, total["unverifiedRegions"])
+        table = total["algorithmCoverage"]
+        self.assertEqual(0, table["lowpoly/cube"]["verifiedFraction"])
+        self.assertEqual(120/140, table["lowpoly/lathe-profile"]["verifiedFraction"])
+        self.assertEqual(0.6, table["lowpoly/lathe-profile"]["probeCoverage"])
+
+    def test_mismatched_or_invalid_deformation_evidence_is_a_hard_failure(self):
+        groups = {"cap.fbx": "materials"}
+        for bad in (dict(movedTriangles=0), dict(movedTriangles=91), dict(outputTriangles=141),
+                    dict(minNormalCos=0), dict(minNormalCos=-0.1), dict(minAreaRatio=1e-7),
+                    dict(maxDisplacement=0), dict(maxDisplacement=float("nan")), dict(minAreaRatio=float("inf")),
+                    dict(sourceTriangles=59), dict(type="lowpoly/cube")):
+            row = measured("cap.fbx")
+            row["editChecks"][0].update(bad)
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                evaluate([row], groups)
+        row = measured("cap.fbx")
+        check = dict(row["editChecks"][0], sourceTriangles=30, outputTriangles=45, movedTriangles=40)
+        for checks in ([], [check, check]):
+            with self.assertRaises(ValueError):
+                evaluate([dict(row, probes=2, editChecks=checks)], groups)
+
+    def test_per_file_unverified_region_limit_is_independent_of_triangle_floor(self):
+        groups = {"cap.fbx": "external"}
+        row = measured("cap.fbx")
+        _, failures = evaluate([row], groups, min_probe_coverage=0.6,
+                               max_unverified_regions=dict([asset_limit("CAP.FBX=0")]))
+        self.assertEqual(1, len(failures))
+        self.assertIn("cap.fbx", failures[0])
+        _, failures = evaluate([row], groups, max_unverified_regions={"cap.fbx": 1})
+        self.assertFalse(failures)
+        with self.assertRaises(ValueError):
+            evaluate([row], groups, max_unverified_regions={"other.fbx": 0})
+        for value in ("prop.fbx=-1", "prop.fbx=1.5", "file.obj=1", "prop.fbx=", "1"):
+            with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
+                asset_limit(value)
 
     def test_fraction_validation(self):
         for value in ("nan", "inf", "1.2", "-0.1"):

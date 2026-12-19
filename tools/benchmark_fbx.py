@@ -73,16 +73,78 @@ public static class FbxBenchmark
         return true;
     }
 
-    private static bool Probe(UnityShapeModel model,string id)
+    // Test the actual rendered vertex stream, including seam copies in hybrid bindings.
+    // Coordinates are mesh-local. A sweep's profile X follows a different frame at each bend.
+    private static JObject Measure(string id,JObject geometry,Mesh baseline,Mesh after)
+    {
+        var before=baseline.vertices;
+        var next=after.vertices;
+        string type=(string)geometry["type"];
+        float size=baseline.bounds.size.magnitude;
+        float tolerance=size*0.00007f; // Includes the 5e-5 source-to-control correspondence tolerance.
+        float peak=0, variation=0;
+        float requested=type=="lowpoly/profile-sweep" ?
+            geometry["profile"].Max(p=>Mathf.Abs((float)p["x"]))*0.01f : 0;
+        var distances=new float[before.Length];
+        for (int i=0;i<before.Length;i++)
+        {
+            var p=before[i];
+            var delta=next[i]-p;
+            var expected=Vector3.zero;
+            switch (type)
+            {
+                case "lowpoly/lathe-profile": expected=new Vector3(-0.01f*p.x,0,-0.01f*p.z); break;
+                case "lowpoly/profile-cage": expected.z=0.01f*p.z; break;
+                case "lowpoly/frustum": if (p.y>0) expected.x=-0.01f*p.x; break;
+                case "lowpoly/extruded-profile":
+                    expected.z=Mathf.Sign(p.z)*(float)geometry["parameters"]["profileDepth"]*0.005f;
+                    break;
+            }
+            if (!float.IsFinite(delta.sqrMagnitude) ||
+                (type!="lowpoly/profile-sweep" && (delta-expected).magnitude>tolerance))
+                throw new Exception("Unexpected vertex displacement "+id+" at "+i);
+            requested=Mathf.Max(requested,expected.magnitude);
+            distances[i]=delta.magnitude;
+            peak=Mathf.Max(peak,distances[i]);
+            variation=Mathf.Max(variation,(delta-(next[0]-before[0])).magnitude);
+        }
+        if (!float.IsFinite(size) || size<=0 || !float.IsFinite(requested) || requested<=0 ||
+            peak<requested*0.5f || Mathf.Abs(peak-requested)>tolerance || variation<peak*0.01f)
+            throw new Exception("Missing or inconsistent geometric deformation "+id);
+
+        static double Dot(Vector3 a,Vector3 b) => (double)a.x*b.x+(double)a.y*b.y+(double)a.z*b.z;
+        int moved=0;
+        var indices=baseline.triangles;
+        double minArea=double.PositiveInfinity, minCos=1;
+        for (int i=0;i<indices.Length;i+=3)
+        {
+            int a=indices[i], b=indices[i+1], c=indices[i+2];
+            Vector3 Normal(Vector3[] v) => Vector3.Cross((v[b]-v[a])/size,(v[c]-v[a])/size);
+            var old=Normal(before);
+            var changed=Normal(next);
+            double area=Dot(old,old), newArea=Dot(changed,changed), dot=Dot(old,changed);
+            if (!(area>0 && newArea>area*1e-12 && dot>0) || double.IsInfinity(newArea))
+                throw new Exception("Degenerate or flipped triangle "+id+" at "+(i/3));
+            minArea=Math.Min(minArea,Math.Sqrt(newArea/area));
+            minCos=Math.Min(minCos,dot/Math.Sqrt(area*newArea));
+            if (Mathf.Max(distances[a],Mathf.Max(distances[b],distances[c]))>peak*0.0001f) moved++;
+        }
+        if (moved==0) throw new Exception("No rendered triangles changed "+id);
+        return new JObject { ["id"]=id, ["type"]=type, ["outputTriangles"]=indices.Length/3,
+            ["movedTriangles"]=moved, ["maxDisplacement"]=peak, ["minAreaRatio"]=minArea, ["minNormalCos"]=minCos };
+    }
+
+    private static JObject Probe(UnityShapeModel model,string id)
     {
         if (!model.TryGetTransform(id,out var t)) throw new Exception("Missing fitted node "+id);
         var filter=t.GetComponent<MeshFilter>();
         var renderer=t.GetComponent<MeshRenderer>();
         var materials=renderer.sharedMaterials;
         var source=filter.sharedMesh;
-        var vertices=source.vertices;
-        var read=JObject.Parse(UnityGeometryEdit.Run(model.gameObject,new JObject { ["nodeId"]=id }.ToString()));
-        var geometry=read["geometry"];
+        var matrix=t.localToWorldMatrix;
+        string query=new JObject { ["nodeId"]=id }.ToString();
+        JObject Read() => (JObject)JObject.Parse(UnityGeometryEdit.Run(model.gameObject,query))["geometry"];
+        var geometry=Read();
         var edit=new JObject { ["nodeId"]=id };
         switch ((string)geometry["type"])
         {
@@ -104,20 +166,36 @@ public static class FbxBenchmark
             case "lowpoly/extruded-profile":
                 edit["parameters"]=new JObject { ["profileDepth"]=(float)geometry["parameters"]["profileDepth"]*1.01f };
                 break;
-            default: return false;
+            default: return null;
         }
-        var preview=JObject.Parse(UnityGeometryEdit.Run(model.gameObject,new JObject { ["edits"]=new JArray(edit) }.ToString()));
-        if (filter.sharedMesh!=source) throw new Exception("Preview modified "+id);
-        UnityEditPreview.Apply(model.gameObject,(string)preview["ticket"]);
-        var after=filter.sharedMesh;
-        if (after==source || vertices.SequenceEqual(after.vertices) || !SameLayout(source,after) ||
-            !renderer.sharedMaterials.SequenceEqual(materials))
-            throw new Exception("Surface edit failed on "+id);
-        Undo.PerformUndo();
-        if (filter.sharedMesh!=source || !vertices.SequenceEqual(source.vertices) ||
-            !JToken.DeepEquals(read["geometry"],JObject.Parse(UnityGeometryEdit.Run(model.gameObject,new JObject { ["nodeId"]=id }.ToString()))["geometry"]))
-            throw new Exception("Undo failed on "+id);
-        return true;
+        var expected=(JObject)geometry.DeepClone();
+        expected.Merge(JObject.Parse(edit.ToString()),new JsonMergeSettings { MergeArrayHandling=MergeArrayHandling.Replace });
+        expected.Remove("nodeId");
+        if (JToken.DeepEquals(expected,geometry)) throw new Exception("No-op probe "+id);
+        var baseline=UnityEngine.Object.Instantiate(source);
+        try
+        {
+            bool Intact() => filter.sharedMesh==source && t.localToWorldMatrix.Equals(matrix) &&
+                renderer.sharedMaterials.SequenceEqual(materials) && SameLayout(baseline,source) &&
+                source.vertices.SequenceEqual(baseline.vertices) && source.normals.SequenceEqual(baseline.normals) &&
+                source.tangents.SequenceEqual(baseline.tangents) && JToken.DeepEquals(geometry,Read());
+            var preview=JObject.Parse(UnityGeometryEdit.Run(model.gameObject,new JObject { ["edits"]=new JArray(edit) }.ToString()));
+            if (!Intact()) throw new Exception("Preview modified "+id);
+            UnityEditPreview.Apply(model.gameObject,(string)preview["ticket"]);
+            JObject measured;
+            try
+            {
+                var after=filter.sharedMesh;
+                if (after==source || !SameLayout(baseline,after) || !t.localToWorldMatrix.Equals(matrix) ||
+                    !renderer.sharedMaterials.SequenceEqual(materials) || !JToken.DeepEquals(expected,Read()))
+                    throw new Exception("Surface or coordinate readback failed on "+id);
+                measured=Measure(id,geometry,baseline,after);
+            }
+            finally { Undo.PerformUndo(); }
+            if (!Intact()) throw new Exception("Undo failed on "+id);
+            return measured;
+        }
+        finally { UnityEngine.Object.DestroyImmediate(baseline); }
     }
 
     // Count input triangles by region. Output tessellation can differ from the input.
@@ -128,6 +206,7 @@ public static class FbxBenchmark
         var algorithms = new JObject();
         var reasons = new JObject();
         var verified = new JObject();
+        var checks = new JArray();
         int serial = 0, probedTriangles=0, probes=0;
         void Count(string id,int triangles)
         {
@@ -137,8 +216,15 @@ public static class FbxBenchmark
             if (fitted && (!hybrid.TryGetTransform(id,out var t) || !bindings.TryGetValue(t,out var meta) ||
                 string.IsNullOrEmpty(meta.Geometry) || meta.ShapeType != (string)row["type"]))
                 throw new Exception("Unbound parametric geometry "+id);
-            if (fitted && Probe(hybrid,id))
+            var check = fitted ? Probe(hybrid,id) : null;
+            if (check!=null)
             {
+                check["sourceTriangles"]=triangles;
+                check["method"]=row["polarCaps"]!=null ? "polar-caps" :
+                    row["measuredRings"]!=null ? "measured-rings" :
+                    row["sampledShell"]!=null ? "sampled-shell" :
+                    row["sampledCage"]!=null ? "sampled-cage" : (string)row["type"];
+                checks.Add(check);
                 probedTriangles+=triangles;
                 probes++;
                 string type = (string)row["type"];
@@ -173,7 +259,7 @@ public static class FbxBenchmark
         if (retained != reasons.Properties().Sum(p => (int)p.Value))
             throw new Exception("Retained triangles disagree with source mapping.");
         return new JObject { ["algorithms"]=algorithms, ["reasons"]=reasons, ["verifiedAlgorithms"]=verified,
-            ["probeTriangles"]=probedTriangles, ["probes"]=probes };
+            ["probeTriangles"]=probedTriangles, ["probes"]=probes, ["editChecks"]=checks };
     }
 
     public static void Run()
@@ -229,7 +315,41 @@ def asset_floor(value):
     return name.lower(), ratio(amount)
 
 
-def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None, min_probe_coverage=0, asset_floors=None):
+def asset_limit(value):
+    name, sep, amount = value.rpartition("=")
+    if not sep or Path(name).suffix.lower() != ".fbx" or not amount.isascii() or not amount.isdigit():
+        raise argparse.ArgumentTypeError("Expected NAME.fbx=COUNT with a nonnegative integer")
+    return name.lower(), int(amount)
+
+
+def _validate_checks(row):
+    """Reconcile evidence per edited region. Never substitute moved output faces for input weights."""
+    checks = row["editChecks"]
+    ids = set()
+    by_type, methods = {}, {}
+    output = moved = 0
+    for check in checks:
+        node, shape, method = check["id"], check["type"], check["method"]
+        source, faces, changed = check["sourceTriangles"], check["outputTriangles"], check["movedTriangles"]
+        quality = (check["maxDisplacement"], check["minAreaRatio"], check["minNormalCos"])
+        if (not node or node in ids or not shape or not method or
+                any(type(n) is not int or n <= 0 for n in (source, faces, changed)) or changed > faces or
+                any(not math.isfinite(v) or v <= 0 for v in quality) or
+                check["minAreaRatio"] <= 1e-6 or check["minNormalCos"] > 1):
+            raise ValueError(f"{row['name']}: invalid geometry evidence for {node}")
+        ids.add(node)
+        by_type[shape] = by_type.get(shape, 0) + source
+        methods[method] = methods.get(method, 0) + source
+        output += faces
+        moved += changed
+    if (len(ids) != row["probes"] or by_type != row["verifiedAlgorithms"] or
+            output > row["outputTriangles"]):
+        raise ValueError(f"{row['name']}: geometry evidence disagrees with probe totals")
+    row.update(verifiedMethods=methods, testedOutputTriangles=output, movedOutputTriangles=moved)
+
+
+def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None, min_probe_coverage=0,
+             asset_floors=None, max_unverified_regions=None):
     """Apply fidelity limits to every asset. Gate pooled coverage only on equipment or user models."""
     if not rows or len(rows) != len(groups) or {r["name"] for r in rows} != set(groups):
         raise ValueError("Missing, duplicate or unexpected benchmark results")
@@ -241,7 +361,8 @@ def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None, min_pr
         source = row["triangles"]
         editable = sum(row["algorithms"].values())
         residual = sum(row["reasons"].values())
-        if source <= 0 or editable + residual != source or min(editable, residual) < 0 or row["outputTriangles"] <= 0:
+        if (source <= 0 or editable + residual != source or row["outputTriangles"] <= 0 or
+                any(type(n) is not int or n < 0 for n in (*row["algorithms"].values(), *row["reasons"].values()))):
             raise ValueError(f"{name}: inconsistent triangle counts")
         if len(row["views"]) != 4 or any(not 0 <= v <= 1 for v in row["views"]):
             raise ValueError(f"{name}: invalid view IoU")
@@ -264,6 +385,27 @@ def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None, min_pr
                  any(not 0 <= count <= row["algorithms"].get(key, 0) for key, count in verified.items())))):
             raise ValueError(f"{name}: edit probe counts disagree with fitted regions")
         row["probeCoverage"] = probed / source
+        if "editChecks" in row:
+            _validate_checks(row)
+            methods = total.setdefault("verifiedMethods", {})
+            for method, count in row["verifiedMethods"].items():
+                methods[method] = methods.get(method, 0) + count
+            for key in ("testedOutputTriangles", "movedOutputTriangles"):
+                total[key] = total.get(key, 0) + row[key]
+        if verified is not None:
+            table = total.setdefault("algorithmCoverage", {})
+            for shape, count in row["algorithms"].items():
+                entry = table.setdefault(shape, dict(fittedTriangles=0, probeTriangles=0))
+                entry["fittedTriangles"] += count
+                entry["probeTriangles"] += verified.get(shape, 0)
+        limit = (max_unverified_regions or {}).get(name.lower())
+        if "fit" in row:
+            row["unverifiedRegions"] = row["fit"] - probes
+            total["unverifiedRegions"] = total.get("unverifiedRegions", 0) + row["unverifiedRegions"]
+            if limit is not None and row["unverifiedRegions"] > limit:
+                failures.append(f"{name}: {row['unverifiedRegions']} fitted regions without verified edits exceeds {limit}")
+        elif limit is not None:
+            raise ValueError(f"{name}: missing fitted region count")
         floor = (asset_floors or {}).get(name.lower(), 0)
         if row["probeCoverage"] < floor:
             failures.append(f"{name}: verified edit coverage {row['probeCoverage']:.6f} below {floor}")
@@ -271,12 +413,16 @@ def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None, min_pr
         total["probeTriangles"] = total.get("probeTriangles", 0) + probed
         total["probes"] = total.get("probes", 0) + row.get("probes", 0)
         total["minIoU"] = min(total["minIoU"], row["minIoU"])
-    unknown = set(asset_floors or {}) - {name.lower() for name in groups}
+    unknown = (set(asset_floors or {}) | set(max_unverified_regions or {})) - {name.lower() for name in groups}
     if unknown:
         raise ValueError(f"Unknown FBX names in edit gate: {sorted(unknown)}")
     for group, total in totals.items():
         total["coverage"] = total["editable"] / total["triangles"]
         total["probeCoverage"] = total["probeTriangles"] / total["triangles"]
+        for entry in total.get("algorithmCoverage", {}).values():
+            entry["probeCoverage"] = entry["probeTriangles"] / total["triangles"]
+            fitted = entry["fittedTriangles"]
+            entry["verifiedFraction"] = entry["probeTriangles"] / fitted if fitted else 0
         distribution = total["probeByAsset"]
         total["editedAssets"] = sum(value > 0 for value in distribution.values())
         total["minAssetProbe"] = min(distribution.values())
@@ -310,6 +456,8 @@ def main():
                         help="Minimum verified edit/undo source triangle fraction on industrial or --fbx inputs")
     parser.add_argument("--min-asset-probe", type=asset_floor, action="append", default=[], metavar="NAME.fbx=RATIO",
                         help="Protect an individual case from regressions masked by pooled coverage. Repeat per file.")
+    parser.add_argument("--max-unverified-regions", type=asset_limit, action="append", default=[], metavar="NAME.fbx=COUNT",
+                        help="Limit fitted regions lacking a verified edit on one model. Failed edits always abort.")
     parser.add_argument("--min-iou", type=ratio, default=0.93, help="Worst of four views on every FBX (0.93 to 1)")
     parser.add_argument("--max-growth", type=float, help="Maximum output/input triangle ratio on each FBX")
     args = parser.parse_args()
@@ -324,8 +472,11 @@ def main():
     if len({p.name.lower() for p in files}) != len(files) or any(p.suffix.lower() != ".fbx" for p in files):
         parser.error("Expected distinct FBX names")
     floors = dict(args.min_asset_probe)
-    if len(floors) != len(args.min_asset_probe) or not set(floors) <= {name.lower() for name in groups}:
-        parser.error("Use each --min-asset-probe model once and match the input filename")
+    limits = dict(args.max_unverified_regions)
+    for flag, entries, values in (("--min-asset-probe", args.min_asset_probe, floors),
+                                  ("--max-unverified-regions", args.max_unverified_regions, limits)):
+        if len(values) != len(entries) or not set(values) <= {name.lower() for name in groups}:
+            parser.error(f"Use each {flag} model once and match the input filename")
     fingerprints = {}
     with tempfile.TemporaryDirectory(prefix="SceneReplayBench-") as tmp:
         project = Path(tmp)
@@ -350,7 +501,7 @@ def main():
             raise RuntimeError("\n".join(s[:600] for s in lines if "Exception" in s or "error CS" in s)[-2000:])
     records = [json.loads(s.removeprefix("FBX_RESULT ")) for s in rows]
     totals, failures = evaluate(records, groups, args.min_coverage, args.min_iou, args.max_growth,
-                                args.min_probe_coverage, floors)
+                                args.min_probe_coverage, floors, limits)
     for row in records:
         row["sourceSha256"] = fingerprints[row["name"]]
         print("FBX_RESULT", json.dumps(row, sort_keys=True))
