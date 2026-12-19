@@ -259,3 +259,5 @@ Run `scene-topology` (optional --focus ID) for crease count, welded vertices and
 ## Boolean solids
 
 `scene-boolean operation.json` takes `{"a":"r0","b":"r1","operation":"difference","resolution":48}` on two closed regions of one static mesh, optionally with a focus ID. Union, intersection and left-minus-right difference sample 8–96 cells across the longest extent. The new selected result is undoable in local coordinates. The report gives cell size and estimated volume. Small features may disappear, curved faces stair-step and UVs are not transferred. Inspect topology before persistence.
+
+Run `scene-surface-edit edit.json` for a separate undoable geometry variant. Use a surface ID with operation subdivide (triangle centroid refinement), extrude (positive distance), or bevel (positive distance and fractional inset, e.g. 0.1). The bevel tapers the extruded patch about its bounds center. For a planar cut use `{"operation":"cut","axis":"y","at":0.25}`. This keeps the lower coordinate half and caps one star-shaped loop. Avoid planes through existing vertices. Output uses flat triangles and the first material, without source UVs. Inspect before persistence.

@@ -112,22 +112,27 @@ namespace SceneReplay.Unity.Editor
                     indices.AddRange(new[] { i,i+1,i+2,i,i+2,i+3 });
                 }
             }
+            Create(scan,op,points,indices);
+            return new JObject { ["cellSize"] = step, ["occupied"] = cells, ["volume"] = cells*step*step*step,
+                ["triangles"] = indices.Count/3 };
+        }
+
+        internal static void Create(UnityMeshRegions scan,string op,List<Vector3> points,List<int> indices)
+        {
             UnityModelEdit.Commit(() =>
             {
-                var result = new GameObject("Boolean " + op);
-                Undo.RegisterCreatedObjectUndo(result,"Boolean result");
+                var result = new GameObject("Solid " + op);
+                Undo.RegisterCreatedObjectUndo(result,"Solid result");
                 var mesh = new Mesh { name = op, indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
                 mesh.SetVertices(points);
                 mesh.SetTriangles(indices,0);
                 mesh.RecalculateNormals();
-                Undo.RegisterCreatedObjectUndo(mesh,"Boolean mesh");
+                Undo.RegisterCreatedObjectUndo(mesh,"Solid mesh");
                 Undo.AddComponent<MeshFilter>(result).sharedMesh = mesh;
                 Undo.AddComponent<MeshRenderer>(result).sharedMaterial = scan.Filter.GetComponent<MeshRenderer>()?.sharedMaterial;
                 Undo.AddComponent<UnityShapeModel>(result).BindNative(new Dictionary<Transform,string> { [result.transform] = "solid" });
                 Selection.activeGameObject = result;
             });
-            return new JObject { ["cellSize"] = step, ["occupied"] = cells, ["volume"] = cells*step*step*step,
-                ["triangles"] = indices.Count/3 };
         }
     }
 }

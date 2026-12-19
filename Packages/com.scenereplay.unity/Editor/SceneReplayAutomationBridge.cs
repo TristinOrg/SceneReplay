@@ -142,6 +142,8 @@ namespace SceneReplay.Unity.Editor
                     return Result(true, UnityMeshTopology.Inspect(Selection.activeGameObject, request.Argument));
                 case "scene-boolean":
                     return Result(true, UnitySolidBoolean.Run(Selection.activeGameObject,Read(request.Source)));
+                case "scene-surface-edit":
+                    return Result(true, UnitySurfaceTools.Run(Selection.activeGameObject,Read(request.Source)));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

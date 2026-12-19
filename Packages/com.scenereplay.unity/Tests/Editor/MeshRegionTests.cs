@@ -88,6 +88,26 @@ namespace SceneReplay.Unity.Tests
             Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
         }
 
+        [TestCase("cut",22)]
+        [TestCase("extrude",20)]
+        [TestCase("bevel",20)]
+        [TestCase("subdivide",16)]
+        public void LocalOperationsKeepCubeClosed(string operation,int triangles)
+        {
+            var cube = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                var request = new JObject { ["operation"] = operation, ["axis"] = "y", ["at"] = 0,
+                    ["surface"] = "s0", ["distance"] = 0.1f };
+                var result = UnitySurfaceTools.Run(cube,request.ToString());
+                var topology = UnityMeshTopology.Inspect(Selection.activeGameObject);
+                Undo.PerformUndo();
+                Assert.AreEqual(triangles,(int)result["triangles"]);
+                Assert.IsTrue((bool)topology["closed"],topology.ToString());
+            }
+            finally { Object.DestroyImmediate(cube); }
+        }
+
         [Test]
         public void TaperedBoxRecoversIndependentSectionDimensions()
         {
