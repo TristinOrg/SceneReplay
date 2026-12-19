@@ -42,6 +42,7 @@ namespace SceneReplay.Unity.Editor
         {
             private Hash128 hash;
             private readonly HashSet<int> resources = new();
+            private readonly HashSet<int> skinData = new();
             private readonly HashSet<string> files = new(StringComparer.Ordinal);
             private readonly MaterialPropertyBlock block = new();
             private long remainingBytes = 256L*1024*1024;
@@ -113,6 +114,14 @@ namespace SceneReplay.Unity.Editor
                     hash.Append(t.childCount);
                     Metadata(go.GetComponent<UnityShapeModel>());
                     Metadata(go.GetComponent<UnitySurfaceBinding>());
+                    var animator=go.GetComponent<Animator>();
+                    Identity(animator);
+                    if (animator!=null)
+                    {
+                        First(animator.avatar);
+                        First(animator.runtimeAnimatorController);
+                        hash.Append(animator.enabled ? 1 : 0);
+                    }
                 }
             }
 
@@ -149,6 +158,63 @@ namespace SceneReplay.Unity.Editor
                 if (indices.Length>0) hash.Append(indices);
             }
 
+            private void Skin(SkinnedMeshRenderer skin)
+            {
+                Identity(skin.rootBone);
+                Value(skin.localBounds);
+                hash.Append((int)skin.quality);
+                var bones=skin.bones;
+                if (bones.Length>4096) throw Limit();
+                hash.Append(bones.Length);
+                foreach (var bone in bones)
+                {
+                    Identity(bone);
+                    if (bone!=null) Value(bone.localToWorldMatrix);
+                }
+                var mesh=skin.sharedMesh;
+                bool first=mesh!=null && skinData.Add(mesh.GetInstanceID());
+                Geometry(mesh);
+                if (mesh==null) return;
+                if (mesh.blendShapeCount>1024) throw Limit();
+                hash.Append(mesh.blendShapeCount);
+                for (int i=0;i<mesh.blendShapeCount;i++) hash.Append(skin.GetBlendShapeWeight(i));
+                if (!first) return;
+                // Bind poses, influences beyond four and morph deltas are not in the normal vertex streams.
+                var poses=mesh.bindposes;
+                Charge(64L*poses.Length);
+                hash.Append(poses.Length);
+                foreach (var pose in poses) Value(pose);
+                if (poses.Length>0)
+                {
+                    var weights=mesh.GetAllBoneWeights();
+                    var lengths=mesh.GetBonesPerVertex();
+                    Charge(8L*weights.Length+lengths.Length);
+                    if (weights.Length>0) hash.Append(weights);
+                    if (lengths.Length>0) hash.Append(lengths);
+                }
+                if (mesh.blendShapeCount==0) return;
+                int n=mesh.vertexCount;
+                Charge(36L*n);
+                var points=new Vector3[n];
+                var normals=new Vector3[n];
+                var tangents=new Vector3[n];
+                for (int i=0;i<mesh.blendShapeCount;i++)
+                {
+                    Text(mesh.GetBlendShapeName(i));
+                    int count=mesh.GetBlendShapeFrameCount(i);
+                    hash.Append(count);
+                    for (int frame=0;frame<count;frame++)
+                    {
+                        Charge(36L*n);
+                        hash.Append(mesh.GetBlendShapeFrameWeight(i,frame));
+                        mesh.GetBlendShapeFrameVertices(i,frame,points,normals,tangents);
+                        hash.Append(points);
+                        hash.Append(normals);
+                        hash.Append(tangents);
+                    }
+                }
+            }
+
             private void Image(Texture image)
             {
                 if (!First(image)) return;
@@ -183,7 +249,7 @@ namespace SceneReplay.Unity.Editor
             {
                 hash.Append(renderer.enabled ? 1 : 0);
                 hash.Append(renderer.forceRenderingOff ? 1 : 0);
-                if (renderer is SkinnedMeshRenderer skin) Geometry(skin.sharedMesh);
+                if (renderer is SkinnedMeshRenderer skin) Skin(skin);
                 var materials = renderer.sharedMaterials;
                 if (materials.Length>1024 || (properties -= materials.Length)<0) throw Limit();
                 hash.Append(materials.Length);
