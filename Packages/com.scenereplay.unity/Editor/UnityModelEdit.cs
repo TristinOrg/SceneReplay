@@ -73,14 +73,21 @@ namespace SceneReplay.Unity.Editor
         /// <summary>Validates all targets before writing. Commits one native Undo group or rolls it back.</summary>
         public void Apply()
         {
+            Check();
+            if (changes.Count == 0) return;
+            Commit(Write);
+        }
+
+        internal void Check()
+        {
             RequireScene(root);
             if (applied) throw new InvalidOperationException("shape.patch.applied: create a fresh preview.");
             foreach (var change in changes) change.Check(root.transform);
-            if (changes.Count == 0) return;
-            Commit(() =>
-            {
-                foreach (var change in changes) change.Write();
-            });
+        }
+
+        internal void Write()
+        {
+            foreach (var change in changes) change.Write();
             applied = true;
         }
 

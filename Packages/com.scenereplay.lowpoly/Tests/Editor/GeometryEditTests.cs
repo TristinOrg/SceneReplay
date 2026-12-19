@@ -13,6 +13,16 @@ namespace SceneReplay.LowPoly.Tests
         private GameObject root;
         [System.Serializable] private class Preview { public string ticket = ""; }
 
+        [System.Serializable] private class Saved { public string revision = ""; }
+        private readonly System.Collections.Generic.List<string> created = new();
+
+        private string Save()
+        {
+            string revision = JsonUtility.FromJson<Saved>(UnityModelHistory.Save(root, "checkpoint")).revision;
+            created.Add(revision);
+            return revision;
+        }
+
         [SetUp]
         public void SetUp()
         {
@@ -26,12 +36,58 @@ namespace SceneReplay.LowPoly.Tests
         }
 
         [TearDown]
-        public void TearDown() => Object.DestroyImmediate(root);
+        public void TearDown()
+        {
+            Object.DestroyImmediate(root);
+            foreach (var key in created)
+                System.IO.File.Delete(System.IO.Path.Combine("UserSettings", "SceneReplayHistory", key + ".json"));
+            created.Clear();
+        }
 
         private MeshFilter Filter(int index = 0) => root.transform.GetChild(index).GetComponent<MeshFilter>();
         private string Stage(string edit) => JsonUtility.FromJson<Preview>(
             UnityGeometryEdit.Run(root, "{'edits':[" + edit + "]}")).ticket;
         private const string Widen = "{'nodeId':'roof','parameters':{'topWidth':2}}";
+
+        [Test]
+        public void RestoreAfterReopeningUsesStableIdsAndOneUndo()
+        {
+            UnityEditPreview.Apply(root, Stage(Widen));
+            Filter().name = "Custom";
+            Filter().transform.localPosition = Vector3.right;
+            Filter(2).gameObject.SetActive(false);
+            string revision = Save();
+            Object.DestroyImmediate(root);
+            root = generator.Generate(definition);
+            StringAssert.Contains(revision, UnityModelHistory.List(root));
+            string preview = UnityModelHistory.Restore(root, revision);
+            Assert.AreEqual("Roof", Filter().name);
+            UnityEditPreview.Apply(root, JsonUtility.FromJson<Preview>(preview).ticket);
+            Assert.AreEqual(2, Filter(1).sharedMesh.bounds.size.x, 0.001f);
+            Assert.AreEqual("Custom", Filter().name);
+            Assert.AreEqual(Vector3.right, Filter().transform.localPosition);
+            Assert.IsFalse(Filter(2).gameObject.activeSelf);
+            StringAssert.Contains("unchanged", UnityModelHistory.Restore(root, revision));
+            Undo.PerformUndo();
+            Assert.AreEqual("Roof", Filter().name);
+            Assert.AreEqual(1, Filter().sharedMesh.bounds.size.x, 0.001f);
+            Assert.IsTrue(Filter(2).gameObject.activeSelf);
+        }
+
+        [Test]
+        public void HistoryRejectsStaleTargetsAndInvalidRevisions()
+        {
+            string revision = Save();
+            Assert.AreNotEqual(revision, Save());
+            Filter().name = "Change";
+            var preview = JsonUtility.FromJson<Preview>(UnityModelHistory.Restore(root, revision));
+            Filter(2).name = "Manual";
+            Assert.Throws<System.InvalidOperationException>(() => UnityEditPreview.Apply(root, preview.ticket));
+            Assert.AreEqual("Change", Filter().name);
+            Assert.Throws<System.ArgumentException>(() => UnityModelHistory.Restore(root, "../bad"));
+            Object.DestroyImmediate(Filter(1).gameObject);
+            Assert.Throws<System.InvalidOperationException>(() => UnityModelHistory.Restore(root, revision));
+        }
 
         [Test]
         public void MixedBatchChangesTopologyAndIsReversible()

@@ -106,3 +106,9 @@ Inspect the vertex counts, triangles, local size and instance count before using
 `python tools/scenereplay.py scene-context --focus house --filter roof --depth 4 --budget 4096` returns compact rows for matching IDs, names, shape types, palette roles and rig roles. The default is the whole selection through depth 64. Depth zero means only the focus. The JSON payload budget is 512–65,536 UTF-8 bytes. Follow the returned next offset with the same filter and unchanged scene until it is null. No partial rows are emitted. Raise the budget if a single row cannot fit.
 
 Use this view to identify parts. It omits Euler angles and renderer bounds and rounds local positions and scales to four decimals. Fetch the exact transform with scene-query before editing.
+
+## Local checkpoints across sessions
+
+With a generated model selected, run `python tools/scenereplay.py scene-save --label "Before roof redesign"` to create an immutable checkpoint. Run `scene-history --limit 20` to list version IDs, then `scene-restore <revision>` to preview a rollback. Apply the returned ticket with scene-apply. Both mesh and scene field changes share one native Undo group.
+
+Checkpoints live in the project-local, Git-ignored UserSettings/SceneReplayHistory folder. Back up this directory to retain history across machines or clean checkouts. Checkpoints match by stable root and binding hierarchy. Models sharing the same root and binding IDs can share revisions, so check the preview. The snapshot covers names, local transforms, active flags and source geometry. It does not capture arbitrary Unity components, textures, materials or changes in topology of the object hierarchy. Incompatible hierarchies and restores with more than 64 changed geometry sources are rejected. Scene and prefab files remain unsaved until the author saves them.

@@ -93,7 +93,7 @@ def run_document(args: argparse.Namespace) -> int:
                        repair=args.repair, maxCorrection=args.max_correction)
     if args.command == "scene-relate":
         request.update(reference=args.reference, tolerance=args.tolerance)
-    if args.command == "scene-query":
+    if args.command in ("scene-query", "scene-history"):
         request.update(offset=args.offset, limit=args.limit)
     (WORK / "request.json").write_text(json.dumps(request), encoding="utf-8")
     client = McpClient(args.instance)
@@ -245,6 +245,19 @@ def parser() -> argparse.ArgumentParser:
     quality.add_argument("--repair", action="store_true", help="Preview conservative corrections without applying")
     quality.add_argument("-o", "--output")
     quality.set_defaults(handler=run_document)
+    save = commands.add_parser("scene-save", help="Checkpoint the selected generated model locally")
+    save.add_argument("--label", dest="argument")
+    save.add_argument("-o", "--output")
+    save.set_defaults(handler=run_document)
+    history = commands.add_parser("scene-history", help="List local model checkpoints")
+    history.add_argument("--offset", type=int, default=0)
+    history.add_argument("--limit", type=int, default=32)
+    history.add_argument("-o", "--output")
+    history.set_defaults(handler=run_document)
+    restore = commands.add_parser("scene-restore", help="Preview restoring a local model checkpoint")
+    restore.add_argument("argument", metavar="revision")
+    restore.add_argument("-o", "--output")
+    restore.set_defaults(handler=run_document)
     context = commands.add_parser("scene-context", help="Read a compact hierarchy page under a UTF-8 byte budget")
     context.add_argument("--focus")
     context.add_argument("--filter", dest="argument")

@@ -77,6 +77,21 @@ class SceneReplayCliTests(unittest.TestCase):
                     request = json.loads((work / "request.json").read_text(encoding="utf-8"))
                     self.assertEqual(request, {"command": command, field: value})
 
+    def test_checkpoint_commands_forward_revision_and_paging(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            with patch.object(scenereplay, "WORK", work), patch.object(
+                scenereplay, "McpClient", FakeDocumentClient
+            ), redirect_stdout(StringIO()):
+                for argv, extra in [
+                    (["scene-save", "--label", "First"], {"argument": "First"}),
+                    (["scene-history", "--offset", "1"], {"offset": 1, "limit": 32}),
+                    (["scene-restore", "abc"], {"argument": "abc"}),
+                ]:
+                    args = scenereplay.parser().parse_args(argv)
+                    self.assertEqual(args.handler(args), 0)
+                    self.assertEqual(json.loads((work / "request.json").read_text()), {"command": argv[0], **extra})
+
     def test_context_uses_compact_output_and_forwards_scope(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
