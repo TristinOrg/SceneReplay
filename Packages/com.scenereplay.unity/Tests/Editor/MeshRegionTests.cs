@@ -73,6 +73,30 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void SilhouetteIterationsImproveAndStopAtAnExactMatch()
+        {
+            Chair();
+            var initial = UnityRegionEdit.Preview(root, "{'region':'r2','scale':[0.5,1,1]}");
+            UnityEditPreview.Apply(root, (string)initial["ticket"]);
+            const string request = "{'region':'r2','reference':'r3','passes':6}";
+            var plan = UnitySilhouetteFit.Preview(root, request);
+            Assert.Greater(((JArray)plan["steps"]).Count, 1, plan.ToString());
+            Assert.Greater((float)plan["after"], (float)plan["before"]);
+            Assert.AreEqual(1f, (float)plan["after"]);
+            UnityEditPreview.Apply(root, (string)plan["ticket"]);
+            Assert.IsNull(UnitySilhouetteFit.Preview(root, request)["ticket"]);
+            Undo.PerformUndo();
+            Undo.PerformUndo();
+            Assert.AreSame(mesh, root.GetComponent<MeshFilter>().sharedMesh);
+        }
+
+        [Test]
+        public void SilhouetteBudgetRejectsUnboundedPasses()
+        {
+            Assert.Throws<ArgumentOutOfRangeException>(() => UnitySilhouetteFit.Preview(root, "{'passes':9}"));
+        }
+
+        [Test]
         public void BilingualRequestsResolveGeometryAndPreviewOnly()
         {
             Chair();

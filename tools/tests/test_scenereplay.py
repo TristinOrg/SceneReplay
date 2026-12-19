@@ -108,6 +108,7 @@ class SceneReplayCliTests(unittest.TestCase):
                     (["scene-reconstruct", "--focus", "id"], {"argument": "id"}),
                     (["scene-symmetry", "--focus", "id"], {"argument": "id"}),
                     (["scene-plan", "move seat up 5cm", "--focus", "chair"], {"argument": "move seat up 5cm", "focus": "chair"}),
+                    (["scene-refine", "edit.json"], {"source": str(Path("edit.json").resolve())}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),

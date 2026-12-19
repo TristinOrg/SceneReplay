@@ -231,3 +231,7 @@ Use `scene-symmetry` to find matching islands reflected around the local X exten
 ## Plan a local edit
 
 `scene-plan "move seat up 5cm"` and `scene-plan "把靠背加宽10%"` resolve a unique part and return the edit JSON, evidence, steps and preview ticket. This is a constrained grammar for one translation (up/down/left/right in m, cm or mm) or percentage enlargement (wider/taller/deeper). Use a region ID instead of a role for ambiguous targets. Coordinates assume one mesh unit per metre. Review the proposal before scene-apply.
+
+## Refine a region against a reference
+
+Use `scene-refine request.json` with `{"region":"r2","reference":"r3","passes":5}`. Optional focus and referenceFocus choose mesh IDs under the selected root. Match centered local dimensions with three 96px orthographic masks, up to eight rounds, 10000 triangles per region. Each accepted axis scale increases intersection over union. Factors are bounded to 0.5–2 per axis. Only an improvement returns a ticket. This checks silhouettes, not support, topology or material quality. Review before applying.
