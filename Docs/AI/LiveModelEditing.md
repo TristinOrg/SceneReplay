@@ -241,3 +241,7 @@ Use `scene-refine request.json` with `{"region":"r2","reference":"r3","passes":5
 Run `scene-score -o baseline.json` on a bound model and `scene-regress baseline.json` after edits. A missing renderer ID, newly hidden part, new bounds/support finding or worsened magnitude above 0.001 triggers failure even when the aggregate improves. Score starts at 100, subtracts 20 per finding and 30 per unseen part divided by renderer count, and floors at zero. Uses four 256px views and at most 100 findings. It is a heuristic for placement and visibility. Intentional overlaps can be accepted by capturing a reviewed baseline.
 
 Use `scene-persist` after splitting or editing to store temporary meshes in a new asset under Assets/SceneReplay/Generated. Matching MeshColliders are updated. Save the Unity scene separately to retain references. Undo restores prior references and leaves the new asset available. Existing imported and persistent meshes are skipped.
+
+## Edit a surface inside a welded solid
+
+`scene-surfaces` groups triangles across manifold edges with at most 30 degrees of normal change. The area-weighted normal suggests top, bottom, side or slope. Supply `{"surface":"s0","translate":[0,0.05,0]}` to scene-vertices. Exact coincident vertices move together, including UV seams and any coincident points of neighboring shells. Check the vertex count before applying. A smooth connected curve can remain a single patch. Refresh IDs after editing.

@@ -136,6 +136,8 @@ namespace SceneReplay.Unity.Editor
                 }
                 case "scene-persist":
                     return Result(true, UnityGeneratedModelAssetStore.PersistSelection(Selection.activeGameObject));
+                case "scene-surfaces":
+                    return Result(true, UnityMeshRegions.Inspect(Selection.activeGameObject, request.Argument, true));
                 case "scene-create":
                 {
                     var root = UnitySceneAssets.Create(Read(request.Source));

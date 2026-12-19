@@ -24,17 +24,25 @@ namespace SceneReplay.Unity.Editor
         public static JObject Preview(GameObject root, string json)
         {
             var doc = JObject.Parse(json, new JsonLoadSettings { DuplicatePropertyNameHandling = DuplicatePropertyNameHandling.Error });
-            var keys = new[] { "focus", "region", "vertices", "translate", "scale", "mirrorX" };
-            if (doc.Properties().Any(p => !keys.Contains(p.Name)) || (doc["region"] == null) == (doc["vertices"] == null))
-                throw new ArgumentException("Choose one region or vertex set.");
-            var scan = new UnityMeshRegions(root, (string)doc["focus"]);
+            var keys = new[] { "focus", "region", "vertices", "translate", "scale", "mirrorX", "surface" };
+            if (doc.Properties().Any(p => !keys.Contains(p.Name)) || new[] { "region", "vertices", "surface" }.Count(k => doc[k] != null) != 1)
+                throw new ArgumentException("Choose one region, surface or vertex set.");
+            var scan = new UnityMeshRegions(root, (string)doc["focus"], doc["surface"] != null);
             if (root.TryGetComponent<UnityShapeModel>(out var model) && !model.IsImported)
                 throw new ArgumentException("Use scene-geometry on generated models.");
             int[] ids;
             UnityMeshRegions.Region mirror = null;
             if (doc["mirrorX"] != null && (doc["mirrorX"].Type != JTokenType.Boolean || doc["region"] == null))
                 throw new ArgumentException("mirrorX requires a region and a boolean flag.");
-            if (doc["region"] != null)
+            if (doc["surface"] != null)
+            {
+                var surface = scan.Parts.SingleOrDefault(p => p.Id == (string)doc["surface"]) ??
+                    throw new ArgumentException("Unknown surface.");
+                // Move coincident seam copies together to keep neighboring faces connected.
+                var positions = surface.Vertices.Select(i => scan.Points[i]).ToHashSet();
+                ids = Enumerable.Range(0,scan.Points.Length).Where(i => positions.Contains(scan.Points[i])).ToArray();
+            }
+            else if (doc["region"] != null)
             {
                 var part = scan.Parts.SingleOrDefault(p => p.Id == (string)doc["region"]) ??
                     throw new ArgumentException("Unknown region.");

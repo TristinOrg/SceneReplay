@@ -27,7 +27,7 @@ namespace SceneReplay.Unity.Editor
         internal readonly List<Region> Parts = new();
         internal static JArray Vec(Vector3 v) => new(v.x, v.y, v.z);
 
-        internal UnityMeshRegions(GameObject root, string focus)
+        internal UnityMeshRegions(GameObject root, string focus, bool surfaces = false)
         {
             UnityModelEdit.RequireScene(root);
             Filter = focus == null ? root.GetComponentsInChildren<MeshFilter>(true).SingleOrDefault() :
@@ -77,8 +77,18 @@ namespace SceneReplay.Unity.Editor
                 }
             }
             // Four incident faces often mean that separate solids meet along an edge.
+            Vector3 Normal(int index)
+            {
+                var f = faces[index];
+                var normal = Vector3.Cross(Points[f.b]-Points[f.a],Points[f.c]-Points[f.a]);
+                return normal / normal.magnitude;
+            }
             foreach (var edge in edges.Values)
-                if (edge.second >= 0) parents[Find(edge.first)] = Find(edge.second);
+            {
+                if (edge.second < 0) continue;
+                if (surfaces && Vector3.Dot(Normal(edge.first),Normal(edge.second)) < 0.8660254f) continue;
+                parents[Find(edge.first)] = Find(edge.second);
+            }
             var map = new Dictionary<int, Region>();
             for (int i = 0; i < faces.Count; i++)
             {
@@ -86,7 +96,7 @@ namespace SceneReplay.Unity.Editor
                 if (!map.TryGetValue(key, out var region))
                 {
                     if (Parts.Count >= 1024) throw new ArgumentException("shape.region.limit: over 1024 islands.");
-                    region = new Region { Id = "r" + Parts.Count };
+                    region = new Region { Id = (surfaces ? "s" : "r") + Parts.Count };
                     Parts.Add(region);
                     map.Add(key, region);
                 }
@@ -99,13 +109,25 @@ namespace SceneReplay.Unity.Editor
                 part.Box = new Bounds(Points[part.Vertices[0]], Vector3.zero);
                 foreach (int i in part.Vertices) part.Box.Encapsulate(Points[i]);
             }
-            UnityRegionRoles.Infer(this);
+            if (!surfaces) UnityRegionRoles.Infer(this);
+            else foreach (var part in Parts)
+            {
+                Vector3 sum = Vector3.zero;
+                foreach (var f in part.Faces)
+                    sum += Vector3.Cross(Points[f.b]-Points[f.a],Points[f.c]-Points[f.a]);
+                if (sum.sqrMagnitude <= 0) continue;
+                float up = sum.y/sum.magnitude;
+                part.Role = up > 0.9f ? "surface.top" : up < -0.9f ? "surface.bottom" :
+                    Mathf.Abs(up) < 0.1f ? "surface.side" : "surface.slope";
+                part.Score = 0.65f;
+                part.Evidence = "area-weighted local normal";
+            }
         }
 
         /// <summary>Inspect islands without modifying the source mesh.</summary>
-        public static JObject Inspect(GameObject root, string focus = null)
+        public static JObject Inspect(GameObject root, string focus = null, bool surfaces = false)
         {
-            var scan = new UnityMeshRegions(root, focus);
+            var scan = new UnityMeshRegions(root, focus, surfaces);
             var rows = new JArray();
             foreach (var p in scan.Parts)
                 rows.Add(new JObject { ["id"] = p.Id, ["vertices"] = p.Vertices.Length, ["triangles"] = p.Faces.Count,

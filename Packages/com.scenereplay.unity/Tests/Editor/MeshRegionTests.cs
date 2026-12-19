@@ -73,6 +73,28 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void HardSurfaceEditMovesSeamCopiesOnASingleSolid()
+        {
+            var source = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            try
+            {
+                var rows = UnityMeshRegions.Inspect(source, surfaces: true)["regions"];
+                Assert.AreEqual(6, rows.Count());
+                var top = rows.Single(r => (string)r["role"] == "surface.top");
+                var doc = new JObject { ["surface"] = top["id"], ["translate"] = new JArray(0,0.25f,0) };
+                var preview = UnityRegionEdit.Preview(source,doc.ToString());
+                UnityEditPreview.Apply(source,(string)preview["ticket"]);
+                var copy = source.GetComponent<MeshFilter>().sharedMesh;
+                Assert.AreEqual(12, copy.vertices.Count(v => v.y == 0.75f));
+                Assert.AreEqual(1, (int)UnityMeshRegions.Inspect(source)["total"]);
+                Assert.AreEqual(0, (int)UnityPrimitiveFit.Run(source,report:true)["rejected"]);
+                Undo.PerformUndo();
+                Assert.AreEqual(1,source.GetComponent<MeshFilter>().sharedMesh.bounds.size.y);
+            }
+            finally { Object.DestroyImmediate(source); }
+        }
+
+        [Test]
         public void PersistentCopiesRewireCollidersAndUndoLeavesAssetAvailable()
         {
             var collider = root.AddComponent<MeshCollider>();
