@@ -8,6 +8,29 @@ namespace SceneReplay.Tests
     public sealed class ShapePatchApplierTests
     {
         [Test]
+        public void LargeHierarchyPatchBenchmark()
+        {
+            ShapeNode root = new("root", "Root", ShapeTypes.Group);
+            for (int i = 0; i < 2000; i++)
+                root.Add(new ShapeNode($"part-{i}", "Part", ShapeTypes.Group));
+            ShapeDefinition source = new("Benchmark", root);
+            ShapePatchDocument patch = new();
+            patch.Operations.Add(new() { Kind = ShapePatchOperationKind.UpdateNode, NodeId = "part-1999",
+                Update = new ShapeNodeUpdate { Name = "Changed" } });
+            ShapePatchApplier applier = new();
+            applier.ApplyWithInverse(source, patch);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            for (int i = 0; i < 20; i++)
+            {
+                var result = applier.ApplyWithInverse(source, patch);
+                Assert.AreEqual("Changed", result.Definition.Root.Children[1999].Name);
+            }
+            timer.Stop();
+            Assert.AreEqual("Part", source.Root.Children[1999].Name);
+            TestContext.WriteLine($"SceneReplay benchmark 2001 nodes, 20 reversible patches: {timer.Elapsed.TotalMilliseconds:F2} ms");
+        }
+
+        [Test]
         public void ParameterDiagnosticLocatesEscapedKeyAndExplainsRecovery()
         {
             ShapeNode root = new("root", "Root", ShapeTypes.Group);
