@@ -255,3 +255,7 @@ For closed shapes outside the primitive fit thresholds, scene-fit-report and sce
 Recovery also checks capped surfaces of revolution with 2–128 rings, each sharing 6–64 uniformly spaced samples and a common angular phase. It estimates the axis from principal directions and cap normals, checks strip connectivity and recovers the radius/height profile and radialSegments. Irregular or twisted rings are not accepted as lathes.
 
 Run `scene-topology` (optional --focus ID) for crease count, welded vertices and edges, winding conflicts, open boundary perimeter and bounds. Handles are inferred from Euler characteristic assuming orientable manifold components. Branched boundaries and detected nonmanifold edges suppress the estimate. A boundary can be intentional. The command never fills holes.
+
+## Boolean solids
+
+`scene-boolean operation.json` takes `{"a":"r0","b":"r1","operation":"difference","resolution":48}` on two closed regions of one static mesh, optionally with a focus ID. Union, intersection and left-minus-right difference sample 8–96 cells across the longest extent. The new selected result is undoable in local coordinates. The report gives cell size and estimated volume. Small features may disappear, curved faces stair-step and UVs are not transferred. Inspect topology before persistence.

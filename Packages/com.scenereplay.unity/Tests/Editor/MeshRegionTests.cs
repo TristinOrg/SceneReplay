@@ -72,6 +72,22 @@ namespace SceneReplay.Unity.Tests
             }
         }
 
+        [TestCase("union",1.5f)]
+        [TestCase("intersection",0.5f)]
+        [TestCase("difference",0.5f)]
+        public void SolidOperationsMatchOverlappingCubeVolumes(string operation,float expected)
+        {
+            var points = mesh.vertices;
+            for (int i = points.Length/2; i < points.Length; i++) points[i] += new Vector3(-0.5f,-1,-1);
+            mesh.vertices = points;
+            var request = new JObject { ["operation"] = operation, ["a"] = "r0", ["b"] = "r1", ["resolution"] = 12 };
+            var report = UnitySolidBoolean.Run(root,request.ToString());
+            Assert.AreEqual(expected,(float)report["volume"],0.0001f);
+            Assert.IsTrue((bool)UnityMeshTopology.Inspect(Selection.activeGameObject)["closed"]);
+            Undo.PerformUndo();
+            Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+        }
+
         [Test]
         public void TaperedBoxRecoversIndependentSectionDimensions()
         {
