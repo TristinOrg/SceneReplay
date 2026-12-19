@@ -73,6 +73,9 @@ namespace SceneReplay.Unity.Editor
             ShapeJsonSerializer serializer = new();
             switch (request.Command)
             {
+                case "scene-context":
+                    return Result(true, JToken.Parse(UnityAgentContext.Read(Selection.activeGameObject,
+                        request.Focus, request.Argument, request.Offset, request.Budget, request.Depth)));
                 case "scene-geometry":
                     return Result(true, JToken.Parse(UnityGeometryEdit.Run(Selection.activeGameObject, Read(request.Source))));
                 case "scene-quality":
@@ -230,6 +233,9 @@ namespace SceneReplay.Unity.Editor
             public string Source { get; set; }
             public string Other { get; set; }
             public string Argument { get; set; }
+            public string Focus { get; set; }
+            public int Budget { get; set; } = 4096;
+            public int Depth { get; set; } = 64;
             public float GroundY { get; set; }
             public float MaxAspect { get; set; } = 20;
             public float MaxCorrection { get; set; } = 0.25f;

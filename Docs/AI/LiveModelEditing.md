@@ -100,3 +100,9 @@ Numeric fields merge with existing parameters. Arrays replace the complete profi
 ```
 
 Inspect the vertex counts, triangles, local size and instance count before using scene-apply. Edits affect all mirrors of one source and are limited to 64 distinct sources. The transaction swaps MeshFilter references and matching MeshColliders. It preserves the object, material and transforms. Primitive colliders, custom collision shapes and external asset files are untouched. Save a version before changing complex assets. A competing incoming geometry change blocks regeneration. Older bindings without geometry inputs need a new generation from their source definition.
+
+## Bounded model context
+
+`python tools/scenereplay.py scene-context --focus house --filter roof --depth 4 --budget 4096` returns compact rows for matching IDs, names, shape types, palette roles and rig roles. The default is the whole selection through depth 64. Depth zero means only the focus. The JSON payload budget is 512–65,536 UTF-8 bytes. Follow the returned next offset with the same filter and unchanged scene until it is null. No partial rows are emitted. Raise the budget if a single row cannot fit.
+
+Use this view to identify parts. It omits Euler angles and renderer bounds and rounds local positions and scales to four decimals. Fetch the exact transform with scene-query before editing.

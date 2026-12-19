@@ -77,6 +77,20 @@ class SceneReplayCliTests(unittest.TestCase):
                     request = json.loads((work / "request.json").read_text(encoding="utf-8"))
                     self.assertEqual(request, {"command": command, field: value})
 
+    def test_context_uses_compact_output_and_forwards_scope(self):
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            args = scenereplay.parser().parse_args(["scene-context", "--focus", "house", "--depth", "2",
+                "--budget", "768", "--filter", "tile", "--offset", "4"])
+            with patch.object(scenereplay, "WORK", work), patch.object(
+                scenereplay, "McpClient", FakeDocumentClient
+            ), redirect_stdout(StringIO()) as out:
+                self.assertEqual(args.handler(args), 0)
+            self.assertEqual(out.getvalue().strip(), '{"isValid":true}')
+            request = json.loads((work / "request.json").read_text(encoding="utf-8"))
+            self.assertEqual(request, {"command": "scene-context", "argument": "tile", "focus": "house",
+                                       "depth": 2, "budget": 768, "offset": 4})
+
     def test_scene_quality_is_read_only_by_default(self):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)

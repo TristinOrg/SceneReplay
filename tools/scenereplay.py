@@ -86,6 +86,8 @@ def run_document(args: argparse.Namespace) -> int:
         request["other"] = str(Path(args.other).resolve())
     if getattr(args, "argument", None):
         request["argument"] = args.argument
+    if args.command == "scene-context":
+        request.update(focus=args.focus, offset=args.offset, budget=args.budget, depth=args.depth)
     if args.command == "scene-quality":
         request.update(groundY=args.ground_y, tolerance=args.tolerance, maxAspect=args.max_aspect,
                        repair=args.repair, maxCorrection=args.max_correction)
@@ -101,7 +103,12 @@ def run_document(args: argparse.Namespace) -> int:
     if not result_path.exists():
         return fail("Unity did not produce an automation result.")
     result = json.loads(result_path.read_text(encoding="utf-8"))
-    output = json.dumps(result.get("data"), indent=2, ensure_ascii=False)
+    if args.command == "scene-context":
+        output = json.dumps(result.get("data"), separators=(",", ":"), ensure_ascii=False)
+        if result.get("success") and len(output.encode("utf-8")) > args.budget:
+            return fail("Context budget exceeded during transport. Increase --budget.")
+    else:
+        output = json.dumps(result.get("data"), indent=2, ensure_ascii=False)
     if args.output:
         output_path = Path(args.output)
         output_path.parent.mkdir(parents=True, exist_ok=True)
@@ -238,6 +245,14 @@ def parser() -> argparse.ArgumentParser:
     quality.add_argument("--repair", action="store_true", help="Preview conservative corrections without applying")
     quality.add_argument("-o", "--output")
     quality.set_defaults(handler=run_document)
+    context = commands.add_parser("scene-context", help="Read a compact hierarchy page under a UTF-8 byte budget")
+    context.add_argument("--focus")
+    context.add_argument("--filter", dest="argument")
+    context.add_argument("--offset", type=int, default=0)
+    context.add_argument("--depth", type=int, default=64)
+    context.add_argument("--budget", type=int, default=4096)
+    context.add_argument("-o", "--output")
+    context.set_defaults(handler=run_document)
     geometry = commands.add_parser("scene-geometry", help="Inspect geometry inputs or preview mesh edits")
     geometry.add_argument("source", metavar="request")
     geometry.add_argument("-o", "--output")
