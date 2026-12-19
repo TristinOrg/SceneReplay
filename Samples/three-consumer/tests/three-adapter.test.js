@@ -52,6 +52,28 @@ test('mirror axes create Unity-compatible sibling instances and retain them thro
   root.traverse(object => object.geometry?.dispose());
 });
 
+test('mirror ID collisions fail before compilation or patch mutation', async () => {
+  const { root, ...header } = await readJson('../scene.json');
+  const arm = { ...root, id: 'arm', children: [], mirrorAxis: 'x' };
+  const conflict = { ...arm, id: 'arm.mirror-x', mirrorAxis: 'none' };
+  const shape = { ...header, root: { ...root, children: [arm] } };
+  const compiled = compileShapeDefinition(shape);
+  const before = [...compiled.children[0].children];
+  const error = /duplicate instance ID 'arm\.mirror-x'/;
+  assert.throws(() => applyShapePatch(compiled, {
+    schema: 'scenereplay.patch/1.0',
+    operations: [{ kind: 'addNode', parentId: root.id, node: conflict }],
+  }), error);
+  assert.equal(compiled.children[0].children.length, 2);
+  before.forEach((child, index) => assert.equal(compiled.children[0].children[index], child));
+
+  shape.root.children.unshift(conflict);
+  assert.throws(() => compileShapeDefinition(shape), error);
+  shape.root.children = [arm];
+  shape.root.mirrorAxis = 'x';
+  assert.throws(() => compileShapeDefinition(shape), error);
+});
+
 test('semantic rig roles resolve to stable object targets and preserve rotation constraints', async () => {
   const definition = await readJson('../examples/rigged-character.json');
   const root = compileShapeDefinition(definition);

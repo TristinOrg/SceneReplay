@@ -97,7 +97,8 @@ function validateDefinition(definition) {
   }
   if (!definition.root) throw new Error('Shape definition root is required.');
   const ids = new Set();
-  const visit = (node, path) => {
+  const instanceIds = new Set();
+  const visit = (node, path, inheritedSuffixes) => {
     if (!node || typeof node !== 'object') throw new Error(`${path}: node is required.`);
     if (typeof node.id !== 'string' || !node.id.trim()) throw new Error(`${path}.id: stable node ID is required.`);
     if (ids.has(node.id)) throw new Error(`${path}.id: duplicate node ID '${node.id}'.`);
@@ -124,10 +125,19 @@ function validateDefinition(definition) {
         throw new Error(`${path}.appearance.color: expected finite normalized RGBA components.`);
       }
     }
-    node.children?.forEach((child, index) => visit(child, `${path}.children[${index}]`));
+    // Each mirrored ancestor also creates an instance of every descendant.
+    const suffixes = node.mirrorAxis && node.mirrorAxis !== 'none'
+      ? inheritedSuffixes.flatMap(suffix => [suffix, mirrorSuffix(suffix, node.mirrorAxis)])
+      : inheritedSuffixes;
+    for (const suffix of suffixes) {
+      const id = node.id + suffix;
+      if (instanceIds.has(id)) throw new Error(`${path}.id: duplicate instance ID '${id}'.`);
+      instanceIds.add(id);
+    }
+    node.children?.forEach((child, index) => visit(child, `${path}.children[${index}]`, suffixes));
   };
 
-  visit(definition.root, '$.root');
+  visit(definition.root, '$.root', ['']);
   if (definition.rig !== undefined) validateRig(definition.rig, ids);
 }
 
@@ -341,12 +351,15 @@ function attachGameMetadata(compiledRoot, metadata) {
   sceneReplayRoot.lods = metadata.lods.map(lod => ({ ...lod, nodeIds: [...lod.nodeIds] }));
 }
 
+function mirrorSuffix(parentSuffix, axis) {
+  return `${parentSuffix}.mirror-${axis}`;
+}
+
 function compileNodeInstances(node, style, options, idSuffix = '') {
   const primary = compileNode(node, style, options, idSuffix);
   const mirrorAxis = node.mirrorAxis ?? 'none';
   if (mirrorAxis === 'none') return [primary];
-  const suffix = `.mirror-${mirrorAxis}`;
-  return [primary, compileNode(node, style, options, `${idSuffix}${suffix}`, mirrorAxis)];
+  return [primary, compileNode(node, style, options, mirrorSuffix(idSuffix, mirrorAxis), mirrorAxis)];
 }
 
 function compileNode(node, style, options, idSuffix, mirrorAxis = 'none') {
