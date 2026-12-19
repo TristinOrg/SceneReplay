@@ -161,11 +161,12 @@ namespace SceneReplay.LowPoly
             IList<ForgeVector2> profile,
             int                  radialSegments,
             bool                 smoothNormals,
-            int                  smoothing)
+            int                  smoothing,
+            bool                 openShell)
         {
-            ValidateLatheProfile(profile, radialSegments);
             ValidateSmoothing(smoothing);
-            int hash = GetLatheHash(profile, radialSegments, smoothNormals, smoothing);
+            ValidateLatheProfile(profile, radialSegments, openShell, smoothing);
+            int hash = GetLatheHash(profile, radialSegments, smoothNormals, smoothing, openShell);
             if (LatheMeshes.TryGetValue(hash, out List<LatheMeshEntry> entries))
             {
                 for (int index = entries.Count - 1; index >= 0; index--)
@@ -177,7 +178,7 @@ namespace SceneReplay.LowPoly
                         continue;
                     }
 
-                    if (entry.Matches(profile, radialSegments, smoothNormals, smoothing))
+                    if (entry.Matches(profile, radialSegments, smoothNormals, smoothing, openShell))
                         return entry.Mesh;
                 }
             }
@@ -188,11 +189,11 @@ namespace SceneReplay.LowPoly
             }
 
             ForgeVector2[] points = CopyProfile(profile);
-            Mesh           mesh   = CreateLatheProfile(
-                SmoothProfile(points, smoothing, false),
-                radialSegments,
-                smoothNormals);
-            entries.Add(new(points, radialSegments, smoothNormals, smoothing, mesh));
+            ForgeVector2[] prepared = SmoothProfile(points, smoothing, false);
+            if (openShell && smoothing > 0)
+                ValidateOpenShell(prepared);
+            Mesh mesh = CreateLatheProfile(prepared, radialSegments, smoothNormals, openShell);
+            entries.Add(new(points, radialSegments, smoothNormals, smoothing, openShell, mesh));
             UnityResourceCache.Retain(mesh, () =>
             {
                 entries.RemoveAll(entry => ReferenceEquals(entry.Mesh, mesh));
@@ -279,7 +280,7 @@ namespace SceneReplay.LowPoly
             }
         }
 
-        private static void ValidateLatheProfile(IList<ForgeVector2> profile, int radialSegments)
+        private static void ValidateLatheProfile(IList<ForgeVector2> profile, int radialSegments, bool openShell, int smoothing)
         {
             if (profile == null)
                 throw new ArgumentNullException(nameof(profile));
@@ -290,6 +291,13 @@ namespace SceneReplay.LowPoly
             if (radialSegments < 3 || radialSegments > 64)
                 throw new ArgumentOutOfRangeException(nameof(radialSegments));
 
+            if (openShell)
+            {
+                if ((((long)profile.Count << smoothing) - 1) * radialSegments * 4 > 60000)
+                    throw new ArgumentException("Open lathe exceeds 60,000 vertices.", nameof(profile));
+                ValidateOpenShell(profile);
+                return;
+            }
             float previousHeight = float.NegativeInfinity;
             foreach (ForgeVector2 point in profile)
             {
@@ -303,14 +311,52 @@ namespace SceneReplay.LowPoly
             }
         }
 
+        // A positive-radius surface of revolution is simple if its open meridian is simple.
+        private static void ValidateOpenShell(IList<ForgeVector2> profile)
+        {
+            static double Turn(ForgeVector2 a, ForgeVector2 b, ForgeVector2 c) =>
+                ((double)b.X-a.X)*(c.Y-(double)a.Y) - ((double)b.Y-a.Y)*(c.X-(double)a.X);
+
+            static bool Separate(float a, float b, float c, float d) =>
+                Math.Max(a,b) < Math.Min(c,d) || Math.Max(c,d) < Math.Min(a,b);
+
+            for (int i = 0; i < profile.Count; i++)
+            {
+                var b = profile[i];
+                if (b.X <= 0f || !float.IsFinite(b.X) || !float.IsFinite(b.Y))
+                    throw new ArgumentException("Open lathe requires positive finite radii and finite heights.", nameof(profile));
+                if (i == 0) continue;
+                var a = profile[i-1];
+                if (a.Equals(b))
+                    throw new ArgumentException("Zero-length open lathe segment.", nameof(profile));
+                if (i >= 2)
+                {
+                    var previous = profile[i-2];
+                    if (Turn(previous,a,b) == 0 && (previous.X-(double)a.X)*(b.X-(double)a.X) +
+                        (previous.Y-(double)a.Y)*(b.Y-(double)a.Y) > 0)
+                        throw new ArgumentException("Open lathe doubles back on itself.", nameof(profile));
+                }
+                for (int j = 1; j < i-1; j++)
+                {
+                    var c = profile[j-1];
+                    var d = profile[j];
+                    if (Separate(a.X,b.X,c.X,d.X) || Separate(a.Y,b.Y,c.Y,d.Y)) continue;
+                    if (Turn(a,b,c)*Turn(a,b,d) <= 0 && Turn(c,d,a)*Turn(c,d,b) <= 0)
+                        throw new ArgumentException("Open lathe meridian intersects itself.", nameof(profile));
+                }
+            }
+        }
+
         private static int GetLatheHash(
             IList<ForgeVector2> profile,
             int                  radialSegments,
             bool                 smoothNormals,
-            int                  smoothing)
+            int                  smoothing,
+            bool                 openShell)
         {
             int hash = (GetProfileHash(profile, 0f, 0f, 1, smoothing) * 397) ^ radialSegments;
-            return (hash * 397) ^ smoothNormals.GetHashCode();
+            hash = (hash * 397) ^ smoothNormals.GetHashCode();
+            return (hash * 397) ^ openShell.GetHashCode();
         }
 
         private static void ValidateLoftSections(IList<ShapeProfileSection> sections)
@@ -629,18 +675,21 @@ namespace SceneReplay.LowPoly
             private readonly int  radialSegments;
             private readonly bool smoothNormals;
             private readonly int  smoothing;
+            private readonly bool openShell;
 
             public LatheMeshEntry(
                 ForgeVector2[] points,
                 int            radialSegments,
                 bool           smoothNormals,
                 int            smoothing,
+                bool           openShell,
                 Mesh           mesh)
             {
                 Points              = points;
                 this.radialSegments = radialSegments;
                 this.smoothNormals  = smoothNormals;
                 this.smoothing      = smoothing;
+                this.openShell      = openShell;
                 Mesh                = mesh;
             }
 
@@ -652,12 +701,14 @@ namespace SceneReplay.LowPoly
                 IList<ForgeVector2> profile,
                 int                  candidateRadialSegments,
                 bool                 candidateSmoothNormals,
-                int                  candidateSmoothing)
+                int                  candidateSmoothing,
+                bool                 candidateOpenShell)
             {
                 if (Points.Length != profile.Count ||
                     radialSegments != candidateRadialSegments ||
                     smoothNormals != candidateSmoothNormals ||
-                    smoothing != candidateSmoothing)
+                    smoothing != candidateSmoothing ||
+                    openShell != candidateOpenShell)
                     return false;
 
                 for (int index = 0; index < Points.Length; index++)

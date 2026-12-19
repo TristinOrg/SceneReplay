@@ -223,6 +223,60 @@ namespace SceneReplay.LowPoly.Tests
         }
 
         [Test]
+        public void OpenShellOmitsCapsAndUsesSeparateSharedCache()
+        {
+            var root = new ShapeNode("root", "Root", ShapeTypes.Group);
+            foreach (var id in new[] { "closed", "shell", "copy" })
+            {
+                var node = CreateLathe(id, id, 12, true);
+                if (id != "closed") node.Parameters[LowPolyShapeParameters.OpenShell] = 1f;
+                root.Add(node);
+            }
+            var generator = new UnityShapeModelGenerator(new IUnityShapeGenerator[] { new LowPolyPrimitiveGenerator() });
+            generatedRoot = generator.Generate(new("Model", root));
+            Mesh Find(string id) => generatedRoot.transform.Find(id).GetComponent<MeshFilter>().sharedMesh;
+            var shell = Find("shell");
+            Assert.AreSame(shell, Find("copy"));
+            Assert.AreNotSame(shell, Find("closed"));
+            Assert.AreEqual(3 * 12 * 2, shell.triangles.Length / 3);
+            Assert.AreEqual(4 * 12 * 2, Find("closed").triangles.Length / 3);
+        }
+
+        [Test]
+        public void OpenShellRevolvesHorizontalAndReturningSegmentsWithAuthoredWinding()
+        {
+            var shell = new ShapeNode("shell", "Shell", LowPolyShapeTypes.LatheProfile);
+            shell.Parameters[LowPolyShapeParameters.OpenShell] = 1f;
+            shell.Profile.Add(new(1f, 0f));
+            shell.Profile.Add(new(1f, 1f));
+            shell.Profile.Add(new(0.9f, 1f));
+            shell.Profile.Add(new(0.9f, 0f));
+            var generator = new UnityShapeModelGenerator(new IUnityShapeGenerator[] { new LowPolyPrimitiveGenerator() });
+            generatedRoot = generator.Generate(new("Model", shell));
+            var mesh = generatedRoot.GetComponentInChildren<MeshFilter>().sharedMesh;
+            Assert.Greater(mesh.normals[0].x, 0f);
+            Assert.Less(mesh.normals[2 * 12 * 4].x, 0f);
+            shell.Parameters[LowPolyShapeParameters.OpenShell] = 0f;
+            Assert.Throws<System.ArgumentException>(() => generator.Generate(new("Invalid", shell)));
+        }
+
+        [TestCase(0f, 1f)] // Axis contact
+        [TestCase(2f, 2f)] // Repeated point
+        [TestCase(1.5f, 1.5f)] // Reversed on the same line
+        [TestCase(1f, 2f)] // Last segment crosses first
+        public void OpenShellRejectsInvalidProfile(float x, float y)
+        {
+            var shell = new ShapeNode("shell", "Shell", LowPolyShapeTypes.LatheProfile);
+            shell.Parameters[LowPolyShapeParameters.OpenShell] = 1f;
+            shell.Profile.Add(new(1f, 1f));
+            shell.Profile.Add(new(2f, 2f));
+            shell.Profile.Add(new(x, y));
+            shell.Profile.Add(new(2f, 1f));
+            var generator = new UnityShapeModelGenerator(new IUnityShapeGenerator[] { new LowPolyPrimitiveGenerator() });
+            Assert.Throws<System.ArgumentException>(() => generator.Generate(new("Invalid", shell)));
+        }
+
+        [Test]
         public void GenerateBuildsAndCachesSmoothLatheProfiles()
         {
             ShapeNode first     = CreateLathe("lathe-a", "Lathe A", 12, true);

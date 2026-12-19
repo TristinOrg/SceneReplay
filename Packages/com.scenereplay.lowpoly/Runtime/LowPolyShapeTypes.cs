@@ -99,6 +99,9 @@ namespace SceneReplay.LowPoly
         /// <summary>Controls the number of radial faces around a lathed profile.</summary>
         public const string RadialSegments = "radialSegments";
 
+        /// <summary>Leaves a lathe uncapped and allows arbitrary simple radius-height paths.</summary>
+        public const string OpenShell = "openShell";
+
         /// <summary>Controls bounded corner-cutting iterations applied to a profile before meshing.</summary>
         public const string ProfileSmoothing = "profileSmoothing";
 

@@ -307,7 +307,8 @@ namespace SceneReplay.LowPoly
         internal static Mesh CreateLatheProfile(
             ForgeVector2[] profile,
             int            radialSegments,
-            bool           smoothNormals)
+            bool           smoothNormals,
+            bool           openShell)
         {
             MeshBuilder builder = new();
             for (int profileIndex = 0; profileIndex < profile.Length - 1; profileIndex++)
@@ -330,8 +331,11 @@ namespace SceneReplay.LowPoly
                 }
             }
 
-            AddLatheCap(builder, profile[0], radialSegments, false);
-            AddLatheCap(builder, profile[profile.Length - 1], radialSegments, true);
+            if (!openShell)
+            {
+                AddLatheCap(builder, profile[0], radialSegments, false);
+                AddLatheCap(builder, profile[profile.Length - 1], radialSegments, true);
+            }
             return builder.Build("Low Poly Lathe Profile", smoothNormals);
         }
 

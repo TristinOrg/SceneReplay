@@ -53,6 +53,10 @@ namespace SceneReplay.LowPoly.Tests
             ShapeParameterCapability segments = FindParameter(lathe, LowPolyShapeParameters.RadialSegments);
             Assert.That(segments.Minimum, Is.EqualTo(3f));
             Assert.That(segments.Maximum, Is.EqualTo(64f));
+            var open = FindParameter(lathe, LowPolyShapeParameters.OpenShell);
+            Assert.AreEqual(0f, open.DefaultValue);
+            Assert.AreEqual(1f, open.Maximum);
+            Assert.IsTrue(open.WholeNumber);
             Assert.That(segments.WholeNumber, Is.True);
         }
 

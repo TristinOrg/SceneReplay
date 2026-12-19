@@ -105,7 +105,8 @@ namespace SceneReplay.LowPoly
                     node.Profile,
                     radialSegments,
                     smoothNormals,
-                    smoothing);
+                    smoothing,
+                    GetIntegerParameter(node, LowPolyShapeParameters.OpenShell, 0, 0, 1) == 1);
             }
 
             if (node.Type == LowPolyShapeTypes.ProfileCage)
