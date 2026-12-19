@@ -89,6 +89,7 @@ class SceneReplayCliTests(unittest.TestCase):
                     (["scene-bind", "--asset", "Assets/Chair.fbx"], {"argument": "Assets/Chair.fbx"}),
                     (["scene-unbind"], {}),
                     (["scene-recognize"], {"offset": 0, "limit": 32}),
+                    (["scene-contacts", "--focus", "a"], {"argument": "a", "tolerance": 0.00001}),
                     (["scene-assembly"], {"tolerance": 0.001}),
                     (["scene-fit", "links.json", "--anchor", "top"], {
                         "source": str(Path("links.json").resolve()), "argument": "top", "maxCorrection": 1.0}),

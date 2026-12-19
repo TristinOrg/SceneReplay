@@ -154,3 +154,9 @@ The binding preserves components, mesh references and prefab links. scene-query 
 ## Recognizing parts
 
 Use `scene-recognize --limit 50` on the selection, then pass e.g. `{"where":{"role":"furniture.leg"}}` to scene-select. The report includes each ID, candidate role and evidence. Rig and palette metadata take priority. Other hints include English and Chinese names, parent names, shared material names and simple furniture proportions. These rules classify existing transforms, not individual regions of a combined mesh. Review ambiguous matches before editing. A missing cue yields unknown.
+
+## Mesh contact audit
+
+Run `scene-contacts --tolerance 0.00001` or add `--focus ID` for pairs touching one mesh. Active static meshes and baked skinned poses are tested in world coordinates. A bounds pass rejects distant pairs. The narrow pass uses separating axes on nondegenerate triangle pairs, including coplanar edges. Samples are zero-based triangle indices in the flattened mesh. Contact includes tangency. Transverse pairs indicate triangles crossing both planes, not a penetration volume. Fully nested shells can return a possiblyEnclosed hint from a winding sample. This hint assumes closed consistently wound geometry. Open, disconnected or self-intersecting geometry may be ambiguous.
+
+The command does not edit meshes or inspect self-intersections within one renderer. It caps input at 1,024 renderers and 200,000 triangles, rejects expensive scans after five million candidate checks and returns the first 100 pairs with a total count.

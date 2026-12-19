@@ -90,7 +90,7 @@ def run_document(args: argparse.Namespace) -> int:
         request["argument"] = str(Path(args.argument).resolve())
         if args.output and Path(args.output).resolve() == Path(request["argument"]):
             return fail("Choose a separate path for the JSON report.")
-    if args.command == "scene-assembly":
+    if args.command in ("scene-assembly", "scene-contacts"):
         request["tolerance"] = args.tolerance
     if args.command == "scene-fit":
         request["maxCorrection"] = args.max_correction
@@ -263,6 +263,11 @@ def parser() -> argparse.ArgumentParser:
     cmd = commands.add_parser("scene-recognize")
     cmd.add_argument("--offset", type=int, default=0)
     cmd.add_argument("--limit", type=int, default=32)
+    cmd.add_argument("-o", "--output")
+    cmd.set_defaults(handler=run_document)
+    cmd = commands.add_parser("scene-contacts")
+    cmd.add_argument("--focus", dest="argument", help="One visible mesh ID")
+    cmd.add_argument("--tolerance", type=float, default=0.00001)
     cmd.add_argument("-o", "--output")
     cmd.set_defaults(handler=run_document)
     create = commands.add_parser("scene-create", help="Create and select a new model from ShapeDefinition JSON")
