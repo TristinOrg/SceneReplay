@@ -26,6 +26,8 @@
 
 model 支持椅子、椅面、靠背、桌面的加宽、缩窄、加深和部件加高，幅度为 0.1% 到 50%。整椅高度需要明确指定部件。选择已绑定的合并静态网格时先建混合副本。生成模型直接修改，要求局部轴与目标世界轴对齐，角色唯一且有支撑接触。整椅加宽同步调整靠背，保持腿部尺寸，通过接触约束移动腿部。任一步失败均回滚。
 
+对单网格 FBX 可在 bind 之后、hybrid 之前调用 infer。merged.parts 包含局部尺寸、角色与镜像 ID。merged.supportRules 根据唯一支撑面估计腿部位置，沿指定轴的相对中心偏移等于 scale × 面板尺寸 + offset。接触存在歧义时跳过。此处使用区域 ID，不能直接充当重建后的几何参数名。
+
 infer 对显式数值参数提出同值关联，已有链接保留。审阅后把 graph 对象序列化给 graph 工具，再用 apply 安装。assembly 中的数字 align 表示沿某轴的中心偏移与两部件半尺寸差的比值，范围为 [-1,1]。命令行可用 scene-infer、scene-compare、scene-segments、scene-seam。seam 接收 anchor、moving 和可选 maxGap，以三角面接触验证小间隙平移。
 
 ## 依赖传播示例

@@ -26,6 +26,11 @@ namespace SceneReplay.Unity.Editor
             var report = new JObject { ["graph"] = new JObject { ["links"] = links },
                 ["assembly"] = assembly, ["proposed"] = 0, ["evidence"] = evidence };
             var model = root.GetComponent<UnityShapeModel>();
+            if ((model == null || model.IsImported) && root.GetComponentsInChildren<MeshFilter>(true).Length==1)
+            {
+                try { report["merged"] = Merged(root); }
+                catch (ArgumentException e) { report["mergedUnavailable"] = e.Message; }
+            }
             if (model == null) return report;
             var existing = (JArray)Read(root)["links"];
             var occupied = existing.SelectMany(l => new[] {(string)l["to"],(string)l["from"]}
@@ -63,6 +68,43 @@ namespace SceneReplay.Unity.Editor
             report["graph"]["links"] = new JArray(existing.Concat(links));
             report["proposed"] = evidence.Count;
             return report;
+        }
+
+        // In a merged FBX there is only one transform. Measure support equations on the islands
+        // before the caller creates any hybrid objects. Coordinates are relative to the panel center.
+        private static JObject Merged(GameObject root)
+        {
+            var scan = new UnityMeshRegions(root,null);
+            var rules = new JArray();
+            var parts = new JArray();
+            var pairs = UnityRegionSymmetry.Pairs(scan,out _);
+            foreach (var p in scan.Parts)
+            {
+                var row = new JObject { ["id"]=p.Id, ["role"]=p.Role, ["score"]=p.Score,
+                    ["size"]=UnityMeshRegions.Vec(p.Box.size), ["center"]=UnityMeshRegions.Vec(p.Box.center) };
+                if (pairs.TryGetValue(p,out var mirror)) row["mirror"]=mirror.Id;
+                parts.Add(row);
+            }
+            foreach (var leg in scan.Parts.Where(p=>p.Role=="furniture.leg"))
+            {
+                var panels = scan.Parts.Where(p => (p.Role=="furniture.seat" || p.Role=="furniture.top") &&
+                    Mathf.Abs(p.Box.min.y-leg.Box.max.y)<=0.001f &&
+                    p.Box.min.x<=leg.Box.min.x && p.Box.max.x>=leg.Box.max.x &&
+                    p.Box.min.z<=leg.Box.min.z && p.Box.max.z>=leg.Box.max.z).ToArray();
+                if (panels.Length!=1) continue;
+                var panel = panels[0];
+                foreach (int i in new[] {0,2})
+                {
+                    float span = panel.Box.size[i]-leg.Box.size[i];
+                    if (span<=0.0001f) continue;
+                    float slope = (leg.Box.center[i]-panel.Box.center[i])/span;
+                    rules.Add(new JObject { ["driver"]=panel.Id, ["target"]=leg.Id, ["axis"]="xyz"[i].ToString(),
+                        ["scale"]=slope, ["offset"]=-slope*leg.Box.size[i],
+                        ["evidence"]="contained support face", ["mirrored"]=pairs.ContainsKey(leg) });
+                }
+            }
+            return new JObject { ["basis"]="meshLocal", ["parts"]=parts, ["supportRules"]=rules,
+                ["formula"]="targetCenter - driverCenter = scale * driverSize + offset" };
         }
 
         private static float Number(JToken value)

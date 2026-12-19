@@ -164,6 +164,31 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void MergedSupportRulesPredictActualLegPositionsBeforeReconstruction()
+        {
+            Chair();
+            var predicted = UnityParameterGraph.Infer(root)["merged"];
+            var rules = predicted["supportRules"].Where(r=>(string)r["axis"]=="x").ToArray();
+            Assert.AreEqual(4,rules.Length);
+            Assert.IsTrue(rules.All(r=>(bool)r["mirrored"]));
+            Assert.AreSame(mesh,root.GetComponent<MeshFilter>().sharedMesh);
+            var report = UnitySemanticModeling.Run(root,"chair wider 20%");
+            Assert.IsTrue((bool)report["accepted"]);
+            var copy = Selection.activeGameObject;
+            try
+            {
+                var model = copy.GetComponent<SceneReplay.Unity.UnityShapeModel>();
+                foreach (var rule in rules)
+                {
+                    Assert.IsTrue(model.TryGetTransform("m0."+(string)rule["target"],out var leg));
+                    float expected = 2.4f*(float)rule["scale"]+(float)rule["offset"];
+                    Assert.AreEqual(expected,leg.GetComponent<Renderer>().bounds.center.x,0.0001f);
+                }
+            }
+            finally { Object.DestroyImmediate(copy); }
+        }
+
+        [Test]
         public void MissingSeatAbortsHybridAndRestoresSelection()
         {
             Selection.activeGameObject=root;
