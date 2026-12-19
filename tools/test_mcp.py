@@ -65,6 +65,11 @@ public static class SmokeBridge
                 Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/hybrid-lamp.fbx");
                 File.WriteAllText("lamp.done","ok");
             }
+            if (File.Exists("equipment.request") && !File.Exists("equipment.done"))
+            {
+                Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/CeilingLamp_Lamp_01.fbx");
+                File.WriteAllText("equipment.done","ok");
+            }
             if (File.Exists("stop.txt") || EditorApplication.timeSinceStartup > deadline)
             {
                 StdioBridgeHost.Stop();
@@ -241,19 +246,64 @@ async def exercise(project, env, server):
                 (project / "lamp.png").write_bytes(image)
                 (project / "lamp.json").write_text(json.dumps({"called": sorted(called), "mapping": mapping,
                     "task": task, "result": report, "contacts": contacts}, indent=2), encoding="utf-8")
+                if (project / "Assets/CeilingLamp_Lamp_01.fbx").is_file():
+                    (project / "equipment.request").touch()
+                    for _ in range(120):
+                        if (project / "equipment.done").exists():
+                            break
+                        await asyncio.sleep(0.25)
+                    else:
+                        raise TimeoutError("Equipment selection failed")
+                    await check_equipment(project, call)
                 if set(names) != called:
                     raise RuntimeError(f"Tool coverage mismatch: {set(names) ^ called}")
                 print("All native tools passed including scene reload, goal search and mixed FBX editing", flush=True)
+
+
+async def check_equipment(project, call):
+    """Discover a radius from a selected industrial FBX, edit it and verify the live model."""
+    inspected = await call("agent", json='{"mode":"analyze","review":true}')
+    stats = inspected["analysis"]
+    if (inspected["applied"] or stats["truncated"] or min(inspected["recoveryViews"]) < 0.999
+            or stats["editableMeshTriangles"] / stats["meshTriangles"] < 0.87):
+        raise RuntimeError(str(stats))
+    shells = [part for part in stats["parts"] if part["type"] == "lowpoly/lathe-profile"
+              and part["parameters"].get("openShell") == 1 and part["firstPoint"]["x"] > 0]
+    node = max(shells, key=lambda part: part["triangles"])
+    radius = node["firstPoint"]["x"]
+    target = radius * 0.99
+    instruction = f"set #{node['id']}:{node['exampleCoordinate']} to {target:.9f}"
+    print("Equipment", stats["editableMeshTriangles"], stats["meshTriangles"], instruction, flush=True)
+    result = await call("agent", json=json.dumps({"mode": "edit", "instruction": instruction,
+                                                   "review": True, "minSilhouetteIoU": 0.98}))
+    if not result["accepted"] or not result["applied"]:
+        raise RuntimeError(str(result.get("attempts", result.get("reason"))))
+    readback = await call("geometry", json=json.dumps({"nodeId": node["id"]}))
+    actual = readback["geometry"]["profile"][0]["x"]
+    if abs(actual - target) > 1e-6 or abs(actual - radius) < 1e-6:
+        raise RuntimeError(f"Radius mismatch: {radius} -> {actual}, expected {target}")
+    for label, data in (("before", inspected), ("after", result)):
+        (project / f"equipment-{label}.png").write_bytes(base64.b64decode(data["review"]["imageBase64"], validate=True))
+    print("Equipment radius", radius, actual, result["editViews"], flush=True)
 
 
 def main():
     parser = argparse.ArgumentParser()
     for flag in ("editor", "project", "provider", "server"):
         parser.add_argument("--" + flag, type=Path, required=True)
+    parser.add_argument("--equipment", action="store_true", help="Also edit the local Unity HDRP ceiling lamp sample")
     args = parser.parse_args()
+    if args.equipment:
+        from benchmark_fbx import INDUSTRIAL
+        lamp = next(path for path in INDUSTRIAL if path.endswith("/CeilingLamp_Lamp_01.fbx"))
+        source = args.editor.resolve().parent / "Data/Resources/PackageManager/BuiltInPackages" / lamp
+        if not source.is_file():
+            parser.error(f"Missing Unity HDRP sample: {source}")
     project = args.project.resolve()
     project.mkdir(parents=True, exist_ok=False)
     prepare(project)
+    if args.equipment:
+        shutil.copy2(source, project / "Assets")
     shutil.copy2(ROOT / "Samples/agent/merged-chair.fbx", project / "Assets")
     shutil.copy2(ROOT / "Samples/agent/hybrid-lamp.fbx", project / "Assets")
     shutil.copytree(ROOT / "Assets/Editor", project / "Assets/Editor")
