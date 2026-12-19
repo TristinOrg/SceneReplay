@@ -319,6 +319,35 @@ namespace SceneReplay.Unity.Tests
             finally { Object.DestroyImmediate(bad); }
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void BatchCanRollbackEverySuccessOrUndoAllCommittedModelsInOneStep(bool invalid)
+        {
+            Chair();
+            var other=Object.Instantiate(root);
+            var bad=GameObject.CreatePrimitive(PrimitiveType.Cube);
+            int before=root.scene.rootCount;
+            try
+            {
+                var request=JObject.Parse("{'mode':'batch','commit':true,'atomic':true,"+
+                    "'recipe':{'version':1,'instruction':'backrest taller 10%'}}");
+                var roots=invalid?new[]{root,bad,other}:new[]{root,other};
+                var result=UnityModelBatch.Run(roots,request);
+                Assert.AreEqual(2,(int)result["passed"],result.ToString());
+                Assert.AreEqual(!invalid,(bool)result["applied"]);
+                Assert.AreEqual(invalid?0:2,(int)result["committed"]);
+                Assert.AreEqual(invalid?0:2,result["items"].Count(i=>i["output"]!=null));
+                Assert.AreEqual(invalid?before:before+2,root.scene.rootCount);
+                if (!invalid) Undo.PerformUndo();
+                Assert.AreEqual(before,root.scene.rootCount);
+            }
+            finally
+            {
+                Object.DestroyImmediate(other);
+                Object.DestroyImmediate(bad);
+            }
+        }
+
         [Test]
         public void BatchRejectsOverlappingOrDuplicateSelectionsBeforeEditing()
         {

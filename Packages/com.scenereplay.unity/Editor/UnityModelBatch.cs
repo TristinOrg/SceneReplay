@@ -16,12 +16,14 @@ namespace SceneReplay.Unity.Editor
                 roots.Any(a=>roots.Any(b=>a!=b && a.transform.IsChildOf(b.transform))))
                 throw new ArgumentException("Select 1 to 16 distinct, disjoint model roots.");
             if ((string)request["mode"]!="batch" || request["recipe"] is not JObject ||
-                request.Properties().Any(p=>p.Name is not ("mode" or "recipe" or "commit")) ||
+                request.Properties().Any(p=>p.Name is not ("mode" or "recipe" or "commit" or "atomic")) ||
+                request["atomic"]!=null && request["atomic"].Type!=JTokenType.Boolean ||
                 request["commit"]!=null && request["commit"].Type!=JTokenType.Boolean)
                 throw new ArgumentException("Expected mode batch, recipe and optional commit.");
             var edit=UnityModelRecipe.Expand(new JObject { ["mode"]="edit", ["recipe"]=request["recipe"] });
             bool commit=(bool?)request["commit"]==true;
             var previous=Selection.objects;
+            bool atomic=(bool?)request["atomic"]==true;
             bool keep=false;
             Undo.IncrementCurrentGroup();
             int group=Undo.GetCurrentGroup();
@@ -53,9 +55,17 @@ namespace SceneReplay.Unity.Editor
                         row["reason"]=error.Message;
                     }
                 }
-                keep=commit && success>0;
-                return new JObject { ["mode"]="batch",["accepted"]=success>0,["complete"]=success==roots.Length,
-                    ["applied"]=commit && success>0,["passed"]=success,["failed"]=roots.Length-success,["items"]=rows };
+                bool accepted=success>0 && (!atomic || success==roots.Length);
+                keep=commit && accepted;
+                if (!keep)
+                    foreach (JObject item in rows)
+                    {
+                        item.Remove("output");
+                        item["applied"]=false;
+                    }
+                return new JObject { ["mode"]="batch",["accepted"]=accepted,["complete"]=success==roots.Length,
+                    ["applied"]=keep,["committed"]=keep?success:0,["atomic"]=atomic,
+                    ["passed"]=success,["failed"]=roots.Length-success,["items"]=rows };
             }
             finally
             {
