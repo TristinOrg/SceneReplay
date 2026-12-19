@@ -28,8 +28,11 @@ namespace SceneReplay.Unity.Editor
             parts.Add(("candidate",triangles,Color.gray));
         }
 
-        internal UnityReviewRender(GameObject root, int resolution, bool defer = false, Dictionary<Transform,Mesh> projected = null)
+        private readonly bool positiveZFront;
+        internal UnityReviewRender(GameObject root, int resolution, bool defer = false, Dictionary<Transform,Mesh> projected = null,
+            bool positiveZFront = false)
         {
+            this.positiveZFront=positiveZFront;
             if (resolution < 128 || resolution > 512) throw new ArgumentOutOfRangeException(nameof(resolution));
             size = resolution;
             pixels = new Color32[4 * size * size];
@@ -84,8 +87,9 @@ namespace SceneReplay.Unity.Editor
         private void RenderAll(Bounds frame,float? fixedExtent)
         {
             void Draw(int view,Vector3 forward,Vector3 up) => Render(view,forward,up,frame.center,fixedExtent);
-            Draw(0, new Vector3(-1, -0.68f, 1).normalized, Vector3.up);
-            Draw(1, Vector3.forward, Vector3.up);
+            Draw(0, positiveZFront ? new Vector3(-0.65f,-0.32f,-1).normalized :
+                new Vector3(-1, -0.68f, 1).normalized, Vector3.up);
+            Draw(1, positiveZFront ? Vector3.back : Vector3.forward, Vector3.up);
             Draw(2, Vector3.down, Vector3.forward);
             Draw(3, Vector3.left, Vector3.up);
         }

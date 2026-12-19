@@ -105,6 +105,15 @@ namespace SceneReplay.Unity.Editor
         public static JObject Run(GameObject selection,string json)
         {
             var request=JObject.Parse(json,new JsonLoadSettings { DuplicatePropertyNameHandling=DuplicatePropertyNameHandling.Error });
+            if ((string)request["mode"]=="character") return UnityCharacterAgent.Run(selection,request);
+            if (((string)request["mode"]??"analyze")=="analyze" && selection!=null &&
+                selection.GetComponentInChildren<SkinnedMeshRenderer>(true)!=null)
+            {
+                if (request.Properties().Any(p=>p.Name is not ("mode" or "review")))
+                    throw new ArgumentException("Use character mode for skinned edits.");
+                request["mode"]="character";
+                return UnityCharacterAgent.Run(selection,request);
+            }
             if ((string)request["mode"]=="batch") return UnityModelBatch.Run(Selection.gameObjects,request);
             if ((string)request["mode"]=="apply") return UnityAgentPreview.Apply(selection,request);
             request=UnityModelRecipe.Expand(request);

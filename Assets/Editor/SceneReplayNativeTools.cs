@@ -42,12 +42,12 @@ namespace SceneReplay.Integration.Editor
         }
     }
 
-    [McpForUnityTool("scenereplay_agent", Description = "Analyze the selected static scene model or FBX asset, reconstruct compatible parts, or search and verify a modeling goal. Analyze rolls back temporary objects. Edit applies one undoable result.")]
+    [McpForUnityTool("scenereplay_agent", Description = "Analyze a static model or skinned character, reconstruct compatible parts, or search and verify a modeling goal. Analyze rolls back temporary objects. Edit applies one undoable result.")]
     public static class SceneReplayAgent
     {
         public class Parameters
         {
-            [ToolParameter("JSON string. Modes: analyze (mechanical=true for features/joints), reconstruct, preview/edit (instruction or goal {kind: firstRadius/latheRadius/tubeRadius/throughHole/chamfer/fillet, factor, optional select: largest} or recipe, optional checks/review/context), apply (ticket), batch (multi-selection, recipe, commit and atomic default false).")]
+            [ToolParameter("JSON string. Modes: character (action analyze, preview, edit, apply; edits [{kind: armLength/legLength/torsoLength/shoulderWidth, factor}, {kind: pose, bone, euler, mirror}, {kind: blendShape, name, weight}], optional maxDisplacement and review), analyze (mechanical=true for features/joints), reconstruct, preview/edit (instruction or goal {kind: firstRadius/latheRadius/tubeRadius/throughHole/chamfer/fillet, factor, optional select: largest} or recipe, optional checks/review/context), apply (ticket), batch (multi-selection, recipe, commit and atomic default false).")]
             public string json { get; set; }
         }
 
