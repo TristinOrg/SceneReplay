@@ -143,6 +143,40 @@ namespace SceneReplay.Integration.Editor
             NativeRequest.Run(root => NativeRequest.Task(root,NativeRequest.Text(input,"json")));
     }
 
+    [McpForUnityTool("scenereplay_review", Description = "Inspect four mesh views as a base64 PNG with coverage metrics.")]
+    public static class SceneReplayReview
+    {
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnityVisualReview.Snapshot(root));
+    }
+
+    [McpForUnityTool("scenereplay_contacts", Description = "Read mesh contact and penetration candidates.")]
+    public static class SceneReplayContacts
+    {
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => JObject.Parse(UnityMeshContacts.Scan(root)));
+    }
+
+    [McpForUnityTool("scenereplay_topology", Description = "Inspect boundaries and topology of one static mesh.")]
+    public static class SceneReplayTopology
+    {
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnityMeshTopology.Inspect(root));
+    }
+
+    [McpForUnityTool("scenereplay_optimize", Description = "Apply continuous geometry goals with bounded visual backtracking and Undo.")]
+    public static class SceneReplayOptimize
+    {
+        public class Parameters
+        {
+            [ToolParameter("JSON string with goals [{nodeId, parameter, value}], passes, minSilhouetteIoU and maxStep")]
+            public string json { get; set; }
+        }
+
+        public static object HandleCommand(JObject input) =>
+            NativeRequest.Run(root => UnityGoalOptimizer.Run(root,NativeRequest.Text(input,"json")));
+    }
+
     [McpForUnityTool("scenereplay_context", Description = "Read compact context for the active model.")]
     public static class SceneReplayContext
     {

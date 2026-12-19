@@ -10,6 +10,16 @@ namespace SceneReplay.Unity.Editor
     /// <summary>Checks rendered visibility and optionally iterates on bounded support corrections.</summary>
     public static class UnityVisualReview
     {
+        /// <summary>In-memory four-view review for native clients, without file writes.</summary>
+        public static JObject Snapshot(GameObject root)
+        {
+            UnityModelEdit.RequireScene(root);
+            var view = new UnityReviewRender(root,192);
+            return new JObject { ["mimeType"]="image/png", ["imageBase64"]=Convert.ToBase64String(view.Png()),
+                ["views"]=new JArray("isometric","front","top","right"),
+                ["visiblePixels"]=new JArray(view.Coverage), ["unseenCount"]=view.Hidden.Count };
+        }
+
         /// <summary>Produces a geometry contact sheet. Zero passes is a read-only scene review.</summary>
         public static string Run(GameObject root, string path, int passes = 0, int resolution = 384,
             float groundY = 0, float maxCorrection = 0.25f)

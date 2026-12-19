@@ -1,6 +1,7 @@
 """Real Coplay stdio integration smoke in a fresh Unity project. Run with the provider's Python environment."""
 import argparse
 import asyncio
+import base64
 import json
 import os
 from pathlib import Path
@@ -37,6 +38,18 @@ public static class SmokeBridge
         var deadline = EditorApplication.timeSinceStartup + 300;
         EditorApplication.update += () =>
         {
+            if (File.Exists("reload.request") && !File.Exists("reload.done"))
+            {
+                var current = Selection.activeGameObject;
+                UnityGeneratedModelAssetStore.PersistSelection(current);
+                var path = "Assets/Graph.unity";
+                if (!UnityEditor.SceneManagement.EditorSceneManager.SaveScene(current.scene,path))
+                    throw new System.Exception("Failed to save graph");
+                UnityEditor.SceneManagement.EditorSceneManager.NewScene(UnityEditor.SceneManagement.NewSceneSetup.EmptyScene);
+                var restored = UnityEditor.SceneManagement.EditorSceneManager.OpenScene(path);
+                Selection.activeGameObject = System.Array.Find(restored.GetRootGameObjects(),g => g.name == "MCP graph");
+                File.WriteAllText("reload.done","ok");
+            }
             if (File.Exists("stop.txt") || EditorApplication.timeSinceStartup > deadline)
             {
                 StdioBridgeHost.Stop();
@@ -59,11 +72,11 @@ async def exercise(project, env, server):
                 await client.initialize()
                 for _ in range(12):
                     names = sorted(t.name for t in (await client.list_tools()).tools if t.name.startswith("scenereplay_"))
-                    if len(names) >= 12:
+                    if len(names) >= 16:
                         break
                     await asyncio.sleep(1)
                 print("Native tools", names, flush=True)
-                if len(names) < 12:
+                if len(names) < 16:
                     raise RuntimeError("Missing native tools")
 
                 async def call(name, **args):
@@ -91,7 +104,34 @@ async def exercise(project, env, server):
                 await call("apply", ticket=preview["ticket"])
                 node = await call("geometry", json=json.dumps({"nodeId": "c"}))
                 assert abs(node["geometry"]["parameters"]["topDepth"] - 0.7) < 1e-5
-                print("MCP graph propagation passed", flush=True)
+                (project / "reload.request").touch()
+                for _ in range(120):
+                    if (project / "reload.done").exists():
+                        break
+                    await asyncio.sleep(0.25)
+                else:
+                    raise TimeoutError("Scene reload failed")
+                if len((await call("graph_read"))["links"]) != 2:
+                    raise RuntimeError("Graph lost after scene reload")
+                await call("score")
+                await call("contacts")
+                await call("context")
+                goal = {"goals": [{"nodeId": "a", "parameter": "topWidth", "value": 0.9}],
+                        "maxStep": 0.1, "minSilhouetteIoU": 0.65}
+                outcome = await call("optimize", json=json.dumps(goal))
+                if not outcome["reached"] or len(outcome["attempts"]) < 2:
+                    raise RuntimeError(str(outcome))
+                node = await call("geometry", json=json.dumps({"nodeId": "c"}))
+                if abs(node["geometry"]["parameters"]["topDepth"] - 0.55) > 1e-5:
+                    raise RuntimeError("Propagation failed after reload")
+                review = await call("review")
+                image = base64.b64decode(review["imageBase64"], validate=True)
+                if image[:4] != bytes([137, 80, 78, 71]) or min(review["visiblePixels"]) <= 0:
+                    raise RuntimeError("Invalid native review")
+                (project / "review.png").write_bytes(image)
+                (project / "result.json").write_text(json.dumps({"tools": names, "goal": goal, "result": outcome,
+                    "final": node, "links": links}, indent=2), encoding="utf-8")
+                print("MCP graph propagation, scene reload, optimization and native PNG passed", flush=True)
 
 
 def main():

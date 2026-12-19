@@ -15,6 +15,9 @@
 | geometry | 传入 nodeId 查询几何，或传入 edits 预览修改 |
 | graph、graph_read | 预览安装参数关系，或读取当前依赖图 |
 | apply | 消费单次票据，写入对应预览 |
+| topology、contacts | 检查边界和拓扑，识别三角面接触 |
+| review | 直接返回四视图 PNG 的 Base64 数据和各视角像素覆盖量 |
+| optimize | 传入 goals 连续参数目标，自动尝试、检查轮廓并在失败时减小步长 |
 | score | 读取质量分数、隐藏部件和放置问题 |
 | task | 自动应用多步任务并验收，失败回滚。MCP 不接受 PNG 路径 |
 
@@ -36,6 +39,8 @@
 ```
 
 应得到三条修改。应用后，b 的 topWidth 为 0.6，c 的 topDepth 为 0.7。geometry 传入 `{"nodeId":"c"}` 即可回读。手动修改被驱动参数、重复驱动、生成循环或超出参数范围都会报错。安装空的 links 数组可解除关系。保存 Unity 场景来保留依赖，几何历史恢复和整模重新生成前需要先解除。
+
+多源依赖可用 terms 代替 from 和 scale，例如 \`{"terms":{"a/topWidth":0.5,"b/topWidth":0.5},"to":"c/topDepth"}\`。一个目标只允许一个计算规则，最多可组合 16 个输入。
 
 ## 在隔离工程验证
 
