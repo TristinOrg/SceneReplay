@@ -82,6 +82,11 @@ public static class SmokeBridge
                 Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/platform_Turntable.fbx");
                 File.WriteAllText("turntable.done","ok");
             }
+            if (File.Exists("character.request") && !File.Exists("character.done"))
+            {
+                Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/CharacterFixture.fbx");
+                File.WriteAllText("character.done","ok");
+            }
             if (File.Exists("stop.txt") || EditorApplication.timeSinceStartup > deadline)
             {
                 StdioBridgeHost.Stop();
@@ -293,9 +298,68 @@ async def exercise(project, env, server):
                         else:
                             raise TimeoutError(f"Selection failed for {tag}")
                         await check(project, call)
+                await check_character(project, call, imported=False)
+                if (project / "Assets/CharacterFixture.fbx").is_file():
+                    (project / "character.request").touch()
+                    for _ in range(120):
+                        if (project / "character.done").exists():
+                            break
+                        await asyncio.sleep(0.25)
+                    else:
+                        raise TimeoutError("Character selection failed")
+                    await check_character(project, call, imported=True)
                 if set(names) != called:
                     raise RuntimeError(f"Tool coverage mismatch: {set(names) ^ called}")
                 print("All native tools passed including scene reload, goal search and mixed FBX editing", flush=True)
+
+
+async def check_character(project, call, imported):
+    """Probe a generated character and an optional independently exported T-pose FBX."""
+    async def character(action, **fields):
+        return await call("agent", json=json.dumps(dict(mode="character", action=action, **fields)))
+
+    label = "import" if imported else "character"
+    if not imported:
+        created = await character("create", options={"height": 1.76, "build": 1.0})
+        if not created["applied"] or not (project / created["prefab"]).is_file():
+            raise RuntimeError("Missing generated character prefab")
+    source = await call("agent", json='{"mode":"analyze","review":true}')
+    info = source["analysis"]
+    if (source["mode"] != "character" or not info["skin"]["valid"] or not info["rig"]["valid"]
+            or not info["rig"]["complete"] or source["asset"] != imported):
+        raise RuntimeError(f"Character analysis failed: {info['rig']['risks']}")
+    before = info["rig"]["measurements"]
+    edits = [{"kind": "armLength", "factor": 1.06}, {"kind": "legLength", "factor": 1.08},
+             {"kind": "pose", "bone": "LeftUpperArm", "euler": [0, 0, 42], "mirror": True},
+             {"kind": "blendShape", "name": "Smile", "weight": 75}]
+    preview = await character("preview", edits=edits, maxDisplacement=0.9)
+    if preview["applied"] or preview["verification"]["movedVertices"] < 10:
+        raise RuntimeError("Character preview must prove a visible deformation without committing it")
+    if (await character("analyze"))["analysis"]["rig"]["measurements"] != before:
+        raise RuntimeError("Character preview changed the source")
+    result = await character("apply", ticket=preview["ticket"])
+    edited = await character("analyze", review=True)
+    current = edited["analysis"]
+    after = current["rig"]["measurements"]
+    if (not result["applied"] or result["after"]["rig"]["measurements"] != after
+            or after != preview["after"]["rig"]["measurements"] or not current["skin"]["valid"]
+            or abs(result["verification"]["maxDisplacement"] - preview["verification"]["maxDisplacement"]) > 1e-5):
+        raise RuntimeError("Character apply differed from preview")
+    for side in ("left", "right"):
+        for field, factor in (("ArmLength", 1.06), ("LegLength", 1.08)):
+            key = side + field
+            if abs(before[key] * factor - after[key]) > 1e-4:
+                raise RuntimeError(f"Incorrect limb length: {key}")
+    if not any(shape["name"] == "Smile" and shape["weight"] == 75
+               for skin in current["skin"]["skins"] for shape in skin["blendShapes"]):
+        raise RuntimeError("Facial expression not preserved")
+    for suffix, row in (("before", source), ("after", edited)):
+        (project / f"{label}-{suffix}.png").write_bytes(base64.b64decode(row["review"]["imageBase64"], validate=True))
+    if not imported:
+        variant = await character("save")
+        if created["prefab"] == variant["prefab"] or not (project / variant["prefab"]).is_file():
+            raise RuntimeError("Missing separate character variant")
+    print("Character", label, result["verification"], flush=True)
 
 
 async def check_turntable(project, call):
@@ -362,6 +426,7 @@ def main():
     parser = argparse.ArgumentParser()
     for flag in ("editor", "project", "provider", "server"):
         parser.add_argument("--" + flag, type=Path, required=True)
+    parser.add_argument("--character-fbx", type=Path, help="Optional meter-scale 17-bone T-pose fixture with a unique Smile 0-100 morph")
     parser.add_argument("--equipment", action="store_true", help="Also edit the local Unity ceiling lamp and turntable samples")
     args = parser.parse_args()
     if args.equipment:
@@ -375,6 +440,10 @@ def main():
     project = args.project.resolve()
     project.mkdir(parents=True, exist_ok=False)
     prepare(project)
+    if args.character_fbx:
+        if args.character_fbx.suffix.lower() != ".fbx" or not args.character_fbx.is_file():
+            parser.error("Expected an existing FBX character fixture")
+        shutil.copy2(args.character_fbx, project / "Assets/CharacterFixture.fbx")
     if args.equipment:
         for source in samples:
             shutil.copy2(source, project / "Assets")

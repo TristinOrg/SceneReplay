@@ -26,6 +26,7 @@ def main():
     for flag in ("editor", "provider", "server"):
         parser.add_argument("--" + flag, type=Path, required=True)
     parser.add_argument("--mcp-python", type=Path, default=Path(sys.executable))
+    parser.add_argument("--character-fbx", type=Path, help="Optional meter-scale 17-bone T-pose fixture with a unique Smile 0-100 morph")
     parser.add_argument("--results", type=Path, help="Optional fresh directory for Unity logs and review images")
     args = parser.parse_args()
     editor = args.editor.resolve()
@@ -48,7 +49,8 @@ def main():
         run(".github/scripts/validate_repository.py")
         run("-m", "unittest", "discover", "-s", "tools/tests")
         run("tools/test_mcp.py", "--editor", editor, "--provider", provider, "--server", server,
-            "--project", output / "SceneReplayChecksMCP", "--equipment", runtime=python)
+            "--project", output / "SceneReplayChecksMCP", "--equipment",
+            *(["--character-fbx", args.character_fbx.resolve()] if args.character_fbx else []), runtime=python)
         limits = []
         for name, floor in ASSET_FLOORS.items():
             limits.extend(["--min-asset-probe", f"{name}={floor}", "--max-unverified-regions", f"{name}=0"])
