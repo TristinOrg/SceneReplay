@@ -35,8 +35,37 @@ namespace SceneReplay.Unity.Editor
             }
             catch (Exception exception)
             {
-                WriteResult(new AutomationResult { Success = false, Error = exception.Message });
+                var diagnostic = DescribeFailure(exception);
+                WriteResult(new AutomationResult
+                {
+                    Success = false,
+                    Error = exception.Message,
+                    Data = JToken.FromObject(diagnostic, JsonSerializer.Create(Settings))
+                });
             }
+        }
+
+        /// <summary>Preserves structured failures for agents while retaining the legacy error message.</summary>
+        public static ShapeDiagnostic DescribeFailure(Exception error)
+        {
+            if (error == null) throw new ArgumentNullException(nameof(error));
+            if (error is ShapeValidationException validation)
+                return new(validation.Code, ShapeDiagnosticSeverity.Error, validation.Message, validation.NodeId, validation.Path);
+            if (error is ShapePatchException patch)
+                return new(patch.Code, ShapeDiagnosticSeverity.Error, patch.Message, patch.NodeId, patch.Path);
+            string code = "shape.automation.failed";
+            string path = "/";
+            if (error is JsonReaderException reader)
+            {
+                code = "shape.json.invalid";
+                path = reader.Path;
+            }
+            else if (error.Message.StartsWith("shape.", StringComparison.Ordinal))
+            {
+                int separator = error.Message.IndexOf(':');
+                if (separator > 0) code = error.Message.Substring(0, separator);
+            }
+            return new(code, ShapeDiagnosticSeverity.Error, error.Message, path: path);
         }
 
         private static AutomationResult Execute(AutomationRequest request)

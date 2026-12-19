@@ -21,6 +21,19 @@ namespace SceneReplay.Unity.Tests
         private class PreviewResult { public string ticket = ""; }
 
         [Test]
+        public void AutomationErrorsIncludeRecoveryAndLocation()
+        {
+            var stale = SceneReplay.Unity.Editor.SceneReplayAutomationBridge.DescribeFailure(
+                new System.InvalidOperationException("shape.preview.stale: reselect."));
+            Assert.AreEqual("shape.preview.stale", stale.Code);
+            StringAssert.Contains("scene-query", stale.Suggestion);
+            var invalid = SceneReplay.Unity.Editor.SceneReplayAutomationBridge.DescribeFailure(
+                new ShapePatchException("shape.patch.invalid", "Invalid operation.", 2, "part"));
+            Assert.AreEqual("/operations/2", invalid.Path);
+            Assert.AreEqual("part", invalid.NodeId);
+        }
+
+        [Test]
         public void PreviewRequiresOriginalSelectionAndRejectsReplayAndPartialTransforms()
         {
             generatedRoot = new GameObject("Root");

@@ -43,6 +43,12 @@ namespace SceneReplay
             "shape.node.id.duplicate" => "Use unique node IDs and remove repeated or cyclic child references.",
             "shape.limit.instances" => "Reduce nested mirrors or split the model.",
             "shape.limit.depth" => "Flatten the hierarchy or move the subtree closer to the root.",
+            "shape.limit.vertices" => "Reduce mesh subdivisions or instance count before generating again.",
+            "shape.limit.time" => "Split the generation into smaller batches or simplify the model.",
+            "shape.edit.conflict" or "shape.preview.stale" or "shape.target.missing" =>
+                "Run scene-query on the intended selection and create a new scene-preview before applying.",
+            "shape.json.invalid" => "Fix the JSON at the reported path and retry.",
+            "shape.patch.unsupported" => "For live edits supply only name or the complete position, eulerAngles and scale.",
             "shape.limit.nodes" => "Split the model into smaller definitions.",
             "shape.parameter.finite" => "Replace the parameter with a finite number.",
             "shape.transform.finite" => "Use finite position, Euler angles and scale components.",
