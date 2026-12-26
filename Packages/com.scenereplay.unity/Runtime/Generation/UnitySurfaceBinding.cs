@@ -17,12 +17,17 @@ namespace SceneReplay.Unity
         [SerializeField] private int radialRows;
         public bool UsesRadialSamples => radialRows>0;
         public bool UsesSweepSamples => sweepWidth>0;
+        [SerializeField] private Vector2Int[] capCorners;
+        [SerializeField] private Vector3[] capWeights;
+        public bool UsesCapSamples => capCorners?.Length>0 || capWeights?.Length>0;
         [SerializeField] private int sweepWidth;
         [SerializeField] private int[] sweepKeys;
         [SerializeField] private Vector3[] sweepWeights;
 
         public void Initialize(Mesh template, int[] indices, string shape)
         {
+            capCorners=null;
+            capWeights=null;
             sweepWidth=0;
             sweepKeys=null;
             sweepWeights=null;
@@ -32,6 +37,20 @@ namespace SceneReplay.Unity
             topology = template.triangles;
             count = template.vertexCount;
             type = shape;
+        }
+
+        /// <summary>Bind interior points on planar end caps to their cage triangles.</summary>
+        public void InitializeCage(Mesh template,int[] indices,Vector2Int[] corners,Vector3[] weights)
+        {
+            if (indices.Length==0 || indices.Length!=corners.Length || indices.Length!=weights.Length ||
+                Array.Exists(indices,i=>i<0 || i>=template.vertexCount) ||
+                Array.Exists(corners,c=>c.x<0 || c.y<0 || c.x>=template.vertexCount || c.y>=template.vertexCount) ||
+                Array.Exists(weights,w=>!float.IsFinite(w.sqrMagnitude) || w.x<0 || w.y<0 || w.z<0 ||
+                    Mathf.Abs(w.x+w.y+w.z-1)>1e-5f))
+                throw new ArgumentException("Expected valid cage controls and barycentric samples.");
+            Initialize(template,indices,"lowpoly/profile-cage");
+            capCorners=corners;
+            capWeights=weights;
         }
 
         /// <summary>Bind a verified revolved surface using measured profile rows in template space.</summary>
@@ -89,7 +108,7 @@ namespace SceneReplay.Unity
                 type != shape || count != next.vertexCount || Array.Exists(mapping,i=>i<0 || i>=count) ||
                 !System.Linq.Enumerable.SequenceEqual(topology,next.triangles))
                 throw new InvalidOperationException("shape.surface.topology: this edit would invalidate the imported UV layout.");
-            if (!UsesRadialSamples && sweepWidth==0) return;
+            if (!UsesRadialSamples && sweepWidth==0 && !UsesCapSamples) return;
             if (UsesRadialSamples && (radialSamples==null || radialSamples.Length!=mapping.Length))
                 throw new InvalidOperationException("shape.surface.mapping: missing radial samples.");
             var original=current.vertices;
@@ -141,11 +160,21 @@ namespace SceneReplay.Unity
         {
             var controls=next.vertices;
             if (sweepWidth>0) return ProjectSweep(controls);
+            if (UsesCapSamples && (capCorners==null || capWeights==null || capCorners.Length!=mapping.Length ||
+                capWeights.Length!=mapping.Length || Array.Exists(capCorners,c=>c.x<0 || c.y<0 ||
+                    c.x>=controls.Length || c.y>=controls.Length)))
+                throw new InvalidOperationException("shape.surface.mapping: invalid cage samples.");
             var result=new Vector3[mapping.Length];
             for (int i=0;i<result.Length;i++)
             {
                 var c=controls[mapping[i]];
-                if (!UsesRadialSamples) result[i]=c;
+                if (UsesCapSamples)
+                {
+                    var w=capWeights[i];
+                    var keys=capCorners[i];
+                    result[i]=c*w.x+controls[keys.x]*w.y+controls[keys.y]*w.z;
+                }
+                else if (!UsesRadialSamples) result[i]=c;
                 else
                 {
                     var s=radialSamples[i];

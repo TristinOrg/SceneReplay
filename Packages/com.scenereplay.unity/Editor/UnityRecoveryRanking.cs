@@ -39,8 +39,9 @@ namespace SceneReplay.Unity.Editor
             ShapeNode best = null;
             double minimum = double.PositiveInfinity;
             var sectioned=hybrid ? UnitySectionRecovery.Recover(scan,part) ?? UnitySteppedRecovery.Recover(scan,part) : null;
+            var sampledEnds=hybrid ? UnityProfileRecovery.Cage(scan,part,true) : null;
             foreach (var node in new[] { primitive, UnityProfileRecovery.Lathe(scan,part),
-                UnityProfileRecovery.Extrusion(scan,part), UnitySweepRecovery.Recover(scan,part), UnityProfileRecovery.Cage(scan,part), sectioned })
+                UnityProfileRecovery.Extrusion(scan,part), UnitySweepRecovery.Recover(scan,part), UnityProfileRecovery.Cage(scan,part), sectioned, sampledEnds })
             {
                 if (node == null || budget <= 0) continue;
                 budget--;
@@ -53,9 +54,10 @@ namespace SceneReplay.Unity.Editor
                 try
                 {
                     temp = compiler.Compile(definition);
-                    if (retainSurface || node==sectioned)
+                    if (retainSurface || node==sectioned || node==sampledEnds)
                     {
-                        bool matched=UnitySurfaceTransfer.Attach(scan,part,temp.transform,node.Type,probe:true,sampledShell:node==sectioned);
+                        bool matched=UnitySurfaceTransfer.Attach(scan,part,temp.transform,node.Type,
+                            probe:true,sampledShell:node==sectioned,sampledEnds:node==sampledEnds);
                         report["correspondence"]=matched;
                         if (!matched)
                         {
@@ -85,9 +87,10 @@ namespace SceneReplay.Unity.Editor
             }
             row["decision"] = best == null ? "no verified candidate; preserve original" : "lowest verified loss";
             if (best != null) row["loss"] = minimum;
-            if (best!=null && best==sectioned)
+            if (best!=null && (best==sectioned || best==sampledEnds))
             {
-                row["sampledCage"]=true;
+                if (best==sampledEnds) row["capSamples"]=true;
+                else row["sampledCage"]=true;
                 row["requiresSurface"]=true;
             }
             return best;

@@ -10,7 +10,8 @@ namespace SceneReplay.Unity.Editor
     internal static class UnitySurfaceTransfer
     {
         // Match in source coordinates. A topological mismatch must not silently lose texture seams.
-        internal static bool Attach(UnityMeshRegions scan,Part part,Transform t,string type,bool probe = false,bool sampledShell = false)
+        internal static bool Attach(UnityMeshRegions scan,Part part,Transform t,string type,
+            bool probe = false,bool sampledShell = false,bool sampledEnds = false)
         {
             var filter = t.GetComponent<MeshFilter>();
             var template = filter.sharedMesh;
@@ -38,7 +39,8 @@ namespace SceneReplay.Unity.Editor
                     part.RadialRows.Distinct().Count()!=indices.Length) return false;
                 return probe || Transfer(scan,part,t,type,local,template,part.RadialRows.Select(k=>indices[k]).ToArray());
             }
-            var projected = template.vertices.Select(local.MultiplyPoint3x4).ToArray();
+            var controls=template.vertices;
+            var projected = controls.Select(local.MultiplyPoint3x4).ToArray();
             float eps = part.Box.size.magnitude*0.00005f;
             if (eps<=0 || !float.IsFinite(eps)) return false;
             var cells=new Dictionary<Vector3Int,List<int>>();
@@ -52,6 +54,23 @@ namespace SceneReplay.Unity.Editor
             int budget=4000000;
             var matched=new bool[projected.Length];
             var mapping = new int[part.Vertices.Length];
+            Vector2Int[] corners=null;
+            Vector3[] weights=null;
+            int[] faces=null;
+            int[] stripKeys=null;
+            // Always refer to the strip copy of a control. Ear clipping may change
+            // the order of generated cap triangles after a section edit.
+            if (sampledEnds)
+            {
+                corners=new Vector2Int[mapping.Length];
+                weights=new Vector3[mapping.Length];
+                faces=template.triangles;
+                stripKeys=new int[controls.Length];
+                var index=new Dictionary<Vector3,int>();
+                for (int i=0;i<controls.Length;i++) index[controls[i]]=i;
+                for (int i=0;i<controls.Length;i++) stripKeys[i]=index[controls[i]];
+            }
+            var inverse=local.inverse;
             for (int j=0;j<mapping.Length;j++)
             {
                 Vector3 p=scan.Points[part.Vertices[j]];
@@ -71,15 +90,53 @@ namespace SceneReplay.Unity.Editor
                         if (distance<best) { best=distance; mapping[j]=i; }
                     }
                 }
-                if (!float.IsFinite(best)) return false;
+                if (float.IsFinite(best))
+                {
+                    if (sampledEnds)
+                    {
+                        mapping[j]=stripKeys[mapping[j]];
+                        weights[j]=Vector3.right;
+                    }
+                    continue;
+                }
+                if (!sampledEnds) return false;
+                // Only a planar end triangle may host an interior source vertex.
+                // Require a convex combination that reproduces its source position.
+                var q=inverse.MultiplyPoint3x4(p);
+                bool found=false;
+                for (int k=0;k<faces.Length;k+=3)
+                {
+                    if (--budget<0) return false;
+                    int a=stripKeys[faces[k]],b=stripKeys[faces[k+1]],c=stripKeys[faces[k+2]];
+                    var origin=controls[a];
+                    if (controls[b].z!=origin.z || controls[c].z!=origin.z) continue;
+                    var ab=controls[b]-origin;
+                    var ac=controls[c]-origin;
+                    var ap=q-origin;
+                    float det=ab.x*ac.y-ab.y*ac.x;
+                    if (Mathf.Abs(det)<1e-12f) continue;
+                    float u=(ap.x*ac.y-ap.y*ac.x)/det;
+                    float v=(ab.x*ap.y-ab.y*ap.x)/det;
+                    if (!float.IsFinite(u+v) || u< -1e-5f || v< -1e-5f || u+v>1.00001f) continue;
+                    var w=Vector3.Max(Vector3.zero,new Vector3(1-u-v,u,v));
+                    w/=w.x+w.y+w.z;
+                    var hit=projected[a]*w.x+projected[b]*w.y+projected[c]*w.z;
+                    if ((p-hit).sqrMagnitude>eps*eps) continue;
+                    mapping[j]=a;
+                    corners[j]=new Vector2Int(b,c);
+                    weights[j]=w;
+                    found=true;
+                    break;
+                }
+                if (!found) return false;
             }
             // Only verified mixed-resolution shells may omit template sectors in a sparse ring.
             if (!sampledShell && matched.Any(m=>!m)) return false;
-            return probe || Transfer(scan,part,t,type,local,template,mapping);
+            return probe || Transfer(scan,part,t,type,local,template,mapping,corners,weights);
         }
 
         private static bool Transfer(UnityMeshRegions scan,Part part,Transform t,string type,
-            Matrix4x4 local,Mesh template,int[] mapping)
+            Matrix4x4 local,Mesh template,int[] mapping,Vector2Int[] corners=null,Vector3[] weights=null)
         {
             var filter=t.GetComponent<MeshFilter>();
             var remap = part.Vertices.Select((v,i) => (v,i)).ToDictionary(x => x.v,x => x.i);
@@ -114,6 +171,7 @@ namespace SceneReplay.Unity.Editor
             var binding=Undo.AddComponent<UnitySurfaceBinding>(t.gameObject);
             if (part.Tube!=null) part.Tube.Attach(binding,template,mapping);
             else if (part.RadialRows!=null) binding.InitializeRadial(template,mapping,mesh.vertices,part.RadialProfile.Count);
+            else if (corners!=null) binding.InitializeCage(template,mapping,corners,weights);
             else binding.Initialize(template,mapping,type);
             return true;
         }

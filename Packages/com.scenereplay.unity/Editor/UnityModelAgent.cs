@@ -74,7 +74,7 @@ namespace SceneReplay.Unity.Editor
                 {
                     row["parameters"]=geometry["parameters"];
                     if (pair.Key.TryGetComponent<UnitySurfaceBinding>(out var surface))
-                        row["binding"]=surface.UsesRadialSamples?"radialSamples":surface.UsesSweepSamples?"sweepSamples":"indexed";
+                        row["binding"]=surface.UsesRadialSamples?"radialSamples":surface.UsesSweepSamples?"sweepSamples":surface.UsesCapSamples?"capSamples":"indexed";
                     if (geometry["path"] is JArray path) row["pathPoints"]=path.Count;
                     if (geometry["profile"] is JArray profile && profile.Count>0)
                     {

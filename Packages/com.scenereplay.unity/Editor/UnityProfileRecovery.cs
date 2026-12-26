@@ -9,16 +9,22 @@ namespace SceneReplay.Unity.Editor
     internal static class UnityProfileRecovery
     {
         // Read ordered perimeter edges from strips, ignoring the triangulation inside each cap.
-        internal static ShapeNode Cage(UnityMeshRegions scan,Part part)
+        internal static ShapeNode Cage(UnityMeshRegions scan,Part part,bool sampledEnds=false)
         {
             var v = scan.Points;
             var points = part.Vertices.Select(i => v[i]).Distinct().ToArray();
             if (points.Length < 9 || points.Length > 2048) return null;
             float eps = part.Box.size.magnitude*1e-5f;
-            var axes = part.Faces.Select(f => Vector3.Cross(v[f.b]-v[f.a],v[f.c]-v[f.a]).normalized)
-                .GroupBy(n => Vector3Int.RoundToInt(n*1000)).OrderByDescending(g => g.Count()).Take(12);
-            foreach (var axis in axes.Select(g => g.First()).Where(n => n.sqrMagnitude > 0.9f))
+            // FBX coordinates can be millimeters in model space. A fixed normal cutoff
+            // discards entire caps there. Prefer the largest triangle in each normal cluster.
+            var normals=part.Faces.Select(f=>Vector3.Cross(v[f.b]-v[f.a],v[f.c]-v[f.a]));
+            var axes=normals.Where(n=>n.sqrMagnitude>0)
+                .GroupBy(n=>Vector3Int.RoundToInt(n/n.magnitude*1000))
+                .OrderByDescending(g=>g.Count()).Take(12)
+                .Select(g=>g.OrderByDescending(n=>n.sqrMagnitude).First());
+            foreach (var normal in axes)
             {
+                var axis=normal/normal.magnitude;
                 var rotation = Quaternion.LookRotation(axis,Mathf.Abs(axis.y)<0.95f ? Vector3.up : Vector3.right);
                 var inv = Quaternion.Inverse(rotation);
                 var local = points.ToDictionary(p => p,p => inv*(p-part.Box.center));
@@ -29,9 +35,14 @@ namespace SceneReplay.Unity.Editor
                     if (depths.Count == 0 || local[p].z-depths.Last() > eps) depths.Add(local[p].z);
                     layers[p] = depths.Count-1;
                 }
-                if (depths.Count < 3 || depths.Count > 32 || points.Length%depths.Count != 0) continue;
-                int count = points.Length/depths.Count;
-                if (count < 3 || count > 64 || layers.Values.GroupBy(i=>i).Any(g=>g.Count()!=count)) continue;
+                if (depths.Count < 3 || depths.Count > 32) continue;
+                int last=depths.Count-1;
+                int count=layers.Values.Count(i=>i==1);
+                // Enough interior vertices for another full loop may denote a coplanar
+                // shoulder. Leave these to the shaft recognizer to retain both controls.
+                if (count < 3 || count > 64 || sampledEnds!=(points.Length>count*depths.Count) ||
+                    layers.Values.GroupBy(i=>i).Any(g=>g.Count()<count || g.Count()>=2*count ||
+                        g.Count()>count && (!sampledEnds || g.Key!=0 && g.Key!=last))) continue;
                 var next = new Dictionary<Vector3,Vector3>();
                 bool valid = true;
                 void Edge(Vector3 a,Vector3 b,Vector3 c)
@@ -43,27 +54,44 @@ namespace SceneReplay.Unity.Editor
                 }
                 foreach (var f in part.Faces)
                 {
-                    Edge(v[f.a],v[f.b],v[f.c]); Edge(v[f.b],v[f.c],v[f.a]); Edge(v[f.c],v[f.a],v[f.b]);
+                    var a=v[f.a]; var b=v[f.b]; var c=v[f.c];
+                    if (sampledEnds && layers[a]==layers[b] && layers[a]==layers[c])
+                    {
+                        float area=Vector3.Dot(Vector3.Cross(b-a,c-a),axis);
+                        if (layers[a]==0 ? area>=0 : layers[a]!=last || area<=0) { valid=false; break; }
+                    }
+                    Edge(a,b,c); Edge(b,c,a); Edge(c,a,b);
                 }
-                if (!valid || next.Count!=points.Length) continue;
+                if (!valid || next.Count!=count*depths.Count ||
+                    next.Keys.GroupBy(p=>layers[p]).Any(g=>g.Count()!=count)) continue;
+                // Only interior cap samples may be absent from the strip controls.
+                if (sampledEnds && part.Faces.Any(f=>
+                    (layers[v[f.a]]!=layers[v[f.b]] || layers[v[f.a]]!=layers[v[f.c]]) &&
+                    (!next.ContainsKey(v[f.a]) || !next.ContainsKey(v[f.b]) || !next.ContainsKey(v[f.c])))) continue;
                 var node = new ShapeNode(part.Id,part.Role,"lowpoly/profile-cage");
                 node.Transform.EulerAngles = rotation.eulerAngles.ToForge();
                 node.Transform.Position = part.Box.center.ToForge();
+                float scale=sampledEnds ? part.Box.size.magnitude : 1;
+                if (sampledEnds) node.Transform.Scale=new(scale,scale,scale);
                 Vector3[] previous = null;
                 for (int i=0;i<depths.Count;i++)
                 {
                     var ring = new Vector3[count];
-                    var first = points.First(p => layers[p]==i);
+                    var first = points.First(p => layers[p]==i && next.ContainsKey(p));
                     var p = first;
-                    for (int j=0;j<count;j++) { ring[j] = local[p]; p = next[p]; }
-                    if (p!=first || ring.Distinct().Count()!=count) { valid=false; break; }
+                    for (int j=0;j<count;j++)
+                    {
+                        ring[j] = local[p];
+                        if (!next.TryGetValue(p,out p)) { valid=false; break; }
+                    }
+                    if (!valid || !p.Equals(first) || ring.Distinct().Count()!=count) { valid=false; break; }
                     if (previous != null)
                     {
                         int shift = Enumerable.Range(0,count).OrderBy(k => Enumerable.Range(0,count)
                             .Sum(j => (previous[j]-ring[(j+k)%count]).sqrMagnitude)).First();
                         ring = ring.Skip(shift).Concat(ring.Take(shift)).ToArray();
                     }
-                    node.ProfileCageSections.Add(new(depths[i],ring.Select(q => new ForgeVector2(q.x,q.y)).ToArray()));
+                    node.ProfileCageSections.Add(new(depths[i]/scale,ring.Select(q => new ForgeVector2(q.x/scale,q.y/scale)).ToArray()));
                     previous = ring;
                 }
                 if (valid) return node;

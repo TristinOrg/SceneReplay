@@ -19,13 +19,13 @@ namespace SceneReplay.Unity.Editor
             internal string Id;
         }
 
-        internal static bool CanTransfer(ShapeNode node,UnityMeshRegions scan,UnityMeshRegions.Region part,bool sampledShell=false)
+        internal static bool CanTransfer(ShapeNode node,UnityMeshRegions scan,UnityMeshRegions.Region part,bool sampledShell=false,bool sampledEnds=false)
         {
             var definition = new ShapeDefinition("Correspondence",node);
             var compiler = ShapeAutomationCatalogRegistry.GetModelCompilers().FirstOrDefault(c => c.CanCompile(definition));
             if (compiler == null) return false;
             var probe = compiler.Compile(definition);
-            try { return UnitySurfaceTransfer.Attach(scan,part,probe.transform,node.Type,true,sampledShell); }
+            try { return UnitySurfaceTransfer.Attach(scan,part,probe.transform,node.Type,true,sampledShell,sampledEnds); }
             finally { Object.DestroyImmediate(probe); }
         }
 
@@ -38,7 +38,7 @@ namespace SceneReplay.Unity.Editor
             bool colored=scan.Mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color);
             return accurate && node!=null &&
                 (!colored || node.Profile.Count>0 || node.ProfileCageSections.Count>0) &&
-                (!detailed || row["openShell"]!=null || CanTransfer(node,scan,part,sampled));
+                (!detailed || row["openShell"]!=null || CanTransfer(node,scan,part,sampled,row["capSamples"]!=null));
         }
 
         /// <summary>Reconstruct static meshes while preserving unfitted triangles, channels and material slots.</summary>
@@ -54,7 +54,7 @@ namespace SceneReplay.Unity.Editor
             if (filters.Length == 0 || filters.Length > 128)
                 throw new ArgumentException("shape.hybrid.limit: select 1 to 128 static mesh filters.");
             var pending = new List<Residual>();
-            var transfers = new List<(UnityMeshRegions scan,UnityMeshRegions.Region part,ShapeNode node,bool sampled)>();
+            var transfers = new List<(UnityMeshRegions scan,UnityMeshRegions.Region part,ShapeNode node,bool sampled,bool sampledEnds)>();
             var transforms = new Dictionary<string,Transform>();
             var rows = new JArray();
             int serial = 0, fitted = 0, kept = 0;
@@ -115,7 +115,7 @@ namespace SceneReplay.Unity.Editor
                         if (detailed)
                         {
                             row["surface"] = "source";
-                            transfers.Add((scan,part,node,sampled));
+                            transfers.Add((scan,part,node,sampled,row["capSamples"]!=null));
                         }
                         row["mode"] = "parametric";
                         rows.Add(row);
@@ -163,7 +163,8 @@ namespace SceneReplay.Unity.Editor
                 foreach (var item in transfers)
                 {
                     if (!model.TryGetTransform(item.node.Id,out var t) ||
-                        !UnitySurfaceTransfer.Attach(item.scan,item.part,t,item.node.Type,sampledShell:item.sampled))
+                        !UnitySurfaceTransfer.Attach(item.scan,item.part,t,item.node.Type,
+                            sampledShell:item.sampled,sampledEnds:item.sampledEnds))
                         throw new InvalidOperationException("Surface correspondence changed during reconstruction.");
                     model.ProtectSourceGeometry();
                 }
