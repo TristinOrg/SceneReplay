@@ -126,6 +126,9 @@ namespace SceneReplay.Unity.Editor
                 case "cleanup":
                     request.Remove("mode");
                     return UnityMeshCleanup.Run(selection,request);
+                case "scene":
+                    request.Remove("mode");
+                    return UnitySceneFleet.Run(selection,request);
                 case "mesh":
                     request.Remove("mode");
                     return UnityMeshEdit.Run(selection,request);

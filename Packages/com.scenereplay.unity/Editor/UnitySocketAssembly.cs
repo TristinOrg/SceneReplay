@@ -67,10 +67,12 @@ namespace SceneReplay.Unity.Editor
                 plan.Add(step);
             }
             if (plan.Count!=links.Count) throw new ArgumentException("shape.socket.links: expected objects.");
+            UnitySceneFleet.RequireStatic(root,plan.Select(p=>p.Part));
             var stamp=UnitySelectionStamp.Capture(root);
             return JObject.Parse(UnityEditPreview.Stage(root,changes,plan.Count,()=>
             {
                 UnityModelEdit.RequireScene(root);
+                UnitySceneFleet.RequireStatic(root,plan.Select(p=>p.Part));
                 if (stamp!=UnitySelectionStamp.Capture(root))
                     throw new InvalidOperationException("shape.socket.stale: recheck mating transforms.");
                 UnityModelEdit.Commit(()=>
