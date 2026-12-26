@@ -82,8 +82,25 @@ namespace SceneReplay.Unity.Editor
             RenderAll(frame,frame.extents.magnitude);
             after.RenderAll(frame,frame.extents.magnitude);
             var scores = new float[4];
+            // An empty pair has no IoU evidence. Never reward wholly invisible scenes. For an
+            // edge-on panel (even a folded one with 3D bounds), measure a fixed oblique view
+            // instead. Both cameras keep the same frame and the original raster budget applies.
+            if (!Coverage.Any(n => n > 0) || !after.Coverage.Any(n => n > 0)) return scores;
             for (int i = 0; i < scores.Length; i++)
             {
+                if (Coverage[i] == 0 && after.Coverage[i] == 0)
+                {
+                    var direction = i switch
+                    {
+                        0 => new Vector3(1, -0.5f, 1),
+                        1 => new Vector3(0.4f, 0.3f, 1),
+                        2 => new Vector3(-0.3f, -1, 0.4f),
+                        _ => new Vector3(-1, 0.4f, -0.3f)
+                    };
+                    var up = i == 2 ? Vector3.forward : Vector3.up;
+                    Render(i, direction.normalized, up, frame.center, frame.extents.magnitude);
+                    after.Render(i, direction.normalized, up, frame.center, frame.extents.magnitude);
+                }
                 int overlap = 0, union = 0;
                 for (int k = 0; k < masks[i].Length; k++)
                 {
@@ -97,6 +114,9 @@ namespace SceneReplay.Unity.Editor
 
         private void RenderAll(Bounds frame,float? fixedExtent)
         {
+            // A comparison snapshot can be reused by several candidate trials.
+            Array.Clear(Coverage, 0, Coverage.Length);
+            foreach (var part in parts) Hidden.Add(part.Id);
             void Draw(int view,Vector3 forward,Vector3 up) => Render(view,forward,up,frame.center,fixedExtent);
             Draw(0, positiveZFront ? new Vector3(-0.65f,-0.32f,-1).normalized :
                 new Vector3(-1, -0.68f, 1).normalized, Vector3.up);
