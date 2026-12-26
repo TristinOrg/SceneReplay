@@ -156,6 +156,14 @@ Debug.Log(preview);
 UnityEditPreview.Apply(selection, (string)JObject.Parse(preview)["ticket"]);
 ```
 
+A single-target script can also pass `refitBox: true` as the fifth argument to `Preview` when the task
+explicitly requires a fitted solid BoxCollider to follow the edited mesh. The default preserves that box.
+Review `changes[0].box.beforeCenter`, `afterCenter` and the mesh sizes. The original center and size must
+exactly match the local mesh bounds. Missing, disabled, trigger, custom or multiple primitive shapes cause
+an `ArgumentException` with `ParamName == "refitBox"` before the callback. Ask for review in that case.
+A linked MeshCollider may coexist with the box. Applying the ticket rechecks the target and groups the mesh
+and collider writes in the same Undo. Batch previews keep the existing primitive shapes.
+
 For a delayed edit, pass the saved evidence to the preview. Resolving a bookmark and passing only the resulting ID loses the historical checks if the object changes between those steps.
 
 ```csharp

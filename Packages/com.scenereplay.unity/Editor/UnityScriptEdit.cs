@@ -39,16 +39,31 @@ namespace SceneReplay.Unity.Editor
 
         /// <summary>Return a single-use UnityEditPreview ticket. Apply replays data, never the callback.</summary>
         public static string Preview(GameObject root, JToken focus, Func<GameObject, bool> script, ExpectedPosition intent)
+            => Preview(root, focus, script, intent, refitBox: false);
+
+        /// <summary>Opt in only for a fitted, enabled solid box. A mismatched box fails before script execution
+        /// with ArgumentException.ParamName equal to "refitBox". The default leaves primitive colliders alone.</summary>
+        public static string Preview(GameObject root, JToken focus, Func<GameObject, bool> script, ExpectedPosition intent,
+            bool refitBox)
         {
             UnityEditPreview.Clear();
             var saved = (focus as JObject)?["bookmark"] != null ? focus.DeepClone() : null;
             var target = Resolve(root, saved ?? focus);
-            var patch = Measure(target, script, intent);
+            BoxCollider box = null;
+            if (refitBox)
+            {
+                box = target.Filter.GetComponent<BoxCollider>();
+                if (!box || !box.enabled || box.isTrigger ||
+                    target.Filter.GetComponents<Collider>().Any(c => c != box && !(c is MeshCollider)) ||
+                    !box.center.Equals(target.Mesh.bounds.center) || !box.size.Equals(target.Mesh.bounds.size))
+                    throw new ArgumentException("shape.script.box: review the target collision shape.", nameof(refitBox));
+            }
+            var patch = Measure(target, script, intent, box);
             if (saved != null)
             {
                 // Isolated local scripts cannot depend on siblings. Keep the original selection as
                 // ticket owner, recheck the saved frame and watch the entire target subtree.
-                var write = target.Prepare(patch.Report, patch.Write, patch.Verify, target.Filter.gameObject);
+                var write = target.Prepare(patch.Report, patch.Write, patch.Finish, target.Filter.gameObject);
                 return UnityEditPreview.Stage(root, new JArray(patch.Report), 1, () =>
                 {
                     if (Resolve(root, saved).Filter != target.Filter)
@@ -57,7 +72,7 @@ namespace SceneReplay.Unity.Editor
                     return 1;
                 });
             }
-            return target.Stage(patch.Report, patch.Write, patch.Verify).ToString(Formatting.None);
+            return target.Stage(patch.Report, patch.Write, patch.Finish).ToString(Formatting.None);
         }
 
         /// <summary>
@@ -85,7 +100,7 @@ namespace SceneReplay.Unity.Editor
                 var target = targets[i];
                 var patch = Measure(target, script, intent);
                 patch.Report["instance"] = target.Root.GetInstanceID();
-                writes[i] = target.Prepare(patch.Report, patch.Write, patch.Verify);
+                writes[i] = target.Prepare(patch.Report, patch.Write, patch.Finish);
                 changes.Add(patch.Report);
             }
             return UnityEditPreview.Stage(root, changes, writes.Length, () =>
@@ -125,7 +140,8 @@ namespace SceneReplay.Unity.Editor
             return new UnityMeshEdit.Target(root, focus);
         }
 
-        static Patch Measure(UnityMeshEdit.Target target, Func<GameObject, bool> script, ExpectedPosition intent)
+        static Patch Measure(UnityMeshEdit.Target target, Func<GameObject, bool> script, ExpectedPosition intent,
+            BoxCollider box = null)
         {
             if (script == null || intent == null || !target.Mesh.isReadable)
                 throw new ArgumentException("shape.script.input: require a readable mesh, script and independent intent.");
@@ -151,7 +167,7 @@ namespace SceneReplay.Unity.Editor
                     proxy.transform.localToWorldMatrix != Matrix4x4.identity || !proxy.activeSelf ||
                     proxy.GetComponents<Component>().Length != 2 + colliders.Length)
                     throw new InvalidOperationException("shape.script.scope: expected only a local mesh edit.");
-                return new Patch(target, filter.sharedMesh, intent);
+                return new Patch(target, filter.sharedMesh, intent, box);
             }
             finally
             {
@@ -172,13 +188,15 @@ namespace SceneReplay.Unity.Editor
         sealed class Patch
         {
             readonly UnityMeshEdit.Target target;
+            readonly BoxCollider box;
             readonly Vector3[] points;
             readonly Vector3[] normals;
             readonly Vector4[] tangents;
             internal readonly JObject Report;
 
-            internal Patch(UnityMeshEdit.Target target, Mesh result, ExpectedPosition intent)
+            internal Patch(UnityMeshEdit.Target target, Mesh result, ExpectedPosition intent, BoxCollider box)
             {
+                this.box = box;
                 this.target = target;
                 var source = target.Mesh;
                 if (source.vertexCount != result.vertexCount || result.blendShapeCount != 0 || result.bindposeCount != 0)
@@ -223,6 +241,17 @@ namespace SceneReplay.Unity.Editor
                     ["changedVertices"] = changed, ["vertices"] = points.Length, ["maxError"] = error,
                     ["beforeSize"] = Size(bounds), ["afterSize"] = Size(after)
                 };
+                if (box)
+                {
+                    var size = after.size;
+                    if (size.x <= 0 || size.y <= 0 || size.z <= 0 || !float.IsFinite(size.sqrMagnitude))
+                        throw new InvalidOperationException("shape.script.box: collapsed or invalid volume.");
+                    Report["box"] = new JObject
+                    {
+                        ["beforeCenter"] = new JArray(box.center.x, box.center.y, box.center.z),
+                        ["afterCenter"] = new JArray(after.center.x, after.center.y, after.center.z)
+                    };
+                }
             }
 
             static bool ValidTangent(Vector4 t) =>
@@ -238,7 +267,7 @@ namespace SceneReplay.Unity.Editor
                 copy.RecalculateBounds();
             }
 
-            internal void Verify()
+            internal void Finish()
             {
                 var copy = target.Filter.sharedMesh;
                 if (!copy || copy == target.Mesh || !copy.normals.SequenceEqual(normals) ||
@@ -246,6 +275,15 @@ namespace SceneReplay.Unity.Editor
                     target.Filter.GetComponents<MeshCollider>().Any(c => c.sharedMesh != copy))
                     throw new InvalidOperationException("shape.script.readback: mesh or collider mismatch.");
                 UnityLatticeEdit.Verify(target.Mesh, copy, points);
+                if (ReferenceEquals(box, null)) return;
+
+                // Target.Prepare guards collider identity and dimensions and owns the combined Undo.
+                Undo.RegisterCompleteObjectUndo(box, "Refit box to edited mesh");
+                box.center = copy.bounds.center;
+                box.size = copy.bounds.size;
+                PrefabUtility.RecordPrefabInstancePropertyModifications(box);
+                if (!box.center.Equals(copy.bounds.center) || !box.size.Equals(copy.bounds.size))
+                    throw new InvalidOperationException("shape.script.readback: fitted box mismatch.");
             }
         }
     }

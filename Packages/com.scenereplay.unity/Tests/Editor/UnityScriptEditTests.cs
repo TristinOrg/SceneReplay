@@ -84,7 +84,6 @@ namespace SceneReplay.Unity.Tests
         [Test]
         public void TopAnchoredFloorAndFittedBoxShareOneUserUndo()
         {
-            // The caller owns the decision to refit this particular primitive collider.
             var box = root.GetComponent<BoxCollider>();
             Assert.AreEqual(source.bounds, new Bounds(box.center, box.size));
             bool Thicken(GameObject local)
@@ -100,17 +99,11 @@ namespace SceneReplay.Unity.Tests
             {
                 point.y = bounds.max.y + (point.y - bounds.max.y) * 1.2f;
                 return point;
-            });
+            }, refitBox: true);
             Assert.AreEqual(stamp, UnitySelectionStamp.Capture(root));
-
-            Undo.IncrementCurrentGroup();
-            int group = Undo.GetCurrentGroup();
+            var change = JObject.Parse(preview)["changes"][0];
+            Assert.AreEqual(-.1f, (float)change["box"]["afterCenter"][1], 1e-6f);
             Assert.AreEqual(1, UnityEditPreview.Apply(root, Ticket(preview)));
-            Assert.AreEqual(source.bounds, new Bounds(box.center, box.size));
-            Undo.RegisterCompleteObjectUndo(box, "Refit floor");
-            box.center = filter.sharedMesh.bounds.center;
-            box.size = filter.sharedMesh.bounds.size;
-            Undo.CollapseUndoOperations(group);
 
             void Check()
             {
@@ -126,6 +119,66 @@ namespace SceneReplay.Unity.Tests
             Undo.PerformRedo();
             Check();
             Undo.PerformUndo();
+        }
+
+        [Test]
+        public void DefaultKeepsPrimitiveBoxAndOptInRejectsLateChanges()
+        {
+            var box = root.GetComponent<BoxCollider>();
+            var preview = UnityScriptEdit.Preview(root, null, Edit, Stretch);
+            Assert.IsNull(JObject.Parse(preview)["changes"][0]["box"]);
+            UnityEditPreview.Apply(root, Ticket(preview));
+            Assert.AreEqual(source.bounds, new Bounds(box.center, box.size));
+            Undo.PerformUndo();
+
+            string ticket = Ticket(UnityScriptEdit.Preview(root, null, Edit, Stretch, refitBox: true));
+            box.center = Vector3.left;
+            Assert.Throws<InvalidOperationException>(() => UnityEditPreview.Apply(root, ticket));
+            Assert.AreEqual(Vector3.left, box.center);
+            Assert.AreSame(source, filter.sharedMesh);
+            box.center = Vector3.zero;
+            Assert.Throws<InvalidOperationException>(() => UnityEditPreview.Apply(root, ticket));
+        }
+
+        [Test]
+        public void BoxRefitRequiresVolume()
+        {
+            bool Flatten(GameObject go)
+            {
+                var mesh = go.GetComponent<MeshFilter>().sharedMesh;
+                mesh.vertices = mesh.vertices.Select(p => new Vector3(p.x, 0, p.z)).ToArray();
+                return true;
+            }
+            Assert.Throws<InvalidOperationException>(() => UnityScriptEdit.Preview(root, null, Flatten,
+                (_, p) => new Vector3(p.x, 0, p.z), refitBox: true));
+            Assert.AreEqual(stamp, UnitySelectionStamp.Capture(root));
+        }
+
+        [TestCase("missing")]
+        [TestCase("size")]
+        [TestCase("offset")]
+        [TestCase("trigger")]
+        [TestCase("disabled")]
+        [TestCase("compound")]
+        public void UnsafeRefitRequestsStopBeforeRunningTheScript(string reason)
+        {
+            var box = root.GetComponent<BoxCollider>();
+            switch (reason)
+            {
+                case "missing": Object.DestroyImmediate(box); break;
+                case "size": box.size *= .9f; break;
+                case "offset": box.center = Vector3.up * 1e-6f; break;
+                case "trigger": box.isTrigger = true; break;
+                case "disabled": box.enabled = false; break;
+                case "compound": root.AddComponent<BoxCollider>(); break;
+            }
+            string before = UnitySelectionStamp.Capture(root);
+            int calls = 0;
+            var error = Assert.Throws<ArgumentException>(() =>
+                UnityScriptEdit.Preview(root, null, go => { calls++; return Edit(go); }, Stretch, refitBox: true));
+            Assert.AreEqual("refitBox", error.ParamName);
+            Assert.AreEqual(0, calls);
+            Assert.AreEqual(before, UnitySelectionStamp.Capture(root));
         }
 
         [TestCase(5.96e-8f, true)]
