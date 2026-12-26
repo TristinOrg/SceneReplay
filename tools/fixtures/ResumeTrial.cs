@@ -62,7 +62,12 @@ public static class ResumeTrial
             if ((apply == null) != (change == "before") || before != Original())
                 throw new Exception(arm + " preparation failed: " + change);
             count++;
-            if (apply == null) continue;
+            if (apply == null)
+            {
+                if (trigger.size != Vector3.one * 1.3f || filter.sharedMesh != source)
+                    throw new Exception(arm + " modified an already stale target");
+                continue;
+            }
             if (change == "unrelated") other.name = "Unrelated rename";
             if (change == "after") trigger.center = Vector3.back * .15f;
             if (change == "pose") part.Rotate(90, 0, 0);
@@ -78,7 +83,10 @@ public static class ResumeTrial
                     throw new Exception(arm + " geometry failed: " + change);
                 Undo.PerformUndo();
             }
-            if (before != Original()) throw new Exception(arm + " changed protected state: " + change);
+            // Check the trigger independently of the package stamp used for broader coverage.
+            var center = change == "after" ? Vector3.back * .15f : Vector3.zero;
+            if (trigger.center != center || !trigger.isTrigger || before != Original())
+                throw new Exception(arm + " changed protected state: " + change);
             if (change == "clone") Object.DestroyImmediate(filter.sharedMesh);
         }
         Debug.Log("REWORK_EDITS " + count);

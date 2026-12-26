@@ -25,12 +25,8 @@ public static class CheckedStretchTask
                 ticket = null; // Even a refused attempt consumes this function.
                 try
                 {
-                    var current = UnitySceneFleet.Run(root, new JObject
-                    {
-                        ["action"] = "resolve",
-                        ["bookmark"] = bookmark
-                    });
-                    return (bool?)current["resolved"] == true && UnityEditPreview.Apply(root, token) == 1;
+                    // The ticket rechecks the saved part before writing.
+                    return UnityEditPreview.Apply(root, token) == 1;
                 }
                 catch (Exception ex) when (Rejected(ex)) { return false; }
             };
