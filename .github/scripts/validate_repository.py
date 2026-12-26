@@ -24,12 +24,15 @@ PACKAGES = {
 VERSION = "0.1.0"
 TAG = f"v{VERSION}"
 REQUIRED_ROOT_FILES = (
+    "AGENTS.md",
     "CHANGELOG.md",
     "COMMERCIAL-LICENSE.md",
     "CONTRIBUTING.md",
     "COPYING",
     "LICENSE.md",
     "README.md",
+    "README.zh-CN.md",
+    "ROADMAP.md",
     "SECURITY.md",
 )
 
@@ -113,7 +116,10 @@ def main() -> int:
     errors: list[str] = []
     for filename in REQUIRED_ROOT_FILES:
         if not (ROOT / filename).is_file():
-            errors.append(f"Missing release document: {filename}")
+            errors.append(f"Missing repository document: {filename}")
+        elif filename in ("AGENTS.md", "README.md", "README.zh-CN.md"):
+            if "](ROADMAP.md)" not in (ROOT / filename).read_text(encoding="utf-8"):
+                errors.append(f"{filename}: missing link to ROADMAP.md")
 
     validate_packages(errors)
     validate_json_files(errors)

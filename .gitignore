@@ -35,5 +35,6 @@ __pycache__/
 *.aab
 *.unitypackage
 
-# Local AI collaboration instructions.
+# Keep local agent notes private, except for the shared repository entry point.
 AGENTS.md
+!/AGENTS.md
