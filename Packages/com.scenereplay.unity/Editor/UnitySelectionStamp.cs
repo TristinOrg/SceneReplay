@@ -34,6 +34,14 @@ namespace SceneReplay.Unity.Editor
             return state.Result;
         }
 
+        // Exclude transient instance IDs when comparing a saved part across Editor sessions.
+        internal static string CollisionContent(Transform part)
+        {
+            var state = new State();
+            state.Collisions(part, false);
+            return state.Result;
+        }
+
         // A preservation check on one mesh must ignore unrelated sibling edits and model metadata.
         internal static string Part(Transform target)
         {

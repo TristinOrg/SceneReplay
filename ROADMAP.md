@@ -30,9 +30,9 @@
 
 ## Current work
 
-**P57 已拦截预览之后发生的碰撞体修改。当前旧版书签仍会在跨会话解析时放行。**
+**P58 书签 v2 已记录局部坐标系与碰撞体状态。v1 仅提供重新确认候选。**
 
-- **下一步**　P58 复查同一位置的方向、根缩放和碰撞体，分别验证解析与即将调用脚本时的状态。
+- **下一步**　P58-02 复现先解析再换网格，确保预览不会直接信任之前拿到的 ID。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -192,6 +192,8 @@ Every milestone should include, where applicable:
 - **P56**　基线 7724cb3，Unity 2022.3.62f3 既有 693/693 通过。本地独立 Unity 项目历史提交 4927f6a 修复终点检测，父版本 8747bbb。隔离导入两个版本的场景，在旧版同一静态网格上复放唯一变更，即触发盒宽度、深度与中心位置。旧书签仍解析，选区指纹未变，旧脚本预览实际写入了网格。撤销后原地镜像也仍解析。历史修复是真实的，跨版本沿用旧指令是本轮设计的重放，未声称原项目使用过 SceneReplay。另选公开项目的[水面缩放修复](https://github.com/UnityTechnologies/open-project-1/commit/e59989b5d268ef78fc6233bad8ae415e80193692)与[陶器碰撞体更换](https://github.com/UnityTechnologies/open-project-1/commit/49a55e688752c0e564982b05682da25d6b59784a)作为字段级对照，未复制项目模型。
 
 - **P57**　旧代码新增 8 个碰撞体变更用例全部失败。将组件身份、启用、触发及 Box、Sphere、Capsule 的形状和 MeshCollider 网格纳入现有 UnitySelectionStamp 后，51/51 相关 EditMode 通过。本地历史场景重跑，旧票据抛出 shape.mesh.stale，未写网格。此项不判断触发范围的游戏逻辑是否正确。
+
+- **P58**　同一历史场景触发器变化返回 collision，镜像返回 pose，恢复原值后继续解析。水面缩放比例、球体改盒体等变更加入跨进程回放。25 个对照用例修复后通过。两个独立 Unity 进程的 --agent-smoke 通过，覆盖根刚性移动、重启、旧记录降级和残缺字段。旧记录无碰撞与方向证据，须重新确认并保存。书签只针对选中网格所在对象的碰撞体和根内变换，不判断完整物理交互。
 
 ## Delivery history
 

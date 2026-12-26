@@ -34,6 +34,31 @@ namespace SceneReplay.Unity.Editor
             };
         }
 
+        // Compose local transforms without cancelling two large world-space positions.
+        // Root translation and rotation move the assembly rigidly. Its scale still affects the part.
+        private static Matrix4x4 Frame(Transform root, Transform part)
+        {
+            var matrix = Matrix4x4.identity;
+            for (var t = part; t != root; t = t.parent)
+                matrix = Matrix4x4.TRS(t.localPosition, t.localRotation, t.localScale) * matrix;
+            return Matrix4x4.Scale(root.localScale) * matrix;
+        }
+
+        private static JArray Basis(Matrix4x4 frame) => new JArray(
+            UnityMeshRegions.Vec(frame.GetColumn(0)), UnityMeshRegions.Vec(frame.GetColumn(1)),
+            UnityMeshRegions.Vec(frame.GetColumn(2)));
+
+        private static bool SameBasis(Matrix4x4 frame, JArray basis)
+        {
+            for (int i = 0; i < 3; i++)
+            {
+                var expected = UnityMeshEdit.Vector(basis[i]);
+                Vector3 actual = frame.GetColumn(i);
+                if (!((actual - expected).magnitude <= expected.magnitude * 1e-6f)) return false;
+            }
+            return true;
+        }
+
         // The bookmark is caller-held evidence, never a write ticket. Names only help with manual review.
         private static JObject Bookmark(GameObject root,JObject request)
         {
@@ -45,11 +70,14 @@ namespace SceneReplay.Unity.Editor
             var part=UnityModelEdit.Resolve(root,root.GetComponent<UnityShapeModel>(),(string)request["nodeId"]);
             var mesh=part.GetComponent<MeshFilter>()?.sharedMesh;
             if (mesh==null) throw new ArgumentException("shape.scene.bookmark: choose a static mesh.");
+            var frame=Frame(root.transform,part);
             var locator=new JObject {
-                ["version"]=1,["root"]=GlobalObjectId.GetGlobalObjectIdSlow(root.transform).ToString(),
+                ["version"]=2,["root"]=GlobalObjectId.GetGlobalObjectIdSlow(root.transform).ToString(),
                 ["part"]=GlobalObjectId.GetGlobalObjectIdSlow(part).ToString(),["name"]=part.name,
                 ["geometry"]=UnitySelectionStamp.MeshContent(mesh),
-                ["position"]=UnityMeshRegions.Vec(root.transform.InverseTransformPoint(part.position))
+                ["collision"]=UnitySelectionStamp.CollisionContent(part),
+                ["basis"]=Basis(frame),
+                ["position"]=UnityMeshRegions.Vec(frame.GetColumn(3))
             };
             return new JObject { ["bookmark"]=locator };
         }
@@ -58,13 +86,15 @@ namespace SceneReplay.Unity.Editor
         {
             UnityMeshEdit.Fields(request,"action","bookmark");
             var bookmark=request["bookmark"] as JObject;
-            UnityMeshEdit.Fields(bookmark,"version","root","part","name","geometry","position");
-            if (bookmark["version"]?.Type!=JTokenType.Integer || (double)bookmark["version"]!=1 ||
+            UnityMeshEdit.Fields(bookmark,"version","root","part","name","geometry","position","basis","collision");
+            if (bookmark["version"]?.Type!=JTokenType.Integer || (double)bookmark["version"] is not (1 or 2) ||
+                ((int)bookmark["version"]==2 && (bookmark["basis"] is not JArray { Count: 3 } ||
+                    bookmark["collision"]?.Type!=JTokenType.String)) ||
                 new[]{"root","part","name","geometry"}.Any(k=>bookmark[k]?.Type!=JTokenType.String) ||
                 !GlobalObjectId.TryParse((string)bookmark["root"],out var origin) ||
                 !GlobalObjectId.TryParse((string)bookmark["part"],out var id) ||
                 origin.identifierType!=2 || id.identifierType!=2 || !id.assetGUID.Equals(origin.assetGUID))
-                throw new ArgumentException("shape.scene.bookmark: expected a version 1 scene bookmark.");
+                throw new ArgumentException("shape.scene.bookmark: expected a valid scene bookmark.");
             var position=UnityMeshEdit.Vector(bookmark["position"]);
 
             JObject Refuse(string reason)
@@ -77,12 +107,18 @@ namespace SceneReplay.Unity.Editor
             }
 
             if (!origin.Equals(GlobalObjectId.GetGlobalObjectIdSlow(root.transform))) return Refuse("root");
+            // V1 recorded neither the basis nor the collision volume. Never infer those retroactively.
+            if ((int)bookmark["version"]==1) return Refuse("legacy");
             var target=GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) as Transform;
             if (target==null || !target.IsChildOf(root.transform) ||
                 !id.Equals(GlobalObjectId.GetGlobalObjectIdSlow(target))) return Refuse("missing");
             var mesh=target.GetComponent<MeshFilter>()?.sharedMesh;
             if (mesh==null || UnitySelectionStamp.MeshContent(mesh)!=(string)bookmark["geometry"]) return Refuse("geometry");
-            if (root.transform.InverseTransformPoint(target.position)!=position) return Refuse("pose");
+            var frame=Frame(root.transform,target);
+            if ((Vector3)frame.GetColumn(3)!=position || !SameBasis(frame,(JArray)bookmark["basis"]))
+                return Refuse("pose");
+            if (UnitySelectionStamp.CollisionContent(target)!=(string)bookmark["collision"])
+                return Refuse("collision");
             string node=root.TryGetComponent<UnityShapeModel>(out var model) && model.TryGetNodeId(target,out var binding)
                 ? binding : Id(target);
             return new JObject { ["resolved"]=true,["nodeId"]=node,["name"]=target.name,

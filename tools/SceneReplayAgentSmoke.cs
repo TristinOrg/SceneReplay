@@ -156,6 +156,31 @@ public static class SceneReplayAgentSmoke
             throw new Exception("Stale ticket accepted.");
         }
         catch (InvalidOperationException e) when (e.Message.Contains("shape.preview.stale")) { }
+        var legacy = (JObject)entry["bookmark"].DeepClone();
+        legacy["version"] = 1;
+        legacy.Remove("basis");
+        legacy.Remove("collision");
+        var old = UnitySceneFleet.Run(root, new JObject { ["action"]="resolve", ["bookmark"]=legacy });
+        if ((string)old["reason"]!="legacy" || old["nodeId"]!=null || !old["candidates"].HasValues)
+            throw new Exception("Legacy bookmark silently trusted.");
+        var malformed = (JObject)entry["bookmark"].DeepClone();
+        malformed["basis"][1] = new JArray(0,1);
+        try
+        {
+            UnitySceneFleet.Run(root, new JObject { ["action"]="resolve", ["bookmark"]=malformed });
+            throw new Exception("Incomplete basis accepted.");
+        }
+        catch (ArgumentException) { }
+        root.transform.SetPositionAndRotation(new Vector3(10000,0,500), Quaternion.Euler(0,30,0));
+        if (!(bool)Resolve(root)["resolved"]) throw new Exception("Rigid assembly motion rejected.");
+        root.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+        right.localScale = new Vector3(-1,1,1);
+        if ((string)Resolve(root)["reason"]!="pose") throw new Exception("Mirror accepted.");
+        right.localScale = Vector3.one;
+        var trigger = right.gameObject.AddComponent<BoxCollider>();
+        trigger.isTrigger = true;
+        if ((string)Resolve(root)["reason"]!="collision") throw new Exception("New trigger accepted.");
+        UnityEngine.Object.DestroyImmediate(trigger);
         var stamp=UnitySelectionStamp.Capture(root);
         UnityEditPreview.Apply(root,Layout(root,PartId(left),(string)result["nodeId"]));
         if (left.position.x!=-2 || right.position.x==2) throw new Exception("Wrong twin moved.");
