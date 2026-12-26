@@ -30,9 +30,9 @@
 
 ## Current work
 
-**已冻结三个独立仓库的开发对照和一个迁移复验。使用真实场景上的统一新工单，未获得这些团队的开发者工时记录。**
+**六份独立首版都一次通过。接入脚本首写较快，运行较慢，未减少需要复核的决策。**
 
-- **下一步**　P64 在各自原始场景副本中，交替两组的首测顺序，分别记录首次交付结果。
+- **下一步**　P65 在原实现上提出项目特定变更。A 沿 X 加长 10% 固定低端，B 沿 Z 居中减薄 20%，C 保持地板顶面不动向下加厚 20% 并联动匹配盒体。区分新需求修改和修复失败。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -240,6 +240,8 @@ Every milestone should include, where applicable:
 - **P62-02**　[调用与复验说明](Docs/AI/LiveModelEditing.md#repeatable-checks) 已更新。原生两份客户端 122 加 21 行，接入版 40 加 34 行。计入包内改动后还无法断言项目净收益。两个历史回放均未导入项目自有脚本、依赖和自定义 FBX，未验证游戏运行时、外部模型或用户标注是否正确。Python 62/62 与仓库校验通过。
 
 - **P63**　[BoatAttack Water](https://github.com/Unity-Technologies/BoatAttack/blob/81f0cbf7f1a5eb937576948e3a4baffaa043f3b0/Assets/scenes/Testing/Water.unity)、[MRTK ElasticSystemExamples](https://github.com/microsoft/MixedRealityToolkit-Unity/blob/44805e6591e893dd1a3dda09a8a6ede69cb9cc36/Assets/MRTK/Examples/Experimental/Elastic/Scenes/ElasticSystemExamples.unity)、[RollingJump Stage2](https://github.com/seungin/RollingJump/blob/84725c247b3dfb039f5b813c661a2d3de8558a0a/Assets/Scenes/Stage2.unity) 分别记 A、B、C。独立原生作者可复用 NativeResume，接入作者可用 CheckedResume 和包内 API。要求以同一已保存的静态立方体为目标，对未知可信回调独立复核局部 Y 拉长 20%、底端固定、XZ、UV0、索引保持。失效书签才需要复核，脚本错误直接拒绝，用户变更不能被回退，正确结果一次性应用与撤销。每次编辑只允许运行一次回调。首版和每次修订用本机 UTC 时间，从首次读题标记至最后源码写入，不含调度、Unity 验收或等待反馈。每次失败反馈最多两轮。A 组修订完成后的实现用于 [ML-Agents GridWorld](https://github.com/Unity-Technologies/ml-agents/blob/92ff2c26fef7174b443115454fa1c6045d622bc2/Project/Assets/ML-Agents/Examples/GridWorld/Scenes/GridWorld.unity) 复验。P62 基线 701/701，A、B、C 分别回放 5、7、2 个历史快照，64、582、15 对均通过原生与接入版续改检查。
+
+- **P64**　首版读题至交付秒数，按原生 / 接入，A 37.406 / 15.520，B 36.661 / 16.444，C 35.122 / 15.987。各自实测 10 个用例，三组各 30/30，返工均 0 轮。每个项目均一次准备前失效返回 review、一次应用前失效拒绝、六种脚本错误直接拒绝、两次安全写入并单步撤销。三组各 3 个 review，未让人实际处理。单用例运行中位数 1.57 / 2.91 ms，包含捕获、准备和首次应用，不含场景加载和判分。两组共享的 Unity 启动和运行分别为 9.13、9.95、8.02 秒。题面相同，作者未按场景单独设计。保留 [A 组原生](tools/fixtures/NativeField.cs)、[A 组接入](tools/fixtures/CheckedField.cs) 和[判分器](tools/fixtures/FieldTrial.cs) 用于复验，B、C 临时答案仅保留测量数据。
 
 ## Delivery history
 

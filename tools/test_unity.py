@@ -157,6 +157,44 @@ def exercise_history(project: Path, run: Path, editor: Path, timeout: int, folde
     process.check_returncode()
 
 
+def exercise_field(project: Path, run: Path, editor: Path, timeout: int, source: Path) -> None:
+    """Run the fixed reference pair on a single local scene without importing its scripts."""
+    if not source.is_file() or source.suffix.lower() != ".unity":
+        raise ValueError("Supply one saved .unity scene")
+    target = project / "Assets/Field.unity"
+    shutil.copyfile(source, target)
+    editor_dir = project / "Assets/Editor"
+    editor_dir.mkdir(exist_ok=True)
+    for name in ("NativeResume", "CheckedResume", "DirectStretch", "NativeField", "CheckedField", "FieldTrial"):
+        shutil.copy2(ROOT / "tools/fixtures" / (name + ".cs"), editor_dir)
+    log = run / "field.log"
+    process = subprocess.run([
+        str(editor.resolve()), "-batchmode", "-nographics", "-projectPath", str(project),
+        "-executeMethod", "FieldTrial.Run", "-quit", "-logFile", str(log),
+    ], timeout=timeout)
+    if target.read_bytes() != source.read_bytes():
+        raise SystemExit("The scene copy changed during the field trial")
+    cases = [json.loads(s.removeprefix("FIELD_RESULT ")) for s in log.read_text(encoding="utf-8", errors="replace")
+             .splitlines() if s.startswith("FIELD_RESULT ")]
+    for case in cases:
+        print("FIELD_RESULT", json.dumps(case, sort_keys=True))
+    process.check_returncode()
+    verify_field(cases)
+
+
+def verify_field(cases: list[dict]) -> None:
+    ready = {"clean", "unrelated", "late"}
+    expected = {key: "ready" for key in ready}
+    expected["stale"] = "review"
+    expected.update({key: "invalid" for key in ("partial", "anchor", "uv", "faces", "refusal", "throw")})
+    pairs = {(arm, key) for arm in ("checked", "native") for key in expected}
+    if len(cases) != len(pairs) or {(c["arm"], c["case"]) for c in cases} != pairs:
+        raise ValueError("Missing or duplicate field trial")
+    if any("error" in c or c.get("decision") != expected[c["case"]] or not isinstance(c.get("ms"), (int, float))
+           or not 0 <= c["ms"] < float("inf") for c in cases):
+        raise ValueError("Invalid decision, elapsed time or failed field trial")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--editor", type=Path, required=True)
@@ -165,6 +203,7 @@ def main() -> None:
     parser.add_argument("--agent-smoke", action="store_true", help="Also exercise two Editor sessions and exported GLB")
     parser.add_argument("--scene-history", type=Path,
                         help="Directory of snapshots of one scene in filename order, tested without project scripts")
+    parser.add_argument("--field-scene", type=Path, help="Compare delayed edits on a built-in Cube in a scene copy")
     args = parser.parse_args()
     args.results.mkdir(exist_ok=True, parents=True)
     run = Path(tempfile.mkdtemp(dir=args.results.resolve(), prefix="run-"))
@@ -185,6 +224,8 @@ def main() -> None:
             exercise_agent(project, run, args.editor, args.timeout)
         if args.scene_history:
             exercise_history(project, run, args.editor, args.timeout, args.scene_history)
+        if args.field_scene:
+            exercise_field(project, run, args.editor, args.timeout, args.field_scene)
 
 
 if __name__ == "__main__":
