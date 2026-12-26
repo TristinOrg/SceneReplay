@@ -290,6 +290,7 @@ public static class SceneReplayAgentSmoke
             ["leg"]=applied["after"]["rig"]["measurements"]["leftLegLength"]
         }.ToString());
         SaveBookmark();
+        ResumeTrial.Save();
         Debug.Log("AGENT_PASS Save");
     }
 
@@ -374,6 +375,7 @@ public static class SceneReplayAgentSmoke
         Debug.Log("CHARACTER_PASS Restore");
         RestoreBookmark();
         ResumeScript();
+        ResumeTrial.Restore();
         Debug.Log("AGENT_PASS Restore");
     }
 }
