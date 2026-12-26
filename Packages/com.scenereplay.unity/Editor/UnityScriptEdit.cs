@@ -1,0 +1,164 @@
+using System;
+using System.Linq;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
+using UnityEditor;
+using UnityEditor.SceneManagement;
+using UnityEngine;
+using UnityEngine.SceneManagement;
+using Object = UnityEngine.Object;
+
+namespace SceneReplay.Unity.Editor
+{
+    /// <summary>
+    /// Checks one trusted, already compiled local-space edit on a disposable MeshFilter.
+    /// Not a sandbox. Callbacks must use only their arguments, register any created meshes
+    /// with Undo and leave global Editor state, assets and the Undo history alone.
+    /// </summary>
+    public static class UnityScriptEdit
+    {
+        /// <summary>Independent intent for each source vertex. Return the input to pin that vertex.</summary>
+        public delegate Vector3 ExpectedPosition(Bounds bounds, Vector3 point);
+
+        public static ExpectedPosition Stretch(int axis, float factor) => Scale(axis, factor, false);
+        public static ExpectedPosition Radius(int axis, float factor) => Scale(axis, factor, true);
+
+        static ExpectedPosition Scale(int axis, float factor, bool radial)
+        {
+            if (axis < 0 || axis > 2 || !float.IsFinite(factor) || factor <= 0 || factor == 1)
+                throw new ArgumentException("shape.script.intent: provide a local axis and a positive non-unit factor.");
+            return (bounds, point) =>
+            {
+                var anchor = radial ? bounds.center : bounds.min;
+                for (int i = 0; i < 3; i++)
+                    if ((i != axis) == radial)
+                        point[i] = anchor[i] + factor * (point[i] - anchor[i]);
+                return point;
+            };
+        }
+
+        /// <summary>Return a single-use UnityEditPreview ticket. Apply replays data, never the callback.</summary>
+        public static string Preview(GameObject root, JToken focus, Func<GameObject, bool> script, ExpectedPosition intent)
+        {
+            UnityEditPreview.Clear();
+            var target = new UnityMeshEdit.Target(root, focus);
+            var patch = Measure(target, script, intent);
+            return target.Stage(patch.Report, patch.Write, patch.Verify).ToString(Formatting.None);
+        }
+
+        static Patch Measure(UnityMeshEdit.Target target, Func<GameObject, bool> script, ExpectedPosition intent)
+        {
+            if (script == null || intent == null || !target.Mesh.isReadable)
+                throw new ArgumentException("shape.script.input: require a readable mesh, script and independent intent.");
+            var colliders = target.Filter.GetComponents<MeshCollider>();
+            if (colliders.Length > 1 || colliders.Any(c => c.sharedMesh != target.Mesh))
+                throw new ArgumentException("shape.script.collider: require at most one linked mesh collider.");
+            var scene = EditorSceneManager.NewPreviewScene();
+            Mesh input = null;
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            try
+            {
+                var proxy = new GameObject(target.Filter.name, typeof(MeshFilter));
+                SceneManager.MoveGameObjectToScene(proxy, scene);
+                var filter = proxy.GetComponent<MeshFilter>();
+                input = Object.Instantiate(target.Mesh);
+                filter.sharedMesh = input;
+                if (colliders.Length == 1) proxy.AddComponent<MeshCollider>().sharedMesh = input;
+                if (!script(proxy))
+                    throw new InvalidOperationException("shape.script.refused: script declined the isolated mesh.");
+                if (!filter || !filter.sharedMesh || !filter.sharedMesh.isReadable ||
+                    proxy.transform.parent || proxy.transform.childCount != 0 ||
+                    proxy.transform.localToWorldMatrix != Matrix4x4.identity || !proxy.activeSelf ||
+                    proxy.GetComponents<Component>().Length != 2 + colliders.Length)
+                    throw new InvalidOperationException("shape.script.scope: expected only a local mesh edit.");
+                return new Patch(target, filter.sharedMesh, intent);
+            }
+            finally
+            {
+                try
+                {
+                    Undo.FlushUndoRecordObjects();
+                    Undo.RevertAllDownToGroup(group);
+                }
+                finally
+                {
+                    Undo.IncrementCurrentGroup();
+                    EditorSceneManager.ClosePreviewScene(scene);
+                    if (input) Object.DestroyImmediate(input);
+                }
+            }
+        }
+
+        sealed class Patch
+        {
+            readonly UnityMeshEdit.Target target;
+            readonly Vector3[] points;
+            readonly Vector3[] normals;
+            readonly Vector4[] tangents;
+            internal readonly JObject Report;
+
+            internal Patch(UnityMeshEdit.Target target, Mesh result, ExpectedPosition intent)
+            {
+                this.target = target;
+                var source = target.Mesh;
+                if (source.vertexCount != result.vertexCount || result.blendShapeCount != 0 || result.bindposeCount != 0)
+                    throw new InvalidOperationException("shape.script.layout: require unchanged static vertex layout.");
+                points = result.vertices;
+                normals = result.normals;
+                tangents = result.tangents;
+                UnityLatticeEdit.Verify(source, result, points);
+                if (normals.Length < source.normals.Length || tangents.Length < source.tangents.Length ||
+                    normals.Any(n => !float.IsFinite(n.sqrMagnitude)) || tangents.Any(t => !float.IsFinite(t.sqrMagnitude)))
+                    throw new InvalidOperationException("shape.script.attributes: missing or invalid shading data.");
+
+                var before = source.vertices;
+                var bounds = source.bounds;
+                var after = new Bounds(points[0], Vector3.zero);
+                int changed = 0;
+                float error = 0;
+                for (int i = 0; i < points.Length; i++)
+                {
+                    var expected = intent(bounds, before[i]);
+                    for (int k = 0; k < 3; k++)
+                    {
+                        float delta = Mathf.Abs(expected[k] - points[i][k]);
+                        // Unchanged coordinates are pinned, even on very long, thin meshes.
+                        float tolerance = expected[k] == before[i][k] ? 0 : bounds.size[k] * 1e-5f;
+                        if (!float.IsFinite(delta) || delta > tolerance)
+                            throw new InvalidOperationException($"shape.script.intent: vertex {i}, axis {k}, error {delta}.");
+                        error = Mathf.Max(error, delta);
+                    }
+                    if (!points[i].Equals(before[i])) changed++;
+                    after.Encapsulate(points[i]);
+                }
+                if (changed == 0) throw new InvalidOperationException("shape.script.noop: no vertices moved.");
+                Report = new JObject
+                {
+                    ["changedVertices"] = changed, ["vertices"] = points.Length, ["maxError"] = error,
+                    ["beforeSize"] = Size(bounds), ["afterSize"] = Size(after)
+                };
+            }
+
+            static JArray Size(Bounds b) => new JArray(b.size.x, b.size.y, b.size.z);
+
+            internal void Write(Mesh copy)
+            {
+                copy.vertices = points;
+                if (normals.Length > 0) copy.normals = normals;
+                if (tangents.Length > 0) copy.tangents = tangents;
+                copy.RecalculateBounds();
+            }
+
+            internal void Verify()
+            {
+                var copy = target.Filter.sharedMesh;
+                if (!copy || copy == target.Mesh || !copy.normals.SequenceEqual(normals) ||
+                    !copy.tangents.SequenceEqual(tangents) ||
+                    target.Filter.GetComponents<MeshCollider>().Any(c => c.sharedMesh != copy))
+                    throw new InvalidOperationException("shape.script.readback: mesh or collider mismatch.");
+                UnityLatticeEdit.Verify(target.Mesh, copy, points);
+            }
+        }
+    }
+}

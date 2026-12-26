@@ -98,12 +98,12 @@ namespace SceneReplay.Unity.Editor
                             Undo.RegisterCreatedObjectUndo(copy,"Create edited mesh");
                             copy.name=Mesh.name+" Edited";
                             edit(copy);
-                            Undo.RegisterCompleteObjectUndo(Filter,"Replace edited mesh");
+                            // Redo must restore the filter and its collider references together.
+                            Undo.RegisterCompleteObjectUndo(new Object[] { Filter }.Concat(colliders).ToArray(),"Replace edited mesh");
                             Filter.sharedMesh=copy;
                             PrefabUtility.RecordPrefabInstancePropertyModifications(Filter);
                             foreach (var collider in colliders)
                             {
-                                Undo.RegisterCompleteObjectUndo(collider,"Update mesh collider");
                                 collider.sharedMesh=copy;
                                 PrefabUtility.RecordPrefabInstancePropertyModifications(collider);
                             }
