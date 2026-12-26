@@ -30,9 +30,17 @@
 
 ## Current work
 
-**D 的迟到物理属性变更导致三种实现都曾误放行。修正现场指纹后，两个接入首版无需修改即可拦截。**
+**保留已验证的局部编辑与共享保护。首写计时较短，一次维护实测也较快，但没有证明总人时、返工轮次或人工确认成本下降。**
 
-- **下一步**　P70 在四仓库符合条件的目标上检验复用，核算原始任务计时、失败修正、产品增量和人工证据边界。
+- **下一步**　P71 只在有授权的独立项目工单和实际复核记录时核算净成本。先记录原生和接入两侧相同的验收、失败与修复，计入安装升级、排错、人工查看、退回和恢复，分开主动操作与等待。保留放弃的任务。没有这些数据时，暂停扩大工具目录。
+
+| 同一 GridWorld 墙体变更 | 首次交付 | 失败修正 | 两段合计 | 返工 | 按题面要求复核 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 原生 Unity 脚本 | 25.994 s | 7.114 s | 33.108 s | 1 轮 | 2 次 |
+| 原接入方式 | 38.227 s | 7.871 s | 46.098 s | 1 轮 | 2 次 |
+| 显式联动盒体 | 18.036 s | 8.713 s | 26.749 s | 1 轮 | 2 次 |
+
+每种方式只测一名独立 AI 作者的一次修改和一次修复。两段是读题到写完源文件的墙钟时间，不含验收、调度和包开发。没有人工审核员参与，复核数由书签过期与自定义盒体两个测试触发。P69 修正后才复跑首版，不能回算为零返工。更值得复用的是集中修一次就能保护两份旧调用代码的能力。原生团队同样可以把已有修复封装成库。详见 [P63–P70 证据](#task-evidence)。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -50,12 +58,13 @@
 | P66 迁移与确认 | 固定首组实现并测试另一个仓库 | 观察可复用性、额外确认请求和误改，不把代理决策折算成人工分钟 |
 | P67 评估 | 复查运行和维护成本 | 写清结论、复验命令与局限，不用任务时间代替项目总工时 |
 
-### P68–P69 对照复验
+### P68–P70 对照复验
 
 | 阶段 | 任务 | 验收或停止条件 |
 | --- | --- | --- |
 | P68 复用原有提交 | 针对 P65 中碰撞体联动的额外撤销代码，复用网格事务 | 必须显式选择，非贴合或变化的盒体禁止自动覆盖，默认行为不变，支持一次撤销/重做 |
 | P69 复测维护代价 | 同一份原始委托上独立改需求，跨场景复验 | 对照原生、现有接入和新接入，计入产品新增维护量。没有额外证据时停止扩展 |
+| P70 验证迁移与决策 | 复跑四仓库符合条件的目标，拆开维护与复核成本 | 同时保留基线优势和反例，区分实际审核、模拟复核和注入冲突 |
 
 ### P56–P62 真实项目返工
 
@@ -246,7 +255,7 @@ Every milestone should include, where applicable:
 
 - **P62-02**　[调用与复验说明](Docs/AI/LiveModelEditing.md#repeatable-checks) 已更新。原生两份客户端 122 加 21 行，接入版 40 加 34 行。计入包内改动后还无法断言项目净收益。两个历史回放均未导入项目自有脚本、依赖和自定义 FBX，未验证游戏运行时、外部模型或用户标注是否正确。Python 62/62 与仓库校验通过。
 
-- **P63**　[BoatAttack Water](https://github.com/Unity-Technologies/BoatAttack/blob/81f0cbf7f1a5eb937576948e3a4baffaa043f3b0/Assets/scenes/Testing/Water.unity)、[MRTK ElasticSystemExamples](https://github.com/microsoft/MixedRealityToolkit-Unity/blob/44805e6591e893dd1a3dda09a8a6ede69cb9cc36/Assets/MRTK/Examples/Experimental/Elastic/Scenes/ElasticSystemExamples.unity)、[RollingJump Stage2](https://github.com/seungin/RollingJump/blob/84725c247b3dfb039f5b813c661a2d3de8558a0a/Assets/Scenes/Stage2.unity) 分别记 A、B、C。独立原生作者可复用 NativeResume，接入作者可用 CheckedResume 和包内 API。要求以同一已保存的静态立方体为目标，对未知可信回调独立复核局部 Y 拉长 20%、底端固定、XZ、UV0、索引保持。失效书签才需要复核，脚本错误直接拒绝，用户变更不能被回退，正确结果一次性应用与撤销。每次编辑只允许运行一次回调。首版和每次修订用本机 UTC 时间，从首次读题标记至最后源码写入，不含调度、Unity 验收或等待反馈。每次失败反馈最多两轮。A 组修订完成后的实现用于 [ML-Agents GridWorld](https://github.com/Unity-Technologies/ml-agents/blob/92ff2c26fef7174b443115454fa1c6045d622bc2/Project/Assets/ML-Agents/Examples/GridWorld/Scenes/GridWorld.unity) 复验。P62 基线 701/701，A、B、C 分别回放 5、7、2 个历史快照，64、582、15 对均通过原生与接入版续改检查。
+- **P63**　[BoatAttack Water](https://github.com/Unity-Technologies/BoatAttack/blob/81f0cbf7f1a5eb937576948e3a4baffaa043f3b0/Assets/scenes/Testing/Water.unity)、[MRTK ElasticSystemExamples](https://github.com/microsoft/MixedRealityToolkit-Unity/blob/44805e6591e893dd1a3dda09a8a6ede69cb9cc36/Assets/MRTK/Examples/Experimental/Elastic/Scenes/ElasticSystemExamples.unity)、[RollingJump Stage2](https://github.com/seungin/RollingJump/blob/84725c247b3dfb039f5b813c661a2d3de8558a0a/Assets/Scenes/Stage2.unity) 分别记 A、B、C。独立原生作者可复用 NativeResume，接入作者可用 CheckedResume 和包内 API。要求以同一已保存的静态立方体为目标，对未知可信回调独立复核局部 Y 拉长 20%、底端固定、XZ、UV0、索引保持。失效书签才需要复核，脚本错误直接拒绝，用户变更不能被回退，正确结果一次性应用与撤销。每次编辑只允许运行一次回调。首版和每次修订用本机 UTC 时间，从首次读题标记至最后源码写入，不含调度、Unity 验收或等待反馈。每次失败反馈最多两轮。A 组通过首轮验收的原需求实现用于 [ML-Agents GridWorld](https://github.com/Unity-Technologies/ml-agents/blob/92ff2c26fef7174b443115454fa1c6045d622bc2/Project/Assets/ML-Agents/Examples/GridWorld/Scenes/GridWorld.unity) 复验。P62 基线 701/701，A、B、C 分别回放 5、7、2 个历史快照，64、582、15 对均通过原生与接入版续改检查。
 
 - **P64**　首版读题至交付秒数，按原生 / 接入，A 37.406 / 15.520，B 36.661 / 16.444，C 35.122 / 15.987。各自实测 10 个用例，三组各 30/30，返工均 0 轮。每个项目均一次准备前失效返回 review、一次应用前失效拒绝、六种脚本错误直接拒绝、两次安全写入并单步撤销。三组各 3 个 review，未让人实际处理。单用例运行中位数 1.57 / 2.91 ms，包含捕获、准备和首次应用，不含场景加载和判分。两组共享的 Unity 启动和运行分别为 9.13、9.95、8.02 秒。题面相同，作者未按场景单独设计。保留 [A 组原生](tools/fixtures/NativeField.cs)、[A 组接入](tools/fixtures/CheckedField.cs) 和[判分器](tools/fixtures/FieldTrial.cs) 用于复验，B、C 临时答案仅保留测量数据。
 
@@ -258,7 +267,9 @@ Every milestone should include, where applicable:
 
 - **P68**　P65 联动需求原接入用时更长，且四仓库都有能复验的目标。新增单目标重载，沿用原来的网格提交和现场核验。默认、批处理均不改盒体。显式申请时，缺失、停用、触发器、复合基本形状或自定义尺寸与偏移在回调前拒绝，退化体积拒绝发票据。37/37 脚本 EditMode 通过，包含顶面固定、联合撤销重做、晚到形状变化与单次消费，未增加 MCP 工具。
 
-- **P69**　三位独立作者从相应 A 首版改 GridWorld 的 sW，不看判分器。沿 X 增长 25% 固定低端并联动碰撞盒。顺序按原生 / P67 接口 / P68 接口，读题到交付 25.994 / 38.227 / 18.036 秒，首次 12 / 13 / 12 项通过（各 14 项）。准备后人工注入替换物理材质引用，三者都未拦截。只改接触偏移时原生和新接入也误放行。指的是未按要求拒绝网格写入。三者均一次返工，反馈到交付另计 7.114 / 7.871 / 8.713 秒，修复后 42/42。客户端修复新增/删除 3/0、2/0、12/1 行。包内针对这两例先复现 0/2，再将材质引用和接触偏移纳入现场核验，保留原持久书签格式。712/712 EditMode。两接入脚本改回各自首版，原生保留修复，复跑仍为 42/42。没有测试原地修改材质内容。
+- **P69**　三位独立作者从相应 A 首版改 GridWorld 的 sW，不看判分器。沿 X 增长 25% 固定低端并联动碰撞盒。顺序按原生 / P67 接口 / P68 接口，读题到交付 25.994 / 38.227 / 18.036 秒，首次 12 / 13 / 12 项通过（各 14 项）。判分器在准备后替换物理材质引用，三者都未拦截。只改接触偏移时原生和新接入也误放行。指的是未按要求拒绝网格写入。三者均一次返工，反馈到交付另计 7.114 / 7.871 / 8.713 秒，修复后 42/42。客户端修复新增/删除 3/0、2/0、12/1 行。包内针对这两例先复现 0/2，再将材质引用和接触偏移纳入现场核验，保留原持久书签格式。712/712 EditMode。两接入脚本改回各自首版，原生保留修复，复跑仍为 42/42。没有测试原地修改材质内容。
+
+- **P70**　按 P68 筛选条件在四个最新快照复用同一 X 向加长任务，共 36 个目标。修复后的原生、两个未修订的接入脚本共 108/108 次编辑通过，均读回网格、碰撞体、单次撤销与重做。再分别注入迟到的物理材质替换和接触偏移变化，216/216 次正确拒绝并保留用户状态。D 已纳入调试，复跑包含原 sW。只是 36 个内建网格实例，不能当作 324 个独立任务。P68–P69 生产代码合计 +47/−9 行，不计空行和整行 // 注释。实现和维护耗时未摊销。Unity 2022.3.62f3 的 EditMode 712/712、两个进程保存恢复及 GLB 读回、D 的 --field-scene 20/20 均通过。P65、P69 的临时作者答案和外部场景不入库，常规测试保留关键行为。
 
 ## Delivery history
 
