@@ -10,6 +10,7 @@ import subprocess
 import time
 
 from test_unity import ROOT, prepare
+from scenereplay_sdk import SceneReplay
 
 BOOT = """
 using System.IO;
@@ -371,7 +372,19 @@ async def check_character(project, call, imported):
 
 async def check_turntable(project, call):
     """Round-trip a sampled multi-ring profile through a preview and native ticket."""
-    source = await call("agent", json='{"mode":"reconstruct","review":true}')
+    async def invoke(name, args):
+        return await call(name.removeprefix("scenereplay_"), **args)
+
+    sdk = SceneReplay(invoke)
+    semantic = await sdk.agent("semantics")
+    if not semantic["asset"] or not semantic["parts"]:
+        raise RuntimeError("FBX region scan failed")
+    source = await sdk.agent("reconstruct", review=True)
+    reference = await sdk.capture()
+    audit = await sdk.agent("budget", action="audit")
+    rows = [item async for item in sdk.inventory(limit=2)]
+    if not rows or audit["metrics"]["triangles"] != sum(row["triangles"] for row in rows):
+        raise RuntimeError("Inventory and rendering budget disagree")
     (part,) = [p for p in source["analysis"]["parts"] if p.get("binding") == "radialSamples"]
     if min(source["recoveryViews"]) < 0.999 or part["triangles"] / source["analysis"]["meshTriangles"] < 0.88:
         raise RuntimeError("Turntable reconstruction lost source coverage")
@@ -398,6 +411,20 @@ async def check_turntable(project, call):
     for label, data in (("before", source), ("after", result)):
         (project / f"turntable-{label}.png").write_bytes(base64.b64decode(data["review"]["imageBase64"], validate=True))
     print("Turntable", len(before), "rings", part["radius"], result["route"]["actual"], result["editViews"], flush=True)
+
+    plan = await sdk.start_fit(reference, scope="geometry", minIoU=0.91, maxTrials=3, passes=6)
+    for _ in range(3):
+        if plan["done"]:
+            break
+        plan = await sdk.advance(plan["job"])
+    if (not plan["ready"] or plan["selected"]["strategy"] != "geometry" or await profile() != after):
+        raise RuntimeError(f"Visual planning failed: {plan.get('attempts')}")
+    applied = await sdk.apply(plan)
+    verified = await sdk.compare(reference)
+    if (not applied["changed"] or await profile() == after or verified["minIoU"] < 0.91
+            or abs(verified["score"] - plan["after"]["score"]) > 0.002 or verified["score"] <= plan["before"]["score"]):
+        raise RuntimeError("SDK fit failed on the live FBX")
+    print("SDK fit", len(rows), "nodes", plan["before"]["score"], "->", verified["score"], flush=True)
 
 
 async def check_equipment(project, call):
