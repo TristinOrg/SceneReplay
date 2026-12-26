@@ -163,10 +163,19 @@ namespace SceneReplay.Unity.Editor
                 return UnityCharacterAgent.Run(selection,request);
             }
             if ((string)request["mode"]=="batch") return UnityModelBatch.Run(Selection.gameObjects,request);
-            if ((string)request["mode"]=="apply") return UnityAgentPreview.Apply(selection,request);
+            // Response formatting is never part of a recipe or ticketed edit.
+            bool compact=false;
+            if ((string)request["mode"] is "preview" or "apply" && request["compact"]!=null)
+            {
+                if (request["compact"].Type!=JTokenType.Boolean)
+                    throw new ArgumentException("Expected a boolean compact option.");
+                compact=(bool)request["compact"];
+                request.Remove("compact");
+            }
+            if ((string)request["mode"]=="apply") return UnityAgentPreview.Apply(selection,request,compact);
             request=UnityModelRecipe.Expand(request);
             UnityEditConversation.Resolve(selection,request);
-            if ((string)request["mode"]=="preview") return UnityAgentPreview.Preview(selection,request);
+            if ((string)request["mode"]=="preview") return UnityAgentPreview.Preview(selection,request,compact);
             return Execute(selection,request,false);
         }
 

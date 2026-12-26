@@ -284,6 +284,24 @@ async def exercise(project, env, server):
                 goal["mode"] = "preview"
                 goal["checks"] = [{"role": "furniture.seat", "axis": "x", "length": 0.598},
                                   {"role": "furniture.back", "axis": "x", "length": 0.5382}]
+                # Run the same FBX request without image payloads in both response formats.
+                # Reverse the second pair to share warm-up cost. Timings include MCP round trips.
+                widths, elapsed = {}, {False: 0.0, True: 0.0}
+                for compact in (False, True, True, False):
+                    start = time.perf_counter()
+                    data = await call("agent", json=json.dumps(dict(goal, review=False, compact=compact)))
+                    elapsed[compact] += time.perf_counter() - start
+                    widths[compact] = len(json.dumps(data, ensure_ascii=False, separators=(",", ":")).encode("utf-8"))
+                    if compact:
+                        if ("analysis" in data or "after" in data or data["changes"] != full["changes"]
+                                or data["validation"] != full["validation"] or not data["ticket"] or data["applied"]):
+                            raise RuntimeError("Compact preview lost the measured edit")
+                    else:
+                        full = data
+                if widths[True] >= widths[False]:
+                    raise RuntimeError("Compact chair response did not reduce client context")
+                print("Chair preview UTF-8 bytes", widths, "mean milliseconds",
+                      {k: round(v * 500, 2) for k, v in elapsed.items()}, flush=True)
                 preview = await call("agent", json=json.dumps(goal))
                 if preview["applied"] or not preview["validation"]["passed"] or not preview["changes"]:
                     raise RuntimeError(str(preview["validation"]))

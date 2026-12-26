@@ -237,6 +237,8 @@ async def fit(sdk, reference):
 
 ## 试改、回读与撤销
 
+使用 `mode=preview` 或 `mode=apply` 时，可分别传入顶层布尔参数 `compact: true`。精简响应保留变化项、验收结果、失败诊断和请求的截图，省略全量 analysis 与 after。需要完整清单时使用默认响应。此选项不进入配方，不会续期票据。
+
 对选中的合并椅子 FBX，先向 `scenereplay_agent` 发送一条完整预览。下面均为参数 `json` 的字符串内容。
 
 ```json

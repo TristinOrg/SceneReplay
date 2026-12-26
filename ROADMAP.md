@@ -30,9 +30,9 @@
 
 ## Current work
 
-**跨模型装配配方已验证。**
+**精简响应已通过真实 MCP 实测。**
 
-- **下一步**　比较 MCP 实际预览和应用的响应体积与调用次数。
+- **下一步**　在全新 Unity 项目和独立资产上冻结任务复验，记录全部拒绝、误改和时间。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -87,6 +87,8 @@ Every milestone should include, where applicable:
 - **P45**　复用 UnityResultChecks，在 visualLoop 每次尝试后核对实测尺寸和保护部件，只复放连续且满足约束的最佳步骤。在已有试改事务内恢复，留出视角不参与搜索。五项专项测试覆盖约束、回放偏差和拒绝，完整 EditMode 通过。几何 checks 限已绑定模型，标定轮廓不能证明材质或遮挡背后的几何。
 
 - **P46**　原有 assemble 新增唯一角色选择，优先复用已有显式角色标注。使用同一份双连接配方，迁移到另一套层级，保存 Prefab、重新实例化、替换驱动件后重新连接并一次撤销。缺失、重复或预览后变动的角色均拒绝。以上是结构夹具，未验证无标注工业装配体。
+
+- **P47**　为已有 preview 和 apply 提供可选的 `compact:true`，保留默认格式、差异、验收与失败原因。真实合并椅子 FBX 相同请求，无图、正反顺序各一对，客户端 UTF-8 JSON 从 5,643 降至 1,802 字节（少 68.1%），每次一次调用、无人介入。均值 590/553 ms，只各两次，不据此推断速度。EditMode 合成椅子预览加应用共两次调用，从 9,023 减至 2,969 字节。测试覆盖保护失败、轮廓失败、过期与单次票据。字节数不等同于模型 token。
 
 ## Delivery history
 
