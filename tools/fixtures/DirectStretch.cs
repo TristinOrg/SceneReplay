@@ -1,7 +1,6 @@
 #if UNITY_EDITOR
 using UnityEditor;
 using UnityEngine;
-using UnityEngine.Rendering;
 
 public static class DirectStretch
 {
@@ -74,10 +73,23 @@ public static class DirectStretch
             copy.name = source.name + " (Stretched)";
             copy.vertices = vertices;
             copy.RecalculateBounds();
-            copy.RecalculateNormals();
-            if (copy.HasVertexAttribute(VertexAttribute.TexCoord0) &&
-                copy.GetVertexAttributeDimension(VertexAttribute.TexCoord0) >= 2)
-                copy.RecalculateTangents();
+            // The deformation has a constant, positive Jacobian. Transport authored
+            // shading across the stretch, including seams and degenerate UV charts.
+            var normals = source.normals;
+            var tangents = source.tangents;
+            for (int i = 0; i < normals.Length; ++i)
+            {
+                var n = normals[i];
+                normals[i] = new Vector3(n.x, n.y / factor, n.z).normalized;
+            }
+            for (int i = 0; i < tangents.Length; ++i)
+            {
+                var t = tangents[i];
+                var d = new Vector3(t.x, t.y * factor, t.z).normalized;
+                tangents[i] = new Vector4(d.x, d.y, d.z, t.w);
+            }
+            if (normals.Length > 0) copy.normals = normals;
+            if (tangents.Length > 0) copy.tangents = tangents;
 
             Undo.SetCurrentGroupName(ActionName);
             Undo.RegisterCreatedObjectUndo(copy, ActionName);
