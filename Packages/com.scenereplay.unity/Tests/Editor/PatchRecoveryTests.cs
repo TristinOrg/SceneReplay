@@ -69,6 +69,36 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void DiscoveryReturnsAReproducibleRecipeAndLeavesSelectionAlone()
+        {
+            var stamp=UnitySelectionStamp.Capture(root);
+            var report=UnityPatchRecovery.Run(root,new JObject { ["action"]="discover" });
+            Assert.IsTrue((bool)report["available"]);
+            Assert.LessOrEqual((int)report["attempts"],144);
+            var recipe=(JObject)report["patch"]["recipe"];
+            var info=UnityPatchRecovery.Run(root,JObject.Parse(recipe.ToString()));
+            Assert.IsTrue((bool)info["withinTolerance"]);
+            Assert.AreEqual((int)report["patch"]["samples"],(int)info["samples"]);
+            Assert.AreEqual(stamp,UnitySelectionStamp.Capture(root));
+            recipe["action"]="preview";
+            recipe["controls"]=new JArray(new JObject { ["at"]=new JArray(1,1),["offset"]=0.01 });
+            var trial=UnityPatchRecovery.Run(root,recipe);
+            UnityEditPreview.Apply(root,(string)trial["ticket"]);
+            Assert.AreNotSame(mesh,filter.sharedMesh);
+            Undo.PerformUndo();
+            Assert.AreEqual(stamp,UnitySelectionStamp.Capture(root));
+        }
+
+        [Test]
+        public void DiscoveryNeverRelaxesTheTolerance()
+        {
+            var report=UnityPatchRecovery.Run(root,new JObject { ["action"]="discover",["tolerance"]=0 });
+            Assert.IsFalse((bool)report["available"]);
+            Assert.AreEqual(0,(int)report["qualified"]);
+            Assert.IsNull(report["ticket"]);
+        }
+
+        [Test]
         public void PromotesToCubicOnlyWhenNeeded()
         {
             mesh.vertices=mesh.vertices.Select(v=>v+Vector3.forward*(0.3f*v.x*v.x*v.x)).ToArray();

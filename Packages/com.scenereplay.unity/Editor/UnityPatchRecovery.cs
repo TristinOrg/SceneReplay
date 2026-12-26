@@ -22,30 +22,72 @@ namespace SceneReplay.Unity.Editor
             internal Vector3 World(float u,float v,float z)=>Origin+U*(Width*u)+V*(Height*v)+N*z;
         }
 
-        private static Chart Select(Surface surface,JObject request)
+        private sealed class Domain
+        {
+            internal readonly UnityMeshRegions.Region Part;
+            internal readonly Vector3[] normals,centers;
+            internal readonly List<int>[] adjacency;
+            internal readonly Dictionary<(int,int),List<int>> edges;
+
+            internal Domain(Surface surface,JObject request)
+            {
+                var points=surface.Points;
+                var parts=surface.Scan.Parts;
+                var part=request["region"]==null ? parts.OrderByDescending(p=>p.Faces.Count).First() :
+                    parts.FirstOrDefault(p=>p.Id==(string)request["region"]);
+                if (part==null) throw new ArgumentException("shape.patch.region: choose an existing region.");
+                Part=part;
+                var faces=part.Faces;
+                if (faces.Count>100000) throw new ArgumentException("shape.patch.limit: choose a smaller region.");
+                normals=new Vector3[faces.Count];
+                centers=new Vector3[faces.Count];
+                for (int i=0;i<faces.Count;i++)
+                {
+                    var (_,a,b,c)=faces[i];
+                    centers[i]=(points[a]+points[b]+points[c])/3;
+                    var n=Vector3.Cross(points[b]-points[a],points[c]-points[a]);
+                    normals[i]=n/n.magnitude;
+                }
+                edges=new Dictionary<(int,int),List<int>>();
+                adjacency=new List<int>[faces.Count];
+                for (int i=0;i<faces.Count;i++)
+                {
+                    var (_,a,b,c)=faces[i];
+                    void Edge(int left,int right)
+                    {
+                        int l=surface.Representative[left],r=surface.Representative[right];
+                        var key=l<r?(l,r):(r,l);
+                        if (!edges.TryGetValue(key,out var uses)) edges[key]=uses=new List<int>(2);
+                        uses.Add(i);
+                    }
+                    Edge(a,b); Edge(b,c); Edge(c,a);
+                    adjacency[i]=new List<int>(3);
+                }
+                foreach (var list in edges.Values)
+                {
+                    if (list.Count!=2) continue;
+                    adjacency[list[0]].Add(list[1]); adjacency[list[1]].Add(list[0]);
+                }
+            }
+        }
+
+        private static Chart Select(Surface surface,JObject request,Domain domain)
         {
             var points=surface.Points;
-            var parts=surface.Scan.Parts;
-            var part=request["region"]==null ? parts.OrderByDescending(p=>p.Faces.Count).First() :
-                parts.FirstOrDefault(p=>p.Id==(string)request["region"]);
-            if (part==null) throw new ArgumentException("shape.patch.region: choose an existing region.");
-            var seed=request["seed"]==null?part.Box.center:Vector(request["seed"]);
+            var seed=request["seed"]==null?domain.Part.Box.center:Vector(request["seed"]);
             float radius=request["radius"]==null?float.PositiveInfinity:Number(request["radius"],0.000001f,1000000);
             var normal=request["normal"]==null ? Vector3.zero : Vector(request["normal"]).normalized;
             if (request["normal"]!=null && normal==Vector3.zero)
                 throw new ArgumentException("shape.patch.normal: choose a nonzero local direction.");
-            var faces=part.Faces;
-            if (faces.Count>100000) throw new ArgumentException("shape.patch.limit: choose a smaller region.");
-            var normals=new Vector3[faces.Count];
-            var centers=new Vector3[faces.Count];
+            var faces=domain.Part.Faces;
+            var normals=domain.normals;
+            var centers=domain.centers;
+            var adjacency=domain.adjacency;
+            var edges=domain.edges;
             float closest=float.PositiveInfinity;
             int start=-1;
             for (int i=0;i<faces.Count;i++)
             {
-                var (_,a,b,c)=faces[i];
-                centers[i]=(points[a]+points[b]+points[c])/3;
-                var n=Vector3.Cross(points[b]-points[a],points[c]-points[a]);
-                normals[i]=n/n.magnitude;
                 if (normal!=Vector3.zero && Vector3.Dot(normals[i],normal)<0.35f) continue;
                 float d=(seed-centers[i]).sqrMagnitude;
                 if (d<closest) { closest=d; start=i; }
@@ -55,26 +97,6 @@ namespace SceneReplay.Unity.Editor
             var chart=new Chart { Origin=centers[start],N=normal };
             chart.U=Vector3.Cross(Mathf.Abs(normal.y)<0.95f?Vector3.up:Vector3.forward,normal).normalized;
             chart.V=Vector3.Cross(normal,chart.U);
-            var edges=new Dictionary<(int,int),List<int>>();
-            var adjacency=new List<int>[faces.Count];
-            for (int i=0;i<faces.Count;i++)
-            {
-                var (_,a,b,c)=faces[i];
-                void Edge(int left,int right)
-                {
-                    int l=surface.Representative[left],r=surface.Representative[right];
-                    var key=l<r?(l,r):(r,l);
-                    if (!edges.TryGetValue(key,out var uses)) edges[key]=uses=new List<int>(2);
-                    uses.Add(i);
-                }
-                Edge(a,b); Edge(b,c); Edge(c,a);
-                adjacency[i]=new List<int>(3);
-            }
-            foreach (var list in edges.Values)
-            {
-                if (list.Count!=2) continue;
-                adjacency[list[0]].Add(list[1]); adjacency[list[1]].Add(list[0]);
-            }
             var selected=new HashSet<int>{start};
             var todo=new Queue<int>();
             todo.Enqueue(start);
@@ -196,8 +218,67 @@ namespace SceneReplay.Unity.Editor
             return fit;
         }
 
+        // Test a bounded set of local tangent charts. A failed probe never relaxes the error limit.
+        private static JObject Discover(GameObject root,JObject request)
+        {
+            Fields(request,"action","focus","region","tolerance");
+            if (request["tolerance"]!=null) Number(request["tolerance"],0,1e6f);
+            var surface=new Surface(root,request["focus"]);
+            var domain=new Domain(surface,request);
+            int count=domain.centers.Length;
+            float span=domain.Part.Box.size.magnitude;
+            int tried=0,passed=0;
+            JObject best=null;
+            // Use spatially separated face centers in descending order of normal agreement.
+            float Agreement(int i)
+            {
+                var adjacent=domain.adjacency[i];
+                if (adjacent.Count<3) return -1;
+                float dot=1;
+                foreach (int j in adjacent) dot=Mathf.Min(dot,Vector3.Dot(domain.normals[i],domain.normals[j]));
+                return dot;
+            }
+            int budget=Math.Min(36,Math.Max(2,300000/count));
+            var fractions=count<=512?new[]{1.1f,0.35f,0.20f,0.1f}:new[]{0.155f,0.090f,0.057f,0.037f};
+            var seeds=new List<Vector3>();
+            foreach (var index in Enumerable.Range(0,count).OrderByDescending(Agreement))
+            {
+                var seed=domain.centers[index];
+                if (seeds.Any(p=>(p-seed).sqrMagnitude<span*span*0.0025f)) continue;
+                seeds.Add(seed);
+                foreach (var fraction in fractions)
+                {
+                    float radius=fraction*span;
+                    Vector3 n=Vector3.zero;
+                    for (int i=0;i<count;i++)
+                        if ((domain.centers[i]-seed).sqrMagnitude<=radius*radius &&
+                            Vector3.Dot(domain.normals[index],domain.normals[i])>=0.5f) n+=domain.normals[i];
+                    var recipe=new JObject { ["action"]="inspect",["focus"]=surface.Target.Focus,["region"]=domain.Part.Id,
+                        ["seed"]=UnityMeshRegions.Vec(seed),["normal"]=UnityMeshRegions.Vec(n.normalized),["radius"]=radius };
+                    if (request["tolerance"]!=null) recipe["tolerance"]=request["tolerance"];
+                    tried++;
+                    JObject fit;
+                    try { fit=FitChart(surface,recipe,true,domain); }
+                    catch (ArgumentException ex) when (ex.Message.StartsWith("shape.patch.",StringComparison.Ordinal)) { continue; }
+                    if (!(bool)fit["withinTolerance"]) continue;
+                    passed++;
+                    int Interior(JToken result)=>(int)result["samples"]-(int)result["pinned"];
+                    if (best!=null && (Interior(best)>Interior(fit) ||
+                        Interior(best)==Interior(fit) && (double)best["rms"]<=(double)fit["rms"])) continue;
+                    best=fit;
+                    best["recipe"]=recipe;
+                }
+                if (seeds.Count>=budget) break;
+            }
+            var result=new JObject { ["available"]=best!=null,["attempts"]=tried,["qualified"]=passed };
+            if (best!=null) result["patch"]=best;
+            else result["reason"]="No sampled chart met the error limit.";
+            return result;
+        }
+
         public static JObject Run(GameObject root,JObject request)
         {
+            if ((string)request?["action"]=="discover") return Discover(root,request);
             bool inspect=(string)request?["action"]=="inspect";
             if (!inspect) UnityEditPreview.Clear();
             if (inspect) Fields(request,"action","focus","region","seed","normal","radius","tolerance");
@@ -205,7 +286,12 @@ namespace SceneReplay.Unity.Editor
             if (!inspect && (string)request["action"]!="preview")
                 throw new ArgumentException("shape.patch.action: use inspect or preview.");
             var surface=new Surface(root,request["focus"]);
-            var chart=Select(surface,request);
+            return FitChart(surface,request,inspect,new Domain(surface,request));
+        }
+
+        private static JObject FitChart(Surface surface,JObject request,bool inspect,Domain domain)
+        {
+            var chart=Select(surface,request,domain);
             float span=Mathf.Max(chart.Width,chart.Height);
             float tolerance=request["tolerance"]==null ? span*0.02f : Number(request["tolerance"],0,span);
             var fit=Reconstruct(chart,surface.Points,2);
