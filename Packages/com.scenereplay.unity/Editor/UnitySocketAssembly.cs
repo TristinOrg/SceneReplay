@@ -28,11 +28,26 @@ namespace SceneReplay.Unity.Editor
             if (request["links"] is not JArray links || links.Count is <1 or >64)
                 throw new ArgumentException("shape.socket.links: supply 1 to 64 attachments.");
             var model=root.GetComponent<UnityShapeModel>();
+            // Sockets may be empty transforms. Use explicit bindings only, never name heuristics.
+            var roles=model==null ? new Dictionary<Transform,string>() : model.EnumerateSemantics()
+                .Where(p=>p.Key.IsChildOf(root.transform) && !string.IsNullOrEmpty(p.Value.RoleOverride))
+                .ToDictionary(p=>p.Key,p=>p.Value.RoleOverride);
+            var matches=roles.ToLookup(p=>p.Value,p=>p.Key,StringComparer.Ordinal);
             Transform Find(JToken token)
             {
-                if (token?.Type!=JTokenType.String) throw new ArgumentException("shape.socket.id: supply transform IDs.");
-                return UnityModelEdit.Resolve(root,model,(string)token);
+                if (token?.Type==JTokenType.String) return UnityModelEdit.Resolve(root,model,(string)token);
+                if (token is not JObject selector || selector.Count!=1 || selector["role"]?.Type!=JTokenType.String ||
+                    ((string)selector["role"]).Length is <1 or >80)
+                    throw new ArgumentException("shape.socket.id: supply a transform ID or a role selector.");
+                string role=(string)selector["role"];
+                var candidates=matches[role];
+                if (candidates.Count()!=1)
+                    throw new ArgumentException($"shape.socket.role: expected one explicit '{role}', found {candidates.Count()}.");
+                return candidates.Single();
             }
+            bool Unique(Transform t)=>roles.TryGetValue(t,out var role) && matches[role].Count()==1;
+            string Id(JToken token,Transform t)=>token.Type==JTokenType.String ? (string)token : "unity:"+t.GetInstanceID();
+            var portable=new JArray();
             var plan=new List<Link>();
             var changes=new JArray();
             foreach (var link in links.OfType<JObject>())
@@ -61,7 +76,13 @@ namespace SceneReplay.Unity.Editor
                 step.Rotation=rotation*part.rotation;
                 float distance=Vector3.Distance(step.Position,part.position);
                 if (!(distance<=limit)) throw new ArgumentException("shape.socket.travel: correction exceeds maxDistance.");
-                changes.Add(new JObject { ["moving"]=link["moving"],["socket"]=link["socket"],
+                if (Unique(part) && Unique(plug) && Unique(socket))
+                    portable.Add(new JObject {
+                        ["moving"]=new JObject { ["role"]=roles[part] },
+                        ["plug"]=new JObject { ["role"]=roles[plug] },
+                        ["socket"]=new JObject { ["role"]=roles[socket] },
+                        ["gap"]=step.Gap, ["twist"]=step.Twist });
+                changes.Add(new JObject { ["moving"]=Id(link["moving"],part),["socket"]=Id(link["socket"],socket),
                     ["from"]=UnityMeshRegions.Vec(part.position),["to"]=UnityMeshRegions.Vec(step.Position),
                     ["rotation"]=UnityMeshRegions.Vec(step.Rotation.eulerAngles),["distance"]=distance });
                 plan.Add(step);
@@ -69,7 +90,7 @@ namespace SceneReplay.Unity.Editor
             if (plan.Count!=links.Count) throw new ArgumentException("shape.socket.links: expected objects.");
             UnitySceneFleet.RequireStatic(root,plan.Select(p=>p.Part));
             var stamp=UnitySelectionStamp.Capture(root);
-            return JObject.Parse(UnityEditPreview.Stage(root,changes,plan.Count,()=>
+            var preview=JObject.Parse(UnityEditPreview.Stage(root,changes,plan.Count,()=>
             {
                 UnityModelEdit.RequireScene(root);
                 UnitySceneFleet.RequireStatic(root,plan.Select(p=>p.Part));
@@ -89,6 +110,9 @@ namespace SceneReplay.Unity.Editor
                 });
                 return plan.Count;
             }));
+            if (portable.Count==links.Count)
+                preview["recipe"]=new JObject { ["mode"]="assemble",["links"]=portable,["maxDistance"]=limit };
+            return preview;
         }
     }
 }

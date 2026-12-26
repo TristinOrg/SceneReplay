@@ -140,6 +140,14 @@ async def preview_assembly(sdk, reference):
 - 布局要求 2–128 个互不嵌套的独立静态目标。装配按先后顺序执行最多 64 个连接，`plug` 属于 `moving`，间距沿插座前向，扭角以度计。移动受 `maxDistance` 限制，仍需单独检查碰撞。
 - 预算的 `draws` 是剔除、LOD、批处理和着色器多遍处理前的估算值。`uniqueBytes` 只统计范围内的独立顶点和索引缓冲。查看 `passed`、`failures` 和 `potentialBytes`。只有来源兼容、材质一致且缓冲逐字节相同的合格网格才会共享，应用后再审计一次。
 
+在已绑定的静态模型上，可以用 [scene-annotate](LiveModelEditing.md) 给部件、插头和插座指定唯一角色。以下请求先预览，再通过 `scenereplay_apply` 提交。
+
+```json
+{"mode":"assemble","links":[{"moving":{"role":"drive.body"},"plug":{"role":"drive.plug"},"socket":{"role":"unit.mount"}}]}
+```
+
+显式角色均唯一时，响应中的 `recipe` 是完整的 assemble 请求。换到另一套标注好的装配体后，将它直接传入 agent 重新预览。它不含旧节点 ID，也不属于 batch 用的编辑配方。缺少或重名的角色会阻止预览。
+
 ### 接入其他 AI 客户端
 
 仓库中的 [Python SDK](../../tools/scenereplay_sdk.py) 不依赖特定 MCP 客户端。传入异步调用函数 `call(tool_name, arguments)`，返回 MCP CallToolResult 或解析后的 JSON。下例在同一已连接的会话里运行，`reference` 可用 `await sdk.capture()` 预先从目标模型采集。

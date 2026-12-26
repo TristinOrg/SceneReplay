@@ -30,9 +30,9 @@
 
 ## Current work
 
-**纠错同时验收几何和独立视角。**
+**跨模型装配配方已验证。**
 
-- **下一步**　验证同一份装配意图在换件、保存和重开后的行为。
+- **下一步**　比较 MCP 实际预览和应用的响应体积与调用次数。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -85,6 +85,8 @@ Every milestone should include, where applicable:
   在 [FBX 基准](tools/benchmark_fbx.py) 使用 `--anchored-spans`，另为 [Factory Kit](https://kenney.nl/assets/factory-kit) 的 `conveyor-long-part-middle.fbx=x` 和 [Space Kit](https://kenney.nl/assets/space-kit) 的 `monorail_trackStraight.fbx=z`、`corridor.fbx=z`、`corridor_wall.fbx=z` 各传一次 `--module-axis`。另测 conveyor、conveyor-long、conveyor-long-sides、conveyor-long-part-end、pipe-large-long、conveyor-bars-fence、barrels_rail、corridor_window、monorail_trackSupport、pipe_straight。工厂集属于历史回归。
 
 - **P45**　复用 UnityResultChecks，在 visualLoop 每次尝试后核对实测尺寸和保护部件，只复放连续且满足约束的最佳步骤。在已有试改事务内恢复，留出视角不参与搜索。五项专项测试覆盖约束、回放偏差和拒绝，完整 EditMode 通过。几何 checks 限已绑定模型，标定轮廓不能证明材质或遮挡背后的几何。
+
+- **P46**　原有 assemble 新增唯一角色选择，优先复用已有显式角色标注。使用同一份双连接配方，迁移到另一套层级，保存 Prefab、重新实例化、替换驱动件后重新连接并一次撤销。缺失、重复或预览后变动的角色均拒绝。以上是结构夹具，未验证无标注工业装配体。
 
 ## Delivery history
 
