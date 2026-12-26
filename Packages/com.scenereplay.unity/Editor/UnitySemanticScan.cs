@@ -19,6 +19,7 @@ namespace SceneReplay.Unity.Editor
         private sealed class Item
         {
             internal Bounds Box;
+            internal bool Excluded;
             internal string Id;
             internal readonly JObject Row=new();
             private readonly Dictionary<string,Evidence> roles=new();
@@ -87,6 +88,14 @@ namespace SceneReplay.Unity.Editor
             row["slots"]=new JArray(p.Faces.Select(f=>f.slot).Distinct().OrderBy(i=>i));
             row["center"]=UnityMeshRegions.Vec(box.center);
             row["size"]=UnityMeshRegions.Vec(box.size);
+            if (p.Degenerate)
+            {
+                item.Excluded=true;
+                row["route"]="original";
+                row["residualId"]=prefix+".raw";
+                row["reason"]=p.Evidence;
+                return item;
+            }
             item.Add(p.Role,p.Score,p.Evidence);
             // A merged parent name is weak evidence and cannot override a well-supported structural role.
             float prior=name.Evidence=="override"?1:scan.Parts.Count>1?0.27f:0.7f;
@@ -172,7 +181,7 @@ namespace SceneReplay.Unity.Editor
                 {
                     for (int slot=0;slot<mesh.subMeshCount;slot++) triangles+=mesh.GetIndexCount(slot)/3;
                     if (triangles>600000) throw new ArgumentException("shape.semantics.limit: narrow by mesh focus.");
-                    try { scan=new UnityMeshRegions(filter); }
+                    try { scan=new UnityMeshRegions(filter,retainDegenerate:true); }
                     catch (ArgumentException ex) { error=ex.Message; }
                 }
                 if (scan==null)
@@ -202,7 +211,7 @@ namespace SceneReplay.Unity.Editor
                 }
             }
             if (!found) throw new ArgumentException("shape.semantics.focus: no matching static mesh or region.");
-            Infer(rows);
+            Infer(rows.Where(r=>!r.Excluded).ToArray());
             var selected=rows.Skip(offset).Take(limit).Select(item=>item.Finish()).ToArray();
             return new JObject { ["mode"]="semantics",["asset"]=asset,["space"]="rootLocal",
                 ["total"]=rows.Count,["offset"]=offset,["truncated"]=offset+selected.Length<rows.Count,

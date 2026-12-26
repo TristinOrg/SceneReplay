@@ -275,7 +275,7 @@ public static class FbxBenchmark
                 if (parts.ContainsKey(id+".raw")) Count(id+".raw",filter.sharedMesh.triangles.Length/3);
                 else
                 {
-                    var scan = UnityMeshRegions.Inspect(t.gameObject,"unity:"+t.GetInstanceID());
+                    var scan = UnityMeshRegions.Inspect(t.gameObject,"unity:"+t.GetInstanceID(),retainDegenerate:true);
                     foreach (var region in scan["regions"])
                         Count(id+"."+(string)region["id"],(int)region["triangles"]);
                 }

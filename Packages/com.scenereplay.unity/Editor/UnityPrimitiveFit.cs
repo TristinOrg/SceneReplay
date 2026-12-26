@@ -130,6 +130,13 @@ namespace SceneReplay.Unity.Editor
             int rejected = 0, budget = 96;
             foreach (var part in scan.Parts)
             {
+                if (part.Degenerate)
+                {
+                    rows.Add(new JObject { ["id"]=part.Id,["role"]="unknown",["closed"]=false,
+                        ["accepted"]=false,["decision"]=part.Evidence });
+                    rejected++;
+                    continue;
+                }
                 var fit = Fit(scan, part, out bool closed);
                 bool ok = closed && fit != null && fit.Rms <= 0.035f && fit.Max <= 0.10f && fit.VolumeError <= 0.12f;
                 rows.Add(new JObject { ["id"] = part.Id, ["role"] = part.Role, ["closed"] = closed, ["accepted"] = ok,

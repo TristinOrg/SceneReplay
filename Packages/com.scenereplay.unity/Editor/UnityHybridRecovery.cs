@@ -91,7 +91,7 @@ namespace SceneReplay.Unity.Editor
                 // A procedural extrusion may remove the source loops needed for a feature edit.
                 if (retainFeatures) { Preserve("feature editing"); return; }
                 UnityMeshRegions scan;
-                try { scan = new UnityMeshRegions(filter.gameObject,"unity:" + filter.transform.GetInstanceID()); }
+                try { scan = new UnityMeshRegions(filter,retainDegenerate:true); }
                 catch (ArgumentException) { Preserve("unsupported topology"); return; }
                 var candidates = new ShapeNode("candidates","Candidates",ShapeTypes.Group);
                 var report = new JArray();
@@ -124,7 +124,7 @@ namespace SceneReplay.Unity.Editor
                     }
                     row["mode"] = "original";
                     row["target"] = entry.Id;
-                    row["reason"] = detailed ? "material or vertex attributes" : "fit or topology";
+                    row["reason"] = part.Degenerate ? part.Evidence : detailed ? "material or vertex attributes" : "fit or topology";
                     rows.Add(row);
                     foreach (var f in part.Faces)
                     {

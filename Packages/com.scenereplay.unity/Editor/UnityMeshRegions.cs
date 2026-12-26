@@ -14,6 +14,7 @@ namespace SceneReplay.Unity.Editor
         internal sealed class Region
         {
             internal string Id;
+            internal bool Degenerate;
             internal string Role = "unknown", Evidence = "insufficient";
             internal float Score, Curvature;
             internal Bounds Box;
@@ -41,7 +42,7 @@ namespace SceneReplay.Unity.Editor
         }
 
         // Read-only inspection of an imported asset must not instantiate its scripts in the scene.
-        internal UnityMeshRegions(MeshFilter filter,bool surfaces=false,bool segments=false,bool curvature=false)
+        internal UnityMeshRegions(MeshFilter filter,bool surfaces=false,bool segments=false,bool curvature=false,bool retainDegenerate=false)
         {
             Filter=filter;
             if (Filter == null || Filter.sharedMesh == null)
@@ -57,6 +58,7 @@ namespace SceneReplay.Unity.Editor
                 if (!float.IsFinite(Points[i].sqrMagnitude)) throw new ArgumentException("Nonfinite vertex.");
                 if (!welded.TryGetValue(Points[i], out ids[i])) welded.Add(Points[i], ids[i] = i);
             }
+            var invalid = new Region { Degenerate=true,Evidence="zero-area source triangles" };
             var faces = new List<(int slot, int a, int b, int c)>();
             var parents = new List<int>();
             var edges = new Dictionary<(int, int), (int first, int second)>();
@@ -73,14 +75,18 @@ namespace SceneReplay.Unity.Editor
             }
             for (int s = 0; s < Mesh.subMeshCount; s++)
             {
-                if (Mesh.GetTopology(s) != MeshTopology.Triangles || faces.Count + Mesh.GetIndexCount(s)/3 > 200000)
+                if (Mesh.GetTopology(s) != MeshTopology.Triangles || faces.Count + invalid.Faces.Count + Mesh.GetIndexCount(s)/3 > 200000)
                     throw new ArgumentException("shape.region.topology: expected at most 200k triangles.");
                 var indices = Mesh.GetTriangles(s);
                 for (int i = 0; i < indices.Length; i += 3)
                 {
                     int a = indices[i], b = indices[i+1], c = indices[i+2], f = faces.Count;
                     if (Vector3.Cross(Points[b]-Points[a], Points[c]-Points[a]).sqrMagnitude == 0)
-                        throw new ArgumentException("shape.region.degenerate: remove zero-area faces first.");
+                    {
+                        if (!retainDegenerate) throw new ArgumentException("shape.region.degenerate: remove zero-area faces first.");
+                        invalid.Faces.Add((s,a,b,c));
+                        continue;
+                    }
                     parents.Add(f);
                     faces.Add((s,a,b,c));
                     Join(ids[a], ids[b], f);
@@ -156,6 +162,8 @@ namespace SceneReplay.Unity.Editor
                 region.Faces.Add(faces[i]);
                 if (curvature) region.Curvature = Mathf.Max(region.Curvature,bend[i]/area[i]);
             }
+            if (Parts.Count==0 && invalid.Faces.Count>0)
+                throw new ArgumentException("shape.region.degenerate: no usable faces.");
             if (Parts.Count == 0) throw new ArgumentException("shape.region.empty: no faces.");
             foreach (var part in Parts)
             {
@@ -185,12 +193,24 @@ namespace SceneReplay.Unity.Editor
                 part.Score = 0.65f;
                 part.Evidence = "area-weighted local normal";
             }
+            // Keep the original indices and material slots. Invalid faces must never
+            // contribute edges, structural evidence or controls to a healthy region.
+            if (invalid.Faces.Count>0)
+            {
+                if (Parts.Count>=1024) throw new ArgumentException("shape.region.limit: over 1024 islands.");
+                invalid.Id="r"+Parts.Count;
+                invalid.Vertices=invalid.Faces.SelectMany(f=>new[]{f.a,f.b,f.c}).Distinct().ToArray();
+                invalid.Box=new Bounds(Points[invalid.Vertices[0]],Vector3.zero);
+                foreach (int i in invalid.Vertices) invalid.Box.Encapsulate(Points[i]);
+                Parts.Add(invalid);
+            }
         }
 
         /// <summary>Inspect islands without modifying the source mesh.</summary>
-        public static JObject Inspect(GameObject root, string focus = null, bool surfaces = false, bool segments = false, bool curvature = false)
+        public static JObject Inspect(GameObject root, string focus = null, bool surfaces = false, bool segments = false, bool curvature = false,
+            bool retainDegenerate = false)
         {
-            var scan = new UnityMeshRegions(root, focus, surfaces, segments, curvature);
+            var scan = new UnityMeshRegions(Resolve(root,focus),surfaces,segments,curvature,retainDegenerate);
             var rows = new JArray();
             foreach (var p in scan.Parts)
                 rows.Add(new JObject { ["id"] = p.Id, ["vertices"] = p.Vertices.Length, ["triangles"] = p.Faces.Count,
