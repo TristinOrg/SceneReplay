@@ -30,9 +30,9 @@
 
 ## Current work
 
-**六份独立首版都一次通过。接入脚本首写较快，运行较慢，未减少需要复核的决策。**
+**三项需求变更均一次通过。联动碰撞体时，接入脚本修改量和读题到交付时间反而更大。**
 
-- **下一步**　P65 在原实现上提出项目特定变更。A 沿 X 加长 10% 固定低端，B 沿 Z 居中减薄 20%，C 保持地板顶面不动向下加厚 20% 并联动匹配盒体。区分新需求修改和修复失败。
+- **下一步**　P66 将通过首轮验收的 A 组脚本固定用于其他场景，分别统计预览复核、应用失效和脚本拒绝。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -242,6 +242,8 @@ Every milestone should include, where applicable:
 - **P63**　[BoatAttack Water](https://github.com/Unity-Technologies/BoatAttack/blob/81f0cbf7f1a5eb937576948e3a4baffaa043f3b0/Assets/scenes/Testing/Water.unity)、[MRTK ElasticSystemExamples](https://github.com/microsoft/MixedRealityToolkit-Unity/blob/44805e6591e893dd1a3dda09a8a6ede69cb9cc36/Assets/MRTK/Examples/Experimental/Elastic/Scenes/ElasticSystemExamples.unity)、[RollingJump Stage2](https://github.com/seungin/RollingJump/blob/84725c247b3dfb039f5b813c661a2d3de8558a0a/Assets/Scenes/Stage2.unity) 分别记 A、B、C。独立原生作者可复用 NativeResume，接入作者可用 CheckedResume 和包内 API。要求以同一已保存的静态立方体为目标，对未知可信回调独立复核局部 Y 拉长 20%、底端固定、XZ、UV0、索引保持。失效书签才需要复核，脚本错误直接拒绝，用户变更不能被回退，正确结果一次性应用与撤销。每次编辑只允许运行一次回调。首版和每次修订用本机 UTC 时间，从首次读题标记至最后源码写入，不含调度、Unity 验收或等待反馈。每次失败反馈最多两轮。A 组修订完成后的实现用于 [ML-Agents GridWorld](https://github.com/Unity-Technologies/ml-agents/blob/92ff2c26fef7174b443115454fa1c6045d622bc2/Project/Assets/ML-Agents/Examples/GridWorld/Scenes/GridWorld.unity) 复验。P62 基线 701/701，A、B、C 分别回放 5、7、2 个历史快照，64、582、15 对均通过原生与接入版续改检查。
 
 - **P64**　首版读题至交付秒数，按原生 / 接入，A 37.406 / 15.520，B 36.661 / 16.444，C 35.122 / 15.987。各自实测 10 个用例，三组各 30/30，返工均 0 轮。每个项目均一次准备前失效返回 review、一次应用前失效拒绝、六种脚本错误直接拒绝、两次安全写入并单步撤销。三组各 3 个 review，未让人实际处理。单用例运行中位数 1.57 / 2.91 ms，包含捕获、准备和首次应用，不含场景加载和判分。两组共享的 Unity 启动和运行分别为 9.13、9.95、8.02 秒。题面相同，作者未按场景单独设计。保留 [A 组原生](tools/fixtures/NativeField.cs)、[A 组接入](tools/fixtures/CheckedField.cs) 和[判分器](tools/fixtures/FieldTrial.cs) 用于复验，B、C 临时答案仅保留测量数据。
+
+- **P65**　首版零失败，所以没有修复轮次。让六位原作者各做一次新需求，依旧用隔离场景独立判分。A 沿 X 加长 10% 固定低端，B 沿 Z 居中减薄 20%，C 保持地板顶面向下加厚 20% 并联动原来贴合的 BoxCollider，额外验证自定义盒体在调用前要求复核。原生和接入版分别 10+10+11 全通过，需修复均为 0 次。A 的标记与写入在同一工具调用，双方用时均剔除。B 为 9.066 / 5.533 秒，C 为 10.758 / 27.883 秒。C 原生在已有提交逻辑中改了 +16/−4 行，接入版需在票据外组织联合撤销，+42/−9 行（不计空行、整行 // 注释）。两组各一次观测，不能推断长期维护成本。保留 C 的[联合撤销和重做回归](Packages/com.scenereplay.unity/Tests/Editor/UnityScriptEditTests.cs)，同类 EditMode 29/29。
 
 ## Delivery history
 

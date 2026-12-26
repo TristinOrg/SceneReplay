@@ -81,6 +81,53 @@ namespace SceneReplay.Unity.Tests
             Undo.PerformUndo();
         }
 
+        [Test]
+        public void TopAnchoredFloorAndFittedBoxShareOneUserUndo()
+        {
+            // The caller owns the decision to refit this particular primitive collider.
+            var box = root.GetComponent<BoxCollider>();
+            Assert.AreEqual(source.bounds, new Bounds(box.center, box.size));
+            bool Thicken(GameObject local)
+            {
+                var mesh = local.GetComponent<MeshFilter>().sharedMesh;
+                var points = mesh.vertices;
+                for (int i = 0; i < points.Length; i++)
+                    if (points[i].y < 0) points[i].y -= .2f;
+                mesh.vertices = points;
+                return true;
+            }
+            var preview = UnityScriptEdit.Preview(root, null, Thicken, (bounds, point) =>
+            {
+                point.y = bounds.max.y + (point.y - bounds.max.y) * 1.2f;
+                return point;
+            });
+            Assert.AreEqual(stamp, UnitySelectionStamp.Capture(root));
+
+            Undo.IncrementCurrentGroup();
+            int group = Undo.GetCurrentGroup();
+            Assert.AreEqual(1, UnityEditPreview.Apply(root, Ticket(preview)));
+            Assert.AreEqual(source.bounds, new Bounds(box.center, box.size));
+            Undo.RegisterCompleteObjectUndo(box, "Refit floor");
+            box.center = filter.sharedMesh.bounds.center;
+            box.size = filter.sharedMesh.bounds.size;
+            Undo.CollapseUndoOperations(group);
+
+            void Check()
+            {
+                var bounds = filter.sharedMesh.bounds;
+                Assert.AreEqual(.5f, bounds.max.y, 1e-6f);
+                Assert.AreEqual(-.7f, bounds.min.y, 1e-6f);
+                Assert.AreEqual(bounds, new Bounds(box.center, box.size));
+                Assert.AreSame(filter.sharedMesh, root.GetComponent<MeshCollider>().sharedMesh);
+            }
+            Check();
+            Undo.PerformUndo();
+            Assert.AreEqual(stamp, UnitySelectionStamp.Capture(root));
+            Undo.PerformRedo();
+            Check();
+            Undo.PerformUndo();
+        }
+
         [TestCase(5.96e-8f, true)]
         [TestCase(1e-6f, false)]
         public void PivotRoundoffDoesNotPermitDriftOnPinnedAxis(float delta, bool accepted)
