@@ -142,6 +142,7 @@ namespace SceneReplay.Unity.Editor
                 if (!closed && hybrid && budget>0 && shell==null)
                     shell=UnityRotaryRecovery.Recover(scan,part,out rowsByVertex);
                 bool measuredShaft=false;
+                int reliefSectors=0;
                 if (!closed && hybrid && budget>0 && shell==null)
                 {
                     shell=UnityShaftRecovery.Recover(scan,part,out rowsByVertex);
@@ -169,10 +170,12 @@ namespace SceneReplay.Unity.Editor
                                 row["parameters"]=JObject.FromObject(shell.Parameters);
                                 row["points"]=shell.Profile.Count;
                                 row["accepted"]=true;
-                                if (measuredShaft) row["shaft"]=true;
+                                if (reliefSectors>0) row["reliefSectors"]=reliefSectors;
+                                else if (measuredShaft) row["shaft"]=true;
                                 else if (closed) row["polarCaps"]=true;
                                 if (rowsByVertex!=null) row["measuredRings"]=true;
-                                row["decision"]=rowsByVertex!=null ? "verified radial strips retaining source samples and cap triangulation" :
+                                row["decision"]=reliefSectors>0 ? "verified cyclic relief with measured outer radii and source surface" :
+                                    rowsByVertex!=null ? "verified radial strips retaining source samples and cap triangulation" :
                                     sampled ? "mixed-resolution lathe rings with original indexed surface" :
                                     "oriented annular strips with verified vertex correspondence";
                                 foreach (string key in new[] { "rms","max","volumeError","yaw","size" }) row.Remove(key);
@@ -188,6 +191,14 @@ namespace SceneReplay.Unity.Editor
                     part.RadialRows=null;
                     part.RadialProfile=null;
                     return false;
+                }
+                bool AddRelief()
+                {
+                    if (!hybrid || budget<=0) return false;
+                    part.Tube=null;
+                    sampled=false;
+                    shell=UnityReliefRecovery.Recover(scan,part,closed,out rowsByVertex,out reliefSectors);
+                    return AddShell();
                 }
                 bool AddTube()
                 {
@@ -220,7 +231,7 @@ namespace SceneReplay.Unity.Editor
                 if (!closed)
                 {
                     row["decision"]="open or inconsistent topology";
-                    if (!AddShell() && !AddTube()) rejected++;
+                    if (!AddShell() && !AddTube() && !AddRelief()) rejected++;
                     continue;
                 }
                 ShapeNode node = null;
@@ -261,7 +272,7 @@ namespace SceneReplay.Unity.Editor
                             if (AddShell()) continue;
                         }
                     }
-                    if (!AddTube()) rejected++;
+                    if (!AddTube() && !AddRelief()) rejected++;
                     continue;
                 }
                 if (chosen != node)
