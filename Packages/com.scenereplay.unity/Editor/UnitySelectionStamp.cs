@@ -148,7 +148,13 @@ namespace SceneReplay.Unity.Editor
                 hash.Append(colliders.Length);
                 foreach (var c in colliders)
                 {
-                    if (live) Identity(c);
+                    if (live)
+                    {
+                        // Guard pending edits without putting process-local identity in saved bookmarks.
+                        Identity(c);
+                        Identity(c.sharedMaterial);
+                        Value(c.contactOffset);
+                    }
                     Text(c.GetType().FullName);
                     hash.Append(c.enabled ? 1 : 0);
                     hash.Append(c.isTrigger ? 1 : 0);

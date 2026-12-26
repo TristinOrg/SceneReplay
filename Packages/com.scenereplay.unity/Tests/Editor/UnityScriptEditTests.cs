@@ -140,6 +140,28 @@ namespace SceneReplay.Unity.Tests
             Assert.Throws<InvalidOperationException>(() => UnityEditPreview.Apply(root, ticket));
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void LatePhysicsChangesSpendTheTicketWithoutRefitting(bool changeMaterial)
+        {
+            var box = root.GetComponent<BoxCollider>();
+            var material = new PhysicMaterial("User choice");
+            try
+            {
+                string ticket = Ticket(UnityScriptEdit.Preview(root, null, Edit, Stretch, refitBox: true));
+                if (changeMaterial) box.sharedMaterial = material;
+                else box.contactOffset += .025f;
+                float offset = box.contactOffset;
+                Assert.Throws<InvalidOperationException>(() => UnityEditPreview.Apply(root, ticket));
+                Assert.AreSame(source, filter.sharedMesh);
+                Assert.AreEqual(source.bounds, new Bounds(box.center, box.size));
+                Assert.AreEqual(offset, box.contactOffset);
+                if (changeMaterial) Assert.AreSame(material, box.sharedMaterial);
+                Assert.Throws<InvalidOperationException>(() => UnityEditPreview.Apply(root, ticket));
+            }
+            finally { Object.DestroyImmediate(material); }
+        }
+
         [Test]
         public void BoxRefitRequiresVolume()
         {
