@@ -30,9 +30,9 @@
 
 ## Current work
 
-**首次对照暴露了端盖拓扑变化。**
+**端盖修复通过回归。**
 
-- **下一步**　优先复用现有表面绑定保留原面，修完只在回归集复测。P48 保留独立来源。
+- **下一步**　验证持久定位和旧票据失效。独立资产留给 P48。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -75,6 +75,8 @@ Every milestone should include, where applicable:
   [复现入口](tools/benchmark_fbx.py) 为 `python tools/benchmark_fbx.py --editor <Unity.exe> --radius-tasks <tasks.txt>`。清单与 FBX 同目录，每行文件名去掉扩展名加一个标签。依次为 Unity 2022.3.62f3 HDRP Mesh 的 `Cylinder x` 以及 [Kenney Food Kit](https://kenney.nl/assets/food-kit) 的 `can y`、`bottle-oil y`、`soda-can y`、`barrel x`、`pizza-box reject`、`can pair`。pair 创建两个同样的实例。前三个轴标签代表绕指定网格局部轴及包围盒中心，整体径向缩小 10%，高度不变。只在验收端读取标签。
 
   两组均在新空场景用同一可读 FBX、一个独立受保护对象，各有一次可撤销试改和一次复放，每次 Undo 后核对场景。核对源文件、逐三角面世界坐标（0.0001 m）、绕序、材质槽和 UV0（0.00001）。按行交替先后，工具总超时 600 s。直接组由同型号 AI 在看不到样本和仓库实现时一次性编写[原生脚本](tools/fixtures/DirectRadius.cs)，另一组走 `UnityModelAgent` 的固定 `latheRadius` 请求。比较的是两段冻结代码，未测交互式大模型生成时间或人工介入成本。
+
+- **P42-03**　发现闭合圆柱重建时重新生成了端盖。现在仅在 `latheRadius` 路径识别局部轴向的多边形端盖，复用侧壁拟合和原面绑定，保留原始端盖、UV 与材质槽。原 5 项回归两组均通过 Cylinder 和 can，均拒绝 bottle-oil、soda-can、barrel。两组阴性对照仍为 2/2，未观察到误改。未证明优于脚本。
 
 ## Delivery history
 

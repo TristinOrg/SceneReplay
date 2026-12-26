@@ -9,6 +9,46 @@ namespace SceneReplay.Unity.Editor
     /// <summary>Recover uncapped revolved surfaces, including profiles that fold back along the axis.</summary>
     internal static class UnityOpenLathe
     {
+        // Ear-clipped end caps use only rim vertices. Temporarily omit their faces to
+        // trace the side strips, then bind the entire original surface, including the caps.
+        internal static ShapeNode Capped(UnityMeshRegions scan,Part part,out bool sampled)
+        {
+            sampled=false;
+            if (part.Faces.Count<20 || part.Faces.Count>16384) return null;
+            var points=scan.Points;
+            float eps=part.Box.size.magnitude*1e-5f;
+            foreach (var axis in new[]{Vector3.up,Vector3.right,Vector3.forward})
+            {
+                var side=new Part { Id=part.Id,Role=part.Role,Box=part.Box };
+                var cap=new List<Vector3>();
+                foreach (var face in part.Faces)
+                {
+                    var a=points[face.a]; var b=points[face.b]; var c=points[face.c];
+                    float Radius(Vector3 v)=>Vector3.ProjectOnPlane(v-part.Box.center,axis).magnitude;
+                    bool SameRing(Vector3 p)=>Mathf.Abs(Vector3.Dot(p-a,axis))<=eps &&
+                        Mathf.Abs(Radius(p)-Radius(a))<=eps;
+                    if (SameRing(b) && SameRing(c))
+                    {
+                        cap.Add(a); cap.Add(b); cap.Add(c);
+                    }
+                    else side.Faces.Add(face);
+                }
+                if (cap.Count<24) continue;
+                var node=Recover(scan,side,true,out sampled);
+                if (node==null) continue;
+                var local=Quaternion.Inverse(Quaternion.Euler(node.Transform.EulerAngles.ToUnity()));
+                var origin=node.Transform.Position.ToUnity();
+                bool Rim(Vector3 v,ForgeVector2 endpoint)
+                {
+                    var p=local*(v-origin);
+                    return Mathf.Abs(p.y-endpoint.Y)<=eps && Mathf.Abs(new Vector2(p.x,p.z).magnitude-endpoint.X)<=eps;
+                }
+                if (cap.All(p=>Rim(p,node.Profile[0]) || Rim(p,node.Profile.Last()))) return node;
+            }
+            sampled=false;
+            return null;
+        }
+
         internal static ShapeNode Recover(UnityMeshRegions scan,Part part,bool hybrid,out bool sampled)
         {
             sampled = false;

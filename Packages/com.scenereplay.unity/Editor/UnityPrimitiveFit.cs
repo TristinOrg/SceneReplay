@@ -124,7 +124,7 @@ namespace SceneReplay.Unity.Editor
             return JObject.Parse(new ShapeJsonSerializer().Serialize(definition));
         }
 
-        internal static int Recover(UnityMeshRegions scan, ShapeNode group, JArray rows, bool hybrid = false)
+        internal static int Recover(UnityMeshRegions scan, ShapeNode group, JArray rows, bool hybrid = false, bool radialEdit = false)
         {
             var materials = scan.Filter.GetComponent<MeshRenderer>()?.sharedMaterials ?? Array.Empty<Material>();
             int rejected = 0, budget = 96;
@@ -241,6 +241,17 @@ namespace SceneReplay.Unity.Editor
                     if (!AddShell() && !AddTube() && !AddRelief()) rejected++;
                     continue;
                 }
+                if (radialEdit && hybrid && budget>0)
+                {
+                    shell=UnityOpenLathe.Capped(scan,part,out sampled);
+                    if (AddShell())
+                    {
+                        row.Remove("polarCaps");
+                        row["indexedCaps"]=true;
+                        row["decision"]="verified side strips with original polygon caps";
+                        continue;
+                    }
+                }
                 ShapeNode node = null;
                 if (ok)
                 {
@@ -258,7 +269,7 @@ namespace SceneReplay.Unity.Editor
                 }
                 int slot = part.Faces[0].slot;
                 var material = slot < materials.Length ? materials[slot] : null;
-                bool retain = hybrid && (part.Faces.Any(f=>f.slot!=slot) ||
+                bool retain = hybrid && (radialEdit || part.Faces.Any(f=>f.slot!=slot) ||
                     scan.Mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color) ||
                     (material!=null && material.GetTexturePropertyNames().Any(n=>material.GetTexture(n)!=null)));
                 if (retain) row["requiresSurface"]=true;

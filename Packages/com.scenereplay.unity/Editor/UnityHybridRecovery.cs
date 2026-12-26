@@ -44,7 +44,7 @@ namespace SceneReplay.Unity.Editor
         /// <summary>Reconstruct static meshes while preserving unfitted triangles, channels and material slots.</summary>
         public static JObject Create(GameObject root) => Create(root,false);
 
-        internal static JObject Create(GameObject root,bool retainFeatures)
+        internal static JObject Create(GameObject root,bool retainFeatures,bool radialEdit=false)
         {
             UnityModelEdit.RequireScene(root);
             if (UnityEditor.SceneManagement.PrefabStageUtility.GetCurrentPrefabStage() != null ||
@@ -95,7 +95,7 @@ namespace SceneReplay.Unity.Editor
                 catch (ArgumentException) { Preserve("unsupported topology"); return; }
                 var candidates = new ShapeNode("candidates","Candidates",ShapeTypes.Group);
                 var report = new JArray();
-                UnityPrimitiveFit.Recover(scan,candidates,report,hybrid:true);
+                UnityPrimitiveFit.Recover(scan,candidates,report,hybrid:true,radialEdit:radialEdit);
                 var nodes = candidates.Children.ToDictionary(n => n.Id);
                 var byId = report.ToDictionary(r => (string)r["id"]);
                 var indices = Enumerable.Range(0,mesh.subMeshCount).Select(_ => new List<int>()).ToArray();

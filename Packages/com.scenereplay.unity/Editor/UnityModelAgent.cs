@@ -208,7 +208,8 @@ namespace SceneReplay.Unity.Editor
                 if (recover)
                 {
                     var original=new UnityReviewRender(root,256,true);
-                    var mapping=UnityHybridRecovery.Create(root,retain || (bool?)request["mechanical"]==true);
+                    var mapping=UnityHybridRecovery.Create(root,retain || (bool?)request["mechanical"]==true,
+                        radialEdit:(string)geometric?["kind"]=="latheRadius");
                     var source=root;
                     root=Selection.activeGameObject;
                     var views=original.Compare(new UnityReviewRender(root,256,true));

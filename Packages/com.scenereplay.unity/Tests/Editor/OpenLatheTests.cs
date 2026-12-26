@@ -110,6 +110,34 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void FullRadiusEditRetainsPolygonCapsWithNoCenterVertices()
+        {
+            Strip(new Vector2[] { new(1,0),new(1,1) });
+            var inverse=Quaternion.Inverse(Quaternion.Euler(18,32,56));
+            mesh.vertices=mesh.vertices.Select(p=>inverse*(p-new Vector3(3,-2,1))).ToArray();
+            var faces=mesh.triangles.ToList();
+            for (int i=1;i<Segments-1;i++)
+                faces.AddRange(new[]{0,i,i+1,Segments,Segments+i+1,Segments+i});
+            mesh.triangles=faces.ToArray();
+            mesh.uv=mesh.vertices.Select((p,i)=>new Vector2(i,1)).ToArray();
+            var stamp=UnitySelectionStamp.Capture(source);
+            var plan=UnityModelAgent.Run(source,"{'mode':'preview','goal':{'kind':'latheRadius','factor':0.9}}");
+            Assert.AreEqual(stamp,UnitySelectionStamp.Capture(source));
+            var result=UnityModelAgent.Run(source,"{'mode':'apply','ticket':'"+(string)plan["ticket"]+"'}");
+            Assert.IsTrue((bool)result["applied"],result.ToString());
+            rebuilt=Selection.activeGameObject;
+            var filter=rebuilt.GetComponentInChildren<MeshFilter>();
+            var output=filter.sharedMesh;
+            var uv=output.uv;
+            CollectionAssert.AreEqual(faces,output.triangles.Select(i=>(int)uv[i].x));
+            foreach (var v in output.vertices.Select(filter.transform.TransformPoint))
+                Assert.AreEqual(.9f,new Vector2(v.x,v.z).magnitude,1e-5f);
+            Undo.PerformUndo();
+            Assert.IsTrue(rebuilt==null);
+            Assert.AreEqual(stamp,UnitySelectionStamp.Capture(source));
+        }
+
+        [Test]
         public void ImportedShellRadiusEditKeepsIndicesColorsUvAndMaterials()
         {
             Strip(new Vector2[] {new(1,0),new(0.75f,1),new(0.9f,2)});
