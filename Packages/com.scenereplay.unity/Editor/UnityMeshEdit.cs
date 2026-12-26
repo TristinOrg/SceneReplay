@@ -134,6 +134,10 @@ namespace SceneReplay.Unity.Editor
                     while (Representative[i]!=i) { Representative[i]=Representative[Representative[i]]; i=Representative[i]; }
                     return i;
                 }
+                // One shared vertex index cannot move independently across two islands.
+                var assigned=new HashSet<int>();
+                if (Scan.Parts.Any(p=>p.Vertices.Any(i=>!assigned.Add(i))))
+                    throw new ArgumentException("shape.mesh.bowtie: split point-only joins before editing.");
                 // Join UV and hard-normal copies only inside the same edge-connected island.
                 foreach (var part in Scan.Parts)
                 {
@@ -234,6 +238,7 @@ namespace SceneReplay.Unity.Editor
 
         public static JObject Run(GameObject root,JObject request)
         {
+            UnityEditPreview.Clear();
             Fields(request,"focus","steps");
             if (request["steps"] is not JArray steps || steps.Count<1 || steps.Count>16)
                 throw new ArgumentException("shape.mesh.steps: supply 1 to 16 steps.");

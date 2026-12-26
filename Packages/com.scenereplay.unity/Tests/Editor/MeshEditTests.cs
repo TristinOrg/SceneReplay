@@ -39,6 +39,21 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void SharedIndexCannotCarryBrushIntoADifferentIsland()
+        {
+            mesh.triangles=new[]{0,1,2,0,7,8};
+            Assert.Throws<ArgumentException>(()=>Preview("{'kind':'translate','vertices':[1],'radius':5,'value':[0,0,1]}"));
+        }
+
+        [Test]
+        public void EmptyRequestAlsoInvalidatesPendingEdit()
+        {
+            var ticket=Preview("{'kind':'translate','value':[1,0,0]}")["ticket"];
+            Assert.Throws<ArgumentException>(()=>UnitySculpt.Run(root,JObject.Parse("{'brushes':[]}")));
+            Assert.Throws<InvalidOperationException>(()=>UnityEditPreview.Apply(root,(string)ticket));
+        }
+
+        [Test]
         public void GeodesicFalloffKeepsSeamAndDoesNotLeakToNearbySurface()
         {
             var collision=root.AddComponent<MeshCollider>();

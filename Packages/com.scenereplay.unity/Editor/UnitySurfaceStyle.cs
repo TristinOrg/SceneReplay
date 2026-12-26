@@ -161,6 +161,7 @@ namespace SceneReplay.Unity.Editor
 
         public static JObject Run(GameObject root,JObject request)
         {
+            UnityEditPreview.Clear();
             Fields(request,"focus","slot","color","uv","texture");
             var target=new Target(root,request["focus"]);
             var report=new JObject();

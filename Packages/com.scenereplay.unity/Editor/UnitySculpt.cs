@@ -11,6 +11,7 @@ namespace SceneReplay.Unity.Editor
     {
         public static JObject Run(GameObject root,JObject request)
         {
+            UnityEditPreview.Clear();
             Fields(request,"focus","brushes");
             if (request["brushes"] is not JArray brushes || brushes.Count<1 || brushes.Count>16)
                 throw new ArgumentException("shape.sculpt.brushes: supply 1 to 16 brushes.");
