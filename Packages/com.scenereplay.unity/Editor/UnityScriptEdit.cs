@@ -129,8 +129,9 @@ namespace SceneReplay.Unity.Editor
                     for (int k = 0; k < 3; k++)
                     {
                         float delta = Mathf.Abs(expected[k] - points[i][k]);
-                        // Unchanged coordinates are pinned, even on very long, thin meshes.
-                        float tolerance = expected[k] == before[i][k] ? 0 : bounds.size[k] * 1e-5f;
+                        // Recomputing a pivot can perturb even a stationary coordinate.
+                        // Allow one part in ten million of this axis, never of a longer axis.
+                        float tolerance = bounds.size[k] * (expected[k] == before[i][k] ? 1e-7f : 1e-5f);
                         if (!float.IsFinite(delta) || delta > tolerance)
                             throw new InvalidOperationException($"shape.script.intent: vertex {i}, axis {k}, error {delta}.");
                         error = Mathf.Max(error, delta);

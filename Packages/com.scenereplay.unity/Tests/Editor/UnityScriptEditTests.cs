@@ -81,6 +81,25 @@ namespace SceneReplay.Unity.Tests
             Undo.PerformUndo();
         }
 
+        [TestCase(5.96e-8f, true)]
+        [TestCase(1e-6f, false)]
+        public void PivotRoundoffDoesNotPermitDriftOnPinnedAxis(float delta, bool accepted)
+        {
+            bool Trial(GameObject go)
+            {
+                Edit(go);
+                var mesh = go.GetComponent<MeshFilter>().sharedMesh;
+                var v = mesh.vertices;
+                v[0].x += delta;
+                mesh.vertices = v;
+                return true;
+            }
+            string Preview() => UnityScriptEdit.Preview(root, null, Trial, Stretch);
+            if (accepted) Assert.IsNotEmpty(Ticket(Preview()));
+            else Assert.Throws<InvalidOperationException>(() => Preview());
+            Assert.AreEqual(stamp, UnitySelectionStamp.Capture(root));
+        }
+
         [TestCase("partial")]
         [TestCase("uv")]
         [TestCase("faces")]

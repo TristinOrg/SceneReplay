@@ -30,9 +30,9 @@
 
 ## Current work
 
-**P51 已共用显式角色选择。首轮配对暴露一个误拒，须复现后修正。**
+**P51-02 已复现实测误拒并修正。相同的 25 个实改，两组均通过 13 个。**
 
-- **下一步**　按 P49 清单重跑 can，区分轴心舍入和真实越界，再做多对象回滚。
+- **下一步**　P52 组合多个独立网格的预览，模拟已写入后才发现总体验收失败。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -141,6 +141,8 @@ Every milestone should include, where applicable:
 - **P50**　[UnityScriptEdit.Preview](Packages/com.scenereplay.unity/Editor/UnityScriptEdit.cs) 接收独立的逐顶点约束。验收局部坐标、三角面、颜色和 8 个 UV 通道，复用原预览、网格复制、碰撞器与原生 Undo。9/9 EditMode 通过，包括部分移动、UV 丢失、反面、误改姿态、拒绝、异常、空操作、单次重放及保留此前的撤销。仅支持可信、同步、只访问传入对象的已编译 C#，不能隔离任意代码、文件或全局写入。脚本创建的对象须登记 Undo。预览使用编辑器 Undo，可能清空此前的重做历史。
 
 - **P51**　14/14 脚本与装配 EditMode 通过。改名、同名重排后仍找到显式目标，标注缺失、重复、预览后改标全部拒绝。首轮 25 个实改中直接脚本通过 13、误改 1，保护组通过 12、误改 0。保护组对 can 的轴心顶点因 2.43×10⁻¹⁸ 局部单位差异误拒，barrel_03 的实际漏改被挡下。首轮不作为独立复验结果。
+
+- **P51-02**　保持不变的坐标允许本轴跨度的 10⁻⁷ 浮点误差，移动坐标允许 10⁻⁵。12/12 脚本测试通过。配对重跑 can 已通过，barrel_03 仍被拦截，两组反例均 3/3。基准因直接组 1 个误改返回非零，保留该失败。
 
 ## Delivery history
 
