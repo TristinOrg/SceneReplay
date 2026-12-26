@@ -18,6 +18,16 @@ namespace SceneReplay.Unity.Editor
         internal readonly int[] Coverage = new int[4];
         internal int Count => parts.Count;
         private long budget = 120000000;
+        internal long PixelCost => 120000000 - budget;
+        internal Bounds SceneBounds => bounds;
+        internal readonly bool[] Clipped = new bool[4];
+
+        // External masks and all search trials share the same world-space camera calibration.
+        internal bool[][] Calibrated(Vector3 center,float span)
+        {
+            RenderAll(new Bounds(center,Vector3.one*span),0.44f*span);
+            return masks;
+        }
 
         internal UnityReviewRender(Triangle[] triangles)
         {
@@ -111,6 +121,8 @@ namespace SceneReplay.Unity.Editor
                     Include(Camera(f.A)); Include(Camera(f.B)); Include(Camera(f.C));
                 }
             void Include(Vector3 v) => extent = Mathf.Max(extent, Mathf.Max(Mathf.Abs(v.x), Mathf.Abs(v.y)));
+            if (fixedExtent.HasValue)
+                Clipped[view] = extent > fixedExtent.Value/0.88f;
             float scale = 0.44f * size / Mathf.Max(fixedExtent ?? extent, 0.00001f);
             Vector3 Screen(Vector3 v)
             {
@@ -138,6 +150,7 @@ namespace SceneReplay.Unity.Editor
                 int rightEdge = Mathf.Min(size-1, Mathf.CeilToInt(Mathf.Max(a.x, b.x, c.x)));
                 int low = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(a.y, b.y, c.y)));
                 int high = Mathf.Min(size-1, Mathf.CeilToInt(Mathf.Max(a.y, b.y, c.y)));
+                if (rightEdge<left || high<low) continue;
                 budget -= (rightEdge-left+1) * (high-low+1);
                 if (budget < 0) throw new InvalidOperationException("shape.review.limit: lower resolution or narrow the selection.");
                 Vector3 normal = f.Normal.normalized;

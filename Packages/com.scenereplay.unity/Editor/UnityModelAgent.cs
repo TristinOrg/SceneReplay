@@ -113,6 +113,9 @@ namespace SceneReplay.Unity.Editor
                 case "semantics":
                     request.Remove("mode");
                     return UnitySemanticScan.Run(selection,request);
+                case "vision":
+                    request.Remove("mode");
+                    return UnityVisualReference.Run(selection,request);
                 case "mesh":
                     request.Remove("mode");
                     return UnityMeshEdit.Run(selection,request);
