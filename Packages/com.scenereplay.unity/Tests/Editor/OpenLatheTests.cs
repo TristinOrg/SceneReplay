@@ -110,6 +110,24 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void AUniqueEditableRingDoesNotAuthorizeShrinkingOnePartOfAnImportedAssembly()
+        {
+            Strip(new[]{new Vector2(1,0),new Vector2(1,1),new Vector2(1,2)});
+            var body=GameObject.CreatePrimitive(PrimitiveType.Cube);
+            body.transform.SetParent(source.transform,false);
+            body.transform.localPosition=new Vector3(-3,-3,0);
+            var before=UnitySelectionStamp.Capture(source);
+            var error=Assert.Throws<System.ArgumentException>(()=>UnityModelAgent.Run(source,
+                "{'mode':'preview','goal':{'kind':'latheRadius','factor':0.9}}"));
+            StringAssert.Contains("other regions",error.Message);
+            Assert.AreEqual(before,UnitySelectionStamp.Capture(source));
+            var scoped=UnityModelAgent.Run(source,
+                "{'mode':'preview','goal':{'kind':'latheRadius','factor':0.9,'select':'largest'}}");
+            Assert.IsTrue((bool)scoped["accepted"],scoped.ToString());
+            Assert.AreEqual(before,UnitySelectionStamp.Capture(source));
+        }
+
+        [Test]
         public void FullRadiusEditRetainsPolygonCapsWithNoCenterVertices()
         {
             Strip(new Vector2[] { new(1,0),new(1,1) });

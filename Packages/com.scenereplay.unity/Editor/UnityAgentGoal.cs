@@ -84,6 +84,11 @@ namespace SceneReplay.Unity.Editor
                 .ThenBy(p=>(string)p[key],StringComparer.Ordinal).ThenBy(p=>(string)p["id"],StringComparer.Ordinal).ToArray();
             if (matches.Length==0 || matches.Length>1 && goal["select"]==null)
                 throw new ArgumentException("shape.goal.ambiguous: require one verified match or explicit largest selection.");
+            // One editable ring on an imported assembly is not evidence that it is
+            // the whole requested body. Ask the caller to scope the first edit.
+            if (kind=="latheRadius" && (bool?)trace["reconstructed"]==true &&
+                (int)analysis["meshCount"]>1 && goal["nodeId"]==null && goal["select"]==null)
+                throw new ArgumentException("shape.goal.ambiguous: imported assembly has other regions. Inspect parts and specify nodeId or select=largest.");
             var selected=matches[0];
             string id=(string)selected[key];
             float before=feature?(float)selected["value"]:whole?(float)selected["radius"]:(float)selected["firstPoint"]["x"];

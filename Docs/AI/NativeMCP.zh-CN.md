@@ -253,6 +253,8 @@ async def fit(sdk, reference):
 
 ## 工业部件与故障诊断
 
+对原生层级或 FBX 首次执行 `latheRadius` 时，自动重建若得到多个网格，即使只有一个可编辑旋转件，也会返回 `shape.goal.ambiguous`。请读取分析结果，确认该部件实际覆盖的区域，再提供 `goal.nodeId`。只有意图明确是按三角面数选择最大的可编辑候选时才使用 `select: "largest"`。
+
 - 默认分析的 `diagnostics.counts` 按原因统计保留区域，`examples` 最多 32 个。每个例子返回证据、可用节点和下一步建议。多材质和带顶点色的轮廓模型须先验证顶点对应关系。
 - `{"mode":"analyze","mechanical":true}` 专用于原始轮廓分析，临时保留网格。查看 `features` 中的贯穿圆孔、等距倒角和相切 90 度圆角，仅支持能验证双端面的封闭直挤出件。`assembly.constraints` 提供轴孔配合证据与试探行程。真实机械限位需要设计数据。
 - `{"mode":"edit","goal":{"kind":"throughHole","factor":1.1}}` 将唯一孔半径放大 10%。也可指定 `fillet` 或 `chamfer`。这些目标保留源轮廓，用原三角形和 UV 编辑。因子范围为 0.5 至 1.5，不能等于 1。多目标默认拒绝。指定 `nodeId` 可缩小范围，`select:"largest"` 按测得尺寸取最大值。

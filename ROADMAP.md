@@ -30,9 +30,9 @@
 
 ## Current work
 
-**精简响应已通过真实 MCP 实测。**
+**首次独立复验已完成，已修复误选。**
 
-- **下一步**　在全新 Unity 项目和独立资产上冻结任务复验，记录全部拒绝、误改和时间。
+- **下一步**　使用额外未参与调参的资产做一次冻结复验，评估是否继续扩展。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -89,6 +89,14 @@ Every milestone should include, where applicable:
 - **P46**　原有 assemble 新增唯一角色选择，优先复用已有显式角色标注。使用同一份双连接配方，迁移到另一套层级，保存 Prefab、重新实例化、替换驱动件后重新连接并一次撤销。缺失、重复或预览后变动的角色均拒绝。以上是结构夹具，未验证无标注工业装配体。
 
 - **P47**　为已有 preview 和 apply 提供可选的 `compact:true`，保留默认格式、差异、验收与失败原因。真实合并椅子 FBX 相同请求，无图、正反顺序各一对，客户端 UTF-8 JSON 从 5,643 降至 1,802 字节（少 68.1%），每次一次调用、无人介入。均值 590/553 ms，只各两次，不据此推断速度。EditMode 合成椅子预览加应用共两次调用，从 9,023 减至 2,969 字节。测试覆盖保护失败、轮廓失败、过期与单次票据。字节数不等同于模型 token。
+
+- **P48-01**　在全新工程沿用 P42 的代码与判断标准。8 个可编辑意图中，SceneReplay 通过 1 个，拒绝 5 个，另 2 个试改不符合目标。直接脚本通过 2 个，拒绝 5 个，1 个不符合。阴性对照两组均正确拒绝 2/2。每任务编辑器执行耗时中位数约 303/7 ms（含拒绝，不含模型生成代码、导入或独立验收）。没有速度优势。
+
+  两组均完成 Space Kit 的 barrel。仅直接组完成 [cleaner_tin_01](https://polyhaven.com/a/cleaner_tin_01)。两组均拒绝 Pirate Kit 的 barrel、bottle，Platformer Kit 的 coin-gold 和 [can_rusted](https://polyhaven.com/a/can_rusted)。[barrel_03](https://polyhaven.com/a/barrel_03) 两组均未完成整件修改。[propane_tank](https://polyhaven.com/a/propane_tank) 直接组拒绝，SceneReplay 只改了 96/5,214 个三角面所属的局部旋转件。独立检查阻止放行，源文件完好。
+
+  复现清单依次为 `pirate-barrel y`、`pirate-bottle y`、`platformer-coin-gold z`、`space-barrel y`、`pirate-crate reject`、`pirate-bottle pair`、`can_rusted z`、`barrel_03 z`、`cleaner_tin_01 z`、`propane_tank z`。Kenney 文件名前缀取自包名。Poly Haven 用最高分辨率下载项的 FBX 几何，不带外部贴图。
+
+  修复后，自动重建得到多个网格时，单一可编辑区域不足以代表整个模型，要求显式指定范围。原组复测通过 1/8、拒绝 7/8、误改 0。直接脚本保留其原始行为，因此该对照组运行仍会触发基准的错误退出。此组已转为回归集。
 
 ## Delivery history
 
