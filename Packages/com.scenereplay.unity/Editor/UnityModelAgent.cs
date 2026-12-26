@@ -120,6 +120,9 @@ namespace SceneReplay.Unity.Editor
                 case "style":
                     request.Remove("mode");
                     return UnitySurfaceStyle.Run(selection,request);
+                case "assemble":
+                    request.Remove("mode");
+                    return UnitySocketAssembly.Run(selection,request);
                 case "mesh":
                     request.Remove("mode");
                     return UnityMeshEdit.Run(selection,request);
