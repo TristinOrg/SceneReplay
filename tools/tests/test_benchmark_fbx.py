@@ -22,6 +22,21 @@ def measured(name):
 
 
 class FbxBenchmarkTests(unittest.TestCase):
+    def test_span_totals_do_not_inflate_profile_coverage(self):
+        entry = dict(mesh=0, axis="x", rails=4, before=2, after=2.70)
+        rows = [dict(measured("a"), spans={"checks": [entry]}),
+                dict(result("b", 0, 100, 100), spans={"checks": [entry]})]
+        groups = {"a": "external", "b": "external"}
+        totals, failures = evaluate(rows, groups)
+        self.assertFalse(failures)
+        self.assertEqual(2, totals["external"]["combinedEditedAssets"])
+        self.assertEqual(1, totals["external"]["editedAssets"])
+        self.assertEqual(0.30, totals["external"]["probeCoverage"])
+        for checks in [[entry, entry], [dict(entry, after=2.2)], [dict(entry, rails=1)]]:
+            rows[0]["spans"]["checks"] = checks
+            with self.assertRaisesRegex(ValueError, "span measurements"):
+                evaluate(rows, groups)
+
     def test_external_folder_is_complete_and_deterministic(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)

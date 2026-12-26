@@ -294,6 +294,59 @@ public static class FbxBenchmark
             ["probeTriangles"]=probedTriangles, ["probes"]=probes, ["editChecks"]=checks };
     }
 
+    // Length controls are an independent edit path. Keep counts out of source-triangle coverage.
+    private static JObject CheckSpans(GameObject root)
+    {
+        var rows=new JArray();
+        int index=0;
+        foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
+        {
+            int mesh=index++;
+            string focus="unity:"+filter.transform.GetInstanceID();
+            var stamp=UnitySelectionStamp.Capture(root);
+            JObject plan;
+            try
+            {
+                var inspect=UnitySpanRecovery.Run(root,new JObject { ["action"]="inspect", ["focus"]=focus });
+                if (!(bool)inspect["available"]) continue;
+                plan=UnitySpanRecovery.Run(root,new JObject { ["action"]="preview", ["focus"]=focus, ["factor"]=1.35 });
+            }
+            catch (ArgumentException ex) when (ex.Message.StartsWith("shape.span.",StringComparison.Ordinal) ||
+                ex.Message.StartsWith("shape.mesh.",StringComparison.Ordinal))
+            {
+                if (UnitySelectionStamp.Capture(root)!=stamp) throw new Exception("Rejected span modified source");
+                continue;
+            }
+            if (UnitySelectionStamp.Capture(root)!=stamp) throw new Exception("Span preview modified source");
+            var source=filter.sharedMesh;
+            var positions=source.vertices;
+            UnityEditPreview.Apply(root,(string)plan["ticket"]);
+            try
+            {
+                var after=filter.sharedMesh;
+                var info=plan["span"];
+                float end=(float)info["deltaPerEnd"];
+                int axis="xyz".IndexOf((string)info["axis"],StringComparison.Ordinal);
+                if (after==source || !SameLayout(source,after) || !positions.SequenceEqual(source.vertices) ||
+                    !after.tangents.SequenceEqual(source.tangents) || !after.normals.SequenceEqual(source.normals))
+                    throw new Exception("Span surface readback failed");
+                var next=after.vertices;
+                foreach (int i in source.triangles.Distinct())
+                {
+                    var expected=positions[i];
+                    expected[axis]+=expected[axis]<=(float)info["low"]?-end:end;
+                    if (!expected.Equals(next[i])) throw new Exception("Span vertex discrepancy");
+                }
+                rows.Add(new JObject { ["mesh"]=mesh, ["axis"]=info["axis"], ["rails"]=info["rails"],
+                    ["before"]=info["length"], ["after"]=info["measuredLength"] });
+            }
+            finally { Undo.PerformUndo(); }
+            if (UnitySelectionStamp.Capture(root)!=stamp || filter.sharedMesh!=source)
+                throw new Exception("Span undo failed");
+        }
+        return new JObject { ["checks"]=rows };
+    }
+
     // Cross-check an untouched project asset against the independently instantiated hybrid.
     // Unknown roles are valid. Invented evidence, misplaced region IDs and lost faces are not.
     private static JObject CheckSemantics(GameObject asset,JToken mapping,int triangles)
@@ -341,6 +394,7 @@ public static class FbxBenchmark
             var source = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
             var original = source.GetComponentsInChildren<MeshFilter>(true);
             var meshes = original.Select(f=>f.sharedMesh).ToArray();
+            var spans=Environment.GetEnvironmentVariable("SCENEREPLAY_CHECK_SPANS")=="1" ? CheckSpans(source) : null;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var report = UnityModelTask.Run(source,"{'hybrid':true,'steps':[],'minSilhouetteIoU':0.93}");
             var mapping = report["hybrid"];
@@ -354,6 +408,7 @@ public static class FbxBenchmark
                 throw new Exception("Hybrid regression on "+path+" "+report["verification"]);
             var copy = Selection.activeGameObject;
             var row = Coverage(source,mapping,copy.GetComponent<UnityShapeModel>());
+            if (spans!=null) row["spans"]=spans;
             row["name"] = name;
             row["editorVersion"] = Application.unityVersion;
             row["meshes"] = original.Length;
@@ -496,6 +551,16 @@ def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None, min_pr
             failures.append(f"{name}: verified edit coverage {row['probeCoverage']:.6f} below {floor}")
         total.setdefault("probeByAsset", {})[name] = row["probeCoverage"]
         total["probeTriangles"] = total.get("probeTriangles", 0) + probed
+        if "spans" in row:
+            checks = row["spans"]["checks"]
+            if (len({entry["mesh"] for entry in checks}) != len(checks) or any(
+                    entry["axis"] not in ("x", "y", "z") or entry["rails"] < 2 or not 0 < entry["before"] < entry["after"]
+                    or not math.isclose(entry["after"], 1.35 * entry["before"], rel_tol=0.0001)
+                    for entry in checks)):
+                raise ValueError(f"{name}: inconsistent span measurements")
+            total["spanEdits"] = total.get("spanEdits", 0) + len(checks)
+            total["spanAssets"] = total.get("spanAssets", 0) + bool(checks)
+            total["combinedEditedAssets"] = total.get("combinedEditedAssets", 0) + bool(checks or probes)
         total["probes"] = total.get("probes", 0) + row.get("probes", 0)
         total["minIoU"] = min(total["minIoU"], row["minIoU"])
     unknown = (set(asset_floors or {}) | set(max_unverified_regions or {})) - {name.lower() for name in groups}
@@ -558,6 +623,8 @@ def main():
     parser.add_argument("--max-unverified-regions", type=asset_limit, action="append", default=[], metavar="NAME.fbx=COUNT",
                         help="Limit fitted regions lacking a verified edit on one model. Failed edits always abort.")
     parser.add_argument("--min-iou", type=ratio, default=0.93, help="Worst of four views on every FBX (0.93 to 1)")
+    parser.add_argument("--check-spans", action="store_true",
+                        help="Also verify straight sections by extending them by 35 percent, then undo")
     parser.add_argument("--check-semantics", action="store_true",
                         help="Require complete region inventories and matching semantic routes on every asset")
     parser.add_argument("--max-growth", type=float, help="Maximum output/input triangle ratio on each FBX")
@@ -603,7 +670,8 @@ def main():
         log = project / "benchmark.log"
         result = subprocess.run([str(editor), "-batchmode", "-nographics", "-quit", "-projectPath", tmp,
                                  "-executeMethod", "FbxBenchmark.Run", "-logFile", str(log)], timeout=600,
-                                env=dict(os.environ, SCENEREPLAY_CHECK_SEMANTICS="1" if args.check_semantics else "0"))
+                                env=dict(os.environ, SCENEREPLAY_CHECK_SPANS="1" if args.check_spans else "0",
+                                         SCENEREPLAY_CHECK_SEMANTICS="1" if args.check_semantics else "0"))
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
         rows = [s for s in lines if s.startswith("FBX_RESULT ")]
         if result.returncode or len(rows) != len(files):
