@@ -65,6 +65,24 @@ names. Only the same-root continuity of built-in readable primitive meshes with 
 is scored. An accepted reference does not establish that the edit still makes sense for the user.
 Use `--agent-smoke` to run the paired implementation tests without supplying any project files.
 
+To replay a fixed pair of delayed script edits on one local snapshot, run
+
+```sh
+python tools/test_unity.py --editor <Unity.exe> --field-scene <scene.unity>
+```
+
+The [runner](../../tools/fixtures/FieldTrial.cs) reopens the copy for each case. It picks the first eligible
+readable built-in Cube by local object ID, accepting Box, Sphere, Capsule or no colliders. Use a trusted scene
+whose target does not require external dependencies. A missing target fails the run. Both implementations get
+the same isolated callback and the same bottom-anchored 20% height goal. The runner checks the result,
+the original geometry, other references, stale retries and the previous user Undo.
+`FIELD_RESULT.ms` measures capture, preparation and the first apply attempt when available. It excludes
+scene loading and scoring, and includes first-call initialization. `FIELD_SUMMARY` separates script rejection,
+review before preparation, stale application and successful writes. These are scripted scenarios. No reviewer
+is contacted. Reusing the frozen scripts cannot reproduce their original authoring times. For a new comparison,
+time independent authors from brief access to source delivery, count changed requirements separately from
+failed submissions and log actual review sessions only with participant consent.
+
 ```sh
 python .github/scripts/validate_repository.py
 python -m unittest discover -s tools/tests
