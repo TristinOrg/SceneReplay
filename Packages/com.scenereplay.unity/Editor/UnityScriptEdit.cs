@@ -41,8 +41,22 @@ namespace SceneReplay.Unity.Editor
         public static string Preview(GameObject root, JToken focus, Func<GameObject, bool> script, ExpectedPosition intent)
         {
             UnityEditPreview.Clear();
-            var target = Resolve(root, focus);
+            var saved = (focus as JObject)?["bookmark"] != null ? focus.DeepClone() : null;
+            var target = Resolve(root, saved ?? focus);
             var patch = Measure(target, script, intent);
+            if (saved != null)
+            {
+                // Isolated local scripts cannot depend on siblings. Keep the original selection as
+                // ticket owner, recheck the saved frame and watch the entire target subtree.
+                var write = target.Prepare(patch.Report, patch.Write, patch.Verify, target.Filter.gameObject);
+                return UnityEditPreview.Stage(root, new JArray(patch.Report), 1, () =>
+                {
+                    if (Resolve(root, saved).Filter != target.Filter)
+                        throw new InvalidOperationException("shape.script.stale: bookmarked filter changed.");
+                    write();
+                    return 1;
+                });
+            }
             return target.Stage(patch.Report, patch.Write, patch.Verify).ToString(Formatting.None);
         }
 

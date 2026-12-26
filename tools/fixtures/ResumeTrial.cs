@@ -43,7 +43,7 @@ public static class ResumeTrial
     {
         int count = 0;
         foreach (bool guarded in new[] { false, true })
-        foreach (string change in new[] { "clean", "rename", "before", "after", "pose", "clone" })
+        foreach (string change in new[] { "clean", "rename", "before", "after", "pose", "clone", "unrelated" })
         {
             string arm = guarded ? "checked" : "native";
             var root = EditorSceneManager.OpenScene(Path).GetRootGameObjects()[0];
@@ -63,11 +63,12 @@ public static class ResumeTrial
                 throw new Exception(arm + " preparation failed: " + change);
             count++;
             if (apply == null) continue;
+            if (change == "unrelated") other.name = "Unrelated rename";
             if (change == "after") trigger.center = Vector3.back * .15f;
             if (change == "pose") part.Rotate(90, 0, 0);
             if (change == "clone") filter.sharedMesh = Object.Instantiate(source);
             before = Original();
-            bool expected = change == "clean" || change == "rename";
+            bool expected = change == "clean" || change == "rename" || change == "unrelated";
             if (apply() != expected || apply()) throw new Exception(arm + " decision failed: " + change);
             if (expected)
             {

@@ -90,16 +90,17 @@ namespace SceneReplay.Unity.Editor
             }
 
             // A batch composes the same source guards, Undo writes and readback as a single ticket.
-            internal Action Prepare(JObject report,Action<Mesh> edit,Action extra)
+            internal Action Prepare(JObject report,Action<Mesh> edit,Action extra,GameObject watch=null)
             {
                 report["focus"]=Focus;
                 report["mesh"]=Mesh.name;
-                var stamp=UnitySelectionStamp.Capture(Root);
+                var subject=watch ?? Root;
+                var stamp=UnitySelectionStamp.Capture(subject);
                 return ()=>
                 {
                     UnityModelEdit.RequireScene(Root);
                     if (Filter==null || Mesh==null || Filter.sharedMesh!=Mesh || !Filter.transform.IsChildOf(Root.transform) ||
-                        !colliders.SequenceEqual(Linked()) || stamp!=UnitySelectionStamp.Capture(Root))
+                        !colliders.SequenceEqual(Linked()) || stamp!=UnitySelectionStamp.Capture(subject))
                         throw new InvalidOperationException("shape.mesh.stale: source changed after preview.");
                     UnityModelEdit.Commit(()=>
                     {

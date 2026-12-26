@@ -79,7 +79,7 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
     if "SCRIPT_PASS Restore" not in log.read_text(encoding="utf-8", errors="replace"):
         raise SystemExit(f"Saved script edit not verified. See {log}")
     resume = log.read_text(encoding="utf-8", errors="replace").splitlines()
-    if "REWORK_RESULT cases=25 failures=" not in resume or "REWORK_EDITS 12" not in resume:
+    if "REWORK_RESULT cases=25 failures=" not in resume or "REWORK_EDITS 14" not in resume:
         raise SystemExit(f"Missing or failed saved-part comparison. See {log}")
     if "CHARACTER_PASS Restore" not in log.read_text(encoding="utf-8", errors="replace"):
         raise SystemExit(f"Character prefab reload not verified. See {log}")
