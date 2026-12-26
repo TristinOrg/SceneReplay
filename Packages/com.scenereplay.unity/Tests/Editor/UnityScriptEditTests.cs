@@ -103,6 +103,8 @@ namespace SceneReplay.Unity.Tests
         [TestCase("partial")]
         [TestCase("uv")]
         [TestCase("faces")]
+        [TestCase("normals")]
+        [TestCase("tangents")]
         [TestCase("pose")]
         [TestCase("refuse")]
         [TestCase("abort")]
@@ -123,6 +125,8 @@ namespace SceneReplay.Unity.Tests
                         v[0] = Vector3.zero;
                         input.vertices = v;
                         break;
+                    case "normals": input.normals = new Vector3[input.vertexCount]; break;
+                    case "tangents": input.tangents = new Vector4[input.vertexCount]; break;
                     case "uv": input.uv = null; break;
                     case "faces": input.triangles = input.triangles.Reverse().ToArray(); break;
                     case "pose": go.transform.position = Vector3.one; break;

@@ -162,8 +162,13 @@ namespace SceneReplay.Unity.Editor
                 normals = result.normals;
                 tangents = result.tangents;
                 UnityLatticeEdit.Verify(source, result, points);
-                if (normals.Length < source.normals.Length || tangents.Length < source.tangents.Length ||
-                    normals.Any(n => !float.IsFinite(n.sqrMagnitude)) || tangents.Any(t => !float.IsFinite(t.sqrMagnitude)))
+                var oldNormals = source.normals;
+                var oldTangents = source.tangents;
+                if (normals.Length < oldNormals.Length || tangents.Length < oldTangents.Length ||
+                    normals.Where((n, i) => !float.IsFinite(n.sqrMagnitude) ||
+                        n.sqrMagnitude < 1e-12f && i < oldNormals.Length && oldNormals[i].sqrMagnitude >= 1e-12f).Any() ||
+                    tangents.Where((t, i) => !float.IsFinite(t.sqrMagnitude) ||
+                        !ValidTangent(t) && i < oldTangents.Length && ValidTangent(oldTangents[i])).Any())
                     throw new InvalidOperationException("shape.script.attributes: missing or invalid shading data.");
 
                 var before = source.vertices;
@@ -194,6 +199,9 @@ namespace SceneReplay.Unity.Editor
                     ["beforeSize"] = Size(bounds), ["afterSize"] = Size(after)
                 };
             }
+
+            static bool ValidTangent(Vector4 t) =>
+                ((Vector3)t).sqrMagnitude >= 1e-12f && Mathf.Approximately(Mathf.Abs(t.w), 1f);
 
             static JArray Size(Bounds b) => new JArray(b.size.x, b.size.y, b.size.z);
 
