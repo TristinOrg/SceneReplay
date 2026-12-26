@@ -179,10 +179,11 @@ def exercise_field(project: Path, run: Path, editor: Path, timeout: int, source:
     for case in cases:
         print("FIELD_RESULT", json.dumps(case, sort_keys=True))
     process.check_returncode()
-    verify_field(cases)
+    print("FIELD_SUMMARY", json.dumps(verify_field(cases), sort_keys=True))
 
 
-def verify_field(cases: list[dict]) -> None:
+def verify_field(cases: list[dict]) -> dict[str, dict[str, int]]:
+    """Count observed decisions. Only a ready preview has an application outcome."""
     ready = {"clean", "unrelated", "late"}
     expected = {key: "ready" for key in ready}
     expected["stale"] = "review"
@@ -190,9 +191,19 @@ def verify_field(cases: list[dict]) -> None:
     pairs = {(arm, key) for arm in ("checked", "native") for key in expected}
     if len(cases) != len(pairs) or {(c["arm"], c["case"]) for c in cases} != pairs:
         raise ValueError("Missing or duplicate field trial")
-    if any("error" in c or c.get("decision") != expected[c["case"]] or not isinstance(c.get("ms"), (int, float))
+    if any("error" in c or c.get("decision") != expected[c["case"]] or type(c.get("ms")) not in (int, float)
            or not 0 <= c["ms"] < float("inf") for c in cases):
         raise ValueError("Invalid decision, elapsed time or failed field trial")
+    totals = {arm: dict(review=0, invalid=0, applied=0, stale_at_apply=0) for arm in ("native", "checked")}
+    for case in cases:
+        key, outcome = case["case"], case["decision"]
+        applied = case.get("applied")
+        if applied is not ((key != "late") if key in ready else None):
+            raise ValueError("Missing or inconsistent field application outcome")
+        if outcome == "ready":
+            outcome = "applied" if applied else "stale_at_apply"
+        totals[case["arm"]][outcome] += 1
+    return totals
 
 
 def main() -> None:

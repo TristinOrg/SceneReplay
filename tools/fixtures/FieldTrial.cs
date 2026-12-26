@@ -59,6 +59,8 @@ public static class FieldTrial
         int calls = 0;
         GameObject trial = null;
         Mesh held = null;
+        Vector3[] normals = null;
+        Vector4[] tangents = null;
         bool Edit(GameObject proxy)
         {
             calls++;
@@ -67,6 +69,8 @@ public static class FieldTrial
                 throw new Exception("not isolated");
             if (!DirectStretch.TryEdit(proxy, 1.2f)) return false;
             held = proxy.GetComponent<MeshFilter>().sharedMesh;
+            normals = held.normals;
+            tangents = held.tangents;
             var v = held.vertices;
             switch (label)
             {
@@ -82,7 +86,27 @@ public static class FieldTrial
 
         bool valid = label == "clean" || label == "unrelated";
         string expected = label == "stale" ? "review" : valid || label == "late" ? "ready" : "invalid";
-        var scale = part.localScale;
+        var initialScale = part.localScale;
+        var scale = initialScale;
+        var renderer = part.GetComponent<MeshRenderer>();
+        var materials = renderer ? renderer.sharedMaterials : null;
+        var position = part.localPosition;
+        var rotation = part.localRotation;
+        var colliders = part.GetComponents<Collider>();
+        var shapes = colliders.Select(c => EditorJsonUtility.ToJson(c)).ToArray();
+        bool renamed = false;
+        void CheckProtected()
+        {
+            Require(part.GetComponent<MeshRenderer>() == renderer &&
+                (materials == null || renderer.sharedMaterials.SequenceEqual(materials)), "materials");
+            Require(part.localScale.Equals(scale) && part.localPosition.Equals(position) &&
+                part.localRotation.Equals(rotation) && sibling.GetComponent<MeshFilter>().sharedMesh == source &&
+                sibling.name == (renamed ? "unrelated" : "keep") &&
+                source.vertices.SequenceEqual(points) && source.uv.SequenceEqual(uv) &&
+                source.triangles.SequenceEqual(indices) && part.GetComponents<Collider>().SequenceEqual(colliders) &&
+                colliders.Select(c => EditorJsonUtility.ToJson(c)).SequenceEqual(shapes), "protected state");
+        }
+
         if (label == "stale") part.localScale = scale *= 1.1f;
         string decision;
         watch.Start();
@@ -91,20 +115,33 @@ public static class FieldTrial
         watch.Stop();
         row["decision"] = decision;
         Require(decision == expected && (apply != null) == (expected == "ready"), "decision");
-        Require(target.sharedMesh == source && sibling.name == "keep", "preview changed scene");
-        if (label == "unrelated") sibling.name = "unrelated";
+        CheckProtected();
+        Require(target.sharedMesh == source, "preview changed scene");
+        if (label == "unrelated")
+        {
+            sibling.name = "unrelated";
+            renamed = true;
+        }
         if (label == "late") part.localScale = scale *= 1.1f;
         if (apply != null)
         {
             watch.Start();
             bool applied = apply();
             watch.Stop();
+            row["applied"] = applied;
             Require(applied == valid, "apply");
+            CheckProtected();
+            // A stale ticket must stay spent even if the user restores the old pose.
+            if (label == "late") part.localScale = scale = initialScale;
+            var committed = target.sharedMesh;
+            Require(!apply() && target.sharedMesh == committed, "ticket reused");
+            CheckProtected();
             if (valid)
             {
                 var result = target.sharedMesh;
                 Require(result && result != source && result.triangles.SequenceEqual(indices) &&
-                    result.uv.SequenceEqual(uv) && result.vertexCount == points.Length, "layout");
+                    result.uv.SequenceEqual(uv) && result.vertexCount == points.Length &&
+                    result.normals.SequenceEqual(normals) && result.tangents.SequenceEqual(tangents), "layout");
                 var actual = result.vertices;
                 for (int i = 0; i < points.Length; i++)
                 {
@@ -113,15 +150,12 @@ public static class FieldTrial
                     Require((actual[i] - goal).magnitude <= 1e-5f, "geometry");
                 }
             }
-            Require(!apply(), "ticket reused");
             if (valid) Undo.PerformUndo();
         }
         Require(calls == (label == "stale" ? 0 : 1), "invocation count");
         Require(!trial && !held, "trial cleanup");
-        Require(part.localScale == scale && target.sharedMesh == source && sibling.GetComponent<MeshFilter>().sharedMesh == source &&
-            sibling.name == (label == "unrelated" ? "unrelated" : "keep") &&
-            source.vertices.SequenceEqual(points) && source.uv.SequenceEqual(uv) && source.triangles.SequenceEqual(indices),
-            "protected state or undo");
+        CheckProtected();
+        Require(target.sharedMesh == source, "target or undo");
         Undo.PerformUndo();
         Require(sibling && sibling.name == "prior", "earlier undo lost");
         row["ms"] = Math.Round(watch.Elapsed.TotalMilliseconds, 4);
