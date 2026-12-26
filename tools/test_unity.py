@@ -126,12 +126,45 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
     print("Agent smoke passed:", report["summary"])
 
 
+def history_inputs(folder: Path) -> list[Path]:
+    """Snapshots of one scene, in filename order. Never copy scripts or .meta files."""
+    files = sorted((p for p in folder.iterdir() if p.is_file() and p.suffix.lower() == ".unity"),
+                   key=lambda p: p.name)
+    if len(files) < 2:
+        raise ValueError("Supply at least two ordered .unity snapshots of the same scene")
+    return files
+
+
+def exercise_history(project: Path, run: Path, editor: Path, timeout: int, folder: Path) -> None:
+    history = project / "History"
+    history.mkdir()
+    for index, source in enumerate(history_inputs(folder)):
+        shutil.copyfile(source, history / f"{index:08d}.unity")
+    editor_dir = project / "Assets/Editor"
+    editor_dir.mkdir(exist_ok=True)
+    for name in ("NativeResume", "CheckedResume", "SceneHistoryTrial"):
+        shutil.copy2(ROOT / "tools/fixtures" / (name + ".cs"), editor_dir)
+    log = run / "scene-history.log"
+    process = subprocess.run([
+        str(editor.resolve()), "-batchmode", "-nographics", "-projectPath", str(project),
+        "-executeMethod", "SceneHistoryTrial.Run", "-quit", "-logFile", str(log),
+    ], timeout=timeout)
+    results = [line for line in log.read_text(encoding="utf-8", errors="replace").splitlines()
+               if line.startswith("REWORK_HISTORY ")]
+    if len(results) != 1:
+        raise SystemExit(f"Missing history results. See {log}")
+    print(results[0])
+    process.check_returncode()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--editor", type=Path, required=True)
     parser.add_argument("--results", type=Path, default=ROOT / "Library/SceneReplayTests")
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--agent-smoke", action="store_true", help="Also exercise two Editor sessions and exported GLB")
+    parser.add_argument("--scene-history", type=Path,
+                        help="Directory of snapshots of one scene in filename order, tested without project scripts")
     args = parser.parse_args()
     args.results.mkdir(exist_ok=True, parents=True)
     run = Path(tempfile.mkdtemp(dir=args.results.resolve(), prefix="run-"))
@@ -150,6 +183,8 @@ def main() -> None:
         process.check_returncode()
         if args.agent_smoke:
             exercise_agent(project, run, args.editor, args.timeout)
+        if args.scene_history:
+            exercise_history(project, run, args.editor, args.timeout, args.scene_history)
 
 
 if __name__ == "__main__":
