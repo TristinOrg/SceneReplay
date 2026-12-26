@@ -92,6 +92,59 @@ namespace SceneReplay.Unity.Tests
             Assert.AreSame(before,filter.sharedMesh);
         }
 
+        [Test]
+        public void UnevenTwinRimsKeepTheMeasuredSections()
+        {
+            Socket(16);
+            var original=mesh.triangles;
+            var vertices=mesh.vertices;
+            mesh.triangles=Enumerable.Range(0,original.Length/3)
+                .Where(k=>original[3*k]!=vertices.Length-1)
+                .SelectMany(k=>original.Skip(3*k).Take(3)).ToArray();
+            var report=UnityHybridRecovery.Create(source);
+            rebuilt=Selection.activeGameObject;
+            Assert.AreEqual(1,(int)report["parametric"],report.ToString());
+            Assert.IsTrue((bool)report["parts"][0]["measuredRings"]);
+            var filter=rebuilt.GetComponentInChildren<MeshFilter>();
+            var before=filter.sharedMesh;
+            var preview=JObject.Parse(UnityGeometryEdit.Run(rebuilt,
+                "{'edits':[{'nodeId':'m0.r0','coordinates':{'/profile/2/x':0.98}}]}"));
+            UnityEditPreview.Apply(rebuilt,(string)preview["ticket"]);
+            CollectionAssert.AreEqual(before.uv,filter.sharedMesh.uv);
+            CollectionAssert.AreEqual(before.triangles,filter.sharedMesh.triangles);
+            Assert.AreEqual(16,before.vertices.Zip(filter.sharedMesh.vertices,(a,b)=>(a-b).magnitude).Count(d=>d>1e-4f));
+            Undo.PerformUndo();
+            Assert.AreSame(before,filter.sharedMesh);
+        }
+
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DomeRequiresEveryInteriorVertexOnTheSphere(bool dent)
+        {
+            const int count=16;
+            var points=new List<Vector3>();
+            var faces=new List<int>();
+            for (int row=0;row<5;row++)
+            for (int k=0;k<count;k++)
+            {
+                float a=k*2*Mathf.PI/count;
+                float h=row<3 ? row-2 : row==3 ? 0.4f+0.06f*(k%2) : 0.8f;
+                float r=h<=0 ? 1f : Mathf.Sqrt(1-h*h);
+                if (dent && k==0 && row==4) r*=0.8f;
+                points.Add(new Vector3(r*Mathf.Cos(a),h,r*Mathf.Sin(a)));
+                int i=row*count+k,j=row*count+(k+1)%count;
+                if (row<4) faces.AddRange(new[]{j,i,i+count,j,i+count,j+count});
+                else faces.AddRange(new[]{5*count,j,i});
+            }
+            points.Add(Vector3.up);
+            mesh.SetVertices(points);
+            mesh.SetTriangles(faces,0);
+            var report=UnityHybridRecovery.Create(source);
+            rebuilt=Selection.activeGameObject;
+            Assert.AreEqual(dent?0:1,(int)report["parametric"],report.ToString());
+            if (!dent) Assert.AreEqual(3,(int)report["parts"][0]["points"]);
+        }
+
         [TestCase("twist")]
         [TestCase("missing")]
         [TestCase("reverse")]

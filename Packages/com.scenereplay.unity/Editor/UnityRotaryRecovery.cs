@@ -6,8 +6,8 @@ using Part = SceneReplay.Unity.Editor.UnityMeshRegions.Region;
 
 namespace SceneReplay.Unity.Editor
 {
-    /// <summary>Infer station radii and offsets for a turned part with a single rim and a filled end.
-    /// Hybrid only: the measured angular samples and triangulated end disk follow the fitted stations.</summary>
+    /// <summary>Infer station radii and offsets for a turned part with one or two open rims.
+    /// Hybrid only. Preserve nonuniform radial samples and the original end triangulation.</summary>
     internal static class UnityRotaryRecovery
     {
         internal static ShapeNode Recover(UnityMeshRegions scan,Part part,out int[] rows)
@@ -33,17 +33,22 @@ namespace SceneReplay.Unity.Editor
             var boundary = new Dictionary<Vector3,Vector3>();
             foreach (var edge in edges)
                 if (!edges.Contains((edge.b,edge.a)) && !boundary.TryAdd(edge.a,edge.b)) return null;
-            int count = boundary.Count;
-            if (count<8 || count>256 || part.Faces.Count!=2*neighbors.Count-count-2) return null;
+            if (boundary.Count<8 || boundary.Count>512) return null;
             var first = boundary.Keys.First();
             var start = first;
             var ring = new HashSet<Vector3>();
             while (ring.Add(start))
                 if (!boundary.TryGetValue(start,out start)) return null;
-            if (!first.Equals(start) || ring.Count!=count) return null;
+            int count=ring.Count;
+            bool twin=boundary.Count==2*count;
+            if (!first.Equals(start) || count<8 || count>256 ||
+                (!twin && boundary.Count!=count) ||
+                part.Faces.Count!=2*neighbors.Count-boundary.Count-(twin?0:2)) return null;
 
             var origin = first+ring.Aggregate(Vector3.zero,(s,p)=>s+(p-first))/count;
-            var axis = boundary.Aggregate(Vector3.zero,(s,e)=>s+Vector3.Cross(e.Key-origin,e.Value-origin));
+            // The opposite rim has inverse winding. Adding its area would cancel equal
+            // openings and flip the station order for a wider second rim.
+            var axis = ring.Aggregate(Vector3.zero,(s,p)=>s+Vector3.Cross(p-origin,boundary[p]-origin));
             float eps = part.Box.size.magnitude*1e-5f;
             if (!float.IsFinite(axis.sqrMagnitude) || axis.magnitude<=eps*eps) return null;
             axis /= axis.magnitude;
@@ -64,12 +69,17 @@ namespace SceneReplay.Unity.Editor
                 if (row>=128) return null;
                 float r = ring.Average(Radius), h = ring.Average(Height);
                 if (r<=eps) return null;
+                // A pole of a lathed part sometimes ends in a remeshed hemisphere. A nonuniform
+                // station there belongs to the cap, but only if every remaining sample passes the
+                // spherical check below. Never promote a single protruding interior vertex.
+                if (ring.Any(p=>Mathf.Abs(Radius(p)-r)>0.02f*r+eps || Mathf.Abs(Height(p)-h)>0.005f*r+eps))
+                {
+                    if (twin) return null;
+                    break;
+                }
                 var used = new HashSet<int>();
                 foreach (var p in ring)
                 {
-                    // Keep mild ovality, uneven angular sampling and small axial offsets as residuals.
-                    if (Mathf.Abs(Radius(p)-r)>0.02f*r+eps || Mathf.Abs(Height(p)-h)>0.005f*r+eps)
-                        return null;
                     float sector = Mathf.Atan2(Vector3.Dot(p-origin,binormal),Vector3.Dot(p-origin,radial))*
                         count/(2*Mathf.PI);
                     int nearest = Mathf.RoundToInt(sector);
@@ -85,11 +95,31 @@ namespace SceneReplay.Unity.Editor
             if (last<2 || node.Profile.Max(p=>p.Y)-node.Profile.Min(p=>p.Y)<=eps*4 ||
                 !UnityOpenLathe.Simple(node.Profile,eps)) return null;
             var end = node.Profile[last];
-            foreach (var p in neighbors.Keys)
+            bool dome=false;
+            if (twin)
             {
-                if (stations.ContainsKey(p)) continue;
-                if (Radius(p)>=end.X || Mathf.Abs(Height(p)-end.Y)>0.02f*end.X+eps) return null;
-                stations.Add(p,last);
+                if (neighbors.Count!=stations.Count || boundary.Any(e=>stations[e.Key]!=stations[e.Value] ||
+                    stations[e.Key]!=0 && stations[e.Key]!=last)) return null;
+            }
+            else
+            {
+                var inside=neighbors.Keys.Where(p=>!stations.ContainsKey(p)).ToArray();
+                float Offset(Vector3 p)=>Height(p)-end.Y;
+                if (inside.Any(p=>Radius(p)>=end.X)) return null;
+                if (inside.Any(p=>Mathf.Abs(Offset(p))>0.02f*end.X+eps))
+                {
+                    // A shallow pole must be centered and lie within the last meridian slope.
+                    bool pole=inside.Length==1 && Radius(inside[0])<eps*2 && Offset(inside[0])>=0 &&
+                        Offset(inside[0])<0.08f*end.X && node.Profile[last-1].X>end.X;
+                    if (!pole)
+                    {
+                        dome=inside.Length>count && inside.Any(p=>Radius(p)<0.05f*end.X) &&
+                            inside.All(p=>Offset(p)>0 &&
+                                Mathf.Abs((p-origin-axis*end.Y).magnitude-end.X)<end.X*0.005f+eps);
+                        if (!dome) return null;
+                    }
+                }
+                foreach (var p in inside) stations.Add(p,last);
             }
 
             // Every strip cell has two triangles joining corresponding sectors. Ignore diagonal choice,
@@ -102,7 +132,7 @@ namespace SceneReplay.Unity.Editor
                 if (stations[a]==last && stations[b]==last && stations[c]==last)
                 {
                     var normal = Vector3.Cross(b-a,c-a);
-                    if (Vector3.Dot(normal,axis)<normal.magnitude*0.98f) return null;
+                    if (twin || Vector3.Dot(normal,axis)<normal.magnitude*(dome?0.05f:0.98f)) return null;
                     disk++;
                     continue;
                 }
@@ -115,7 +145,7 @@ namespace SceneReplay.Unity.Editor
                 if ((k+1)%count!=(upper ? kb : ka) || (kc!=ka && kc!=kb) ||
                     !cells.Add((Math.Min(stations[a],stations[c]),k,upper))) return null;
             }
-            if (disk<count-2 || cells.Count!=2*last*count) return null;
+            if ((!twin && disk<count-2) || cells.Count!=2*last*count) return null;
             node.Parameters["radialSegments"]=Math.Min(64,count);
             node.Parameters["openShell"]=1;
             node.Transform.Position=origin.ToForge();
