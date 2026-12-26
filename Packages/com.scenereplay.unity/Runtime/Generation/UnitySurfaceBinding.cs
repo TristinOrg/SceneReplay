@@ -19,6 +19,7 @@ namespace SceneReplay.Unity
         public bool UsesSweepSamples => sweepWidth>0;
         [SerializeField] private Vector2Int[] capCorners;
         [SerializeField] private Vector3[] capWeights;
+        [SerializeField] private Vector3[] cageOffsets;
         public bool UsesCapSamples => capCorners?.Length>0 || capWeights?.Length>0;
         [SerializeField] private int sweepWidth;
         [SerializeField] private int[] sweepKeys;
@@ -26,6 +27,7 @@ namespace SceneReplay.Unity
 
         public void Initialize(Mesh template, int[] indices, string shape)
         {
+            cageOffsets=null;
             capCorners=null;
             capWeights=null;
             sweepWidth=0;
@@ -51,6 +53,25 @@ namespace SceneReplay.Unity
             Initialize(template,indices,"lowpoly/profile-cage");
             capCorners=corners;
             capWeights=weights;
+        }
+
+        /// <summary>Retain the measured sub-control detail of imported profile cages.
+        /// Always apply it relative to the original cage, never to the last edited mesh.</summary>
+        public void PreserveCageDetail(Mesh template,Vector3[] source)
+        {
+            if (type!="lowpoly/profile-cage" || source==null || source.Length!=mapping.Length ||
+                template.vertexCount!=count || cageOffsets?.Length>0)
+                throw new ArgumentException("Expected the original cage and one position per sample.");
+            var positions=Project(template);
+            float limit=template.bounds.size.sqrMagnitude*1e-7f;
+            for (int i=0;i<positions.Length;i++)
+            {
+                var residual=source[i]-positions[i];
+                if (!float.IsFinite(residual.sqrMagnitude) || residual.sqrMagnitude>limit)
+                    throw new ArgumentException("Cage correspondence exceeds source tolerance.");
+                positions[i]=residual;
+            }
+            cageOffsets=positions;
         }
 
         /// <summary>Bind a verified revolved surface using measured profile rows in template space.</summary>
@@ -108,7 +129,7 @@ namespace SceneReplay.Unity
                 type != shape || count != next.vertexCount || Array.Exists(mapping,i=>i<0 || i>=count) ||
                 !System.Linq.Enumerable.SequenceEqual(topology,next.triangles))
                 throw new InvalidOperationException("shape.surface.topology: this edit would invalidate the imported UV layout.");
-            if (!UsesRadialSamples && sweepWidth==0 && !UsesCapSamples) return;
+            if (!UsesRadialSamples && sweepWidth==0 && !UsesCapSamples && !(cageOffsets?.Length>0)) return;
             if (UsesRadialSamples && (radialSamples==null || radialSamples.Length!=mapping.Length))
                 throw new InvalidOperationException("shape.surface.mapping: missing radial samples.");
             var original=current.vertices;
@@ -164,6 +185,9 @@ namespace SceneReplay.Unity
                 capWeights.Length!=mapping.Length || Array.Exists(capCorners,c=>c.x<0 || c.y<0 ||
                     c.x>=controls.Length || c.y>=controls.Length)))
                 throw new InvalidOperationException("shape.surface.mapping: invalid cage samples.");
+            bool detail=cageOffsets?.Length>0;
+            if (detail && (type!="lowpoly/profile-cage" || cageOffsets.Length!=mapping.Length))
+                throw new InvalidOperationException("shape.surface.mapping: invalid cage detail.");
             var result=new Vector3[mapping.Length];
             for (int i=0;i<result.Length;i++)
             {
@@ -180,6 +204,7 @@ namespace SceneReplay.Unity
                     var s=radialSamples[i];
                     result[i]=new Vector3(c.x*s.x,c.y+s.y,c.x*s.z);
                 }
+                if (detail) result[i]+=cageOffsets[i];
             }
             return result;
         }

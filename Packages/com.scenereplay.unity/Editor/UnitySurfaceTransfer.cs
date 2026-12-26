@@ -173,6 +173,7 @@ namespace SceneReplay.Unity.Editor
             else if (part.RadialRows!=null) binding.InitializeRadial(template,mapping,mesh.vertices,part.RadialProfile.Count);
             else if (corners!=null) binding.InitializeCage(template,mapping,corners,weights);
             else binding.Initialize(template,mapping,type);
+            if (type=="lowpoly/profile-cage") binding.PreserveCageDetail(template,mesh.vertices);
             return true;
         }
     }
