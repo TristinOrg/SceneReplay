@@ -54,6 +54,17 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void InvalidBookmarkCannotTurnNameHintsIntoAnEdit()
+        {
+            var stamp=UnitySelectionStamp.Capture(root);
+            Assert.Throws<ArgumentException>(()=>UnityModelAgent.Run(root,
+                "{'mode':'scene','action':'bookmark','nodeId':''}"));
+            Assert.Throws<ArgumentException>(()=>UnityModelAgent.Run(root,
+                "{'mode':'scene','action':'resolve','bookmark':{'version':2,'name':'Case1'}}"));
+            Assert.AreEqual(stamp,UnitySelectionStamp.Capture(root));
+        }
+
+        [Test]
         public void UsesWorldBoundsOfUnequalAssetsWithSingleUndo()
         {
             var plan=UnitySceneFleet.Run(root,Layout());

@@ -26,6 +26,14 @@ namespace SceneReplay.Unity.Editor
             return state.Result;
         }
 
+        // Reacquisition compares mesh data across imports. Preview stamps still include live instance IDs.
+        internal static string MeshContent(Mesh mesh)
+        {
+            var state=new State();
+            state.GeometryData(mesh);
+            return state.Result;
+        }
+
         // A preservation check on one mesh must ignore unrelated sibling edits and model metadata.
         internal static string Part(Transform target)
         {
@@ -133,7 +141,11 @@ namespace SceneReplay.Unity.Editor
 
             private void Geometry(Mesh mesh)
             {
-                if (!First(mesh)) return;
+                if (First(mesh)) GeometryData(mesh);
+            }
+
+            internal void GeometryData(Mesh mesh)
+            {
                 if (mesh.subMeshCount>1024 || mesh.vertexCount>4000000) throw Limit();
                 Value(mesh.bounds);
                 hash.Append(mesh.vertexCount);

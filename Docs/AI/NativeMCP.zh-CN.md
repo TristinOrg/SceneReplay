@@ -120,6 +120,8 @@ async def preview_assembly(sdk, reference):
 
 ### 场景、装配与预算
 
+在已保存且无未保存修改的场景中，用 inventory 的静态网格 ID 请求 `{"mode":"scene","action":"bookmark","nodeId":"unity:123"}`。调用方保存返回的 bookmark 对象。下次选中同一场景根，把书签原样传给 `mode=scene, action=resolve, bookmark=…`。只有 resolved 为 true 才使用返回的当前 nodeId 重新预览。若对象删除、根不符、网格内容或相对位置变化，返回原因与最多八个候选。书签没有写入权限，也不能续用旧票据。
+
 | 目的 | 单次请求 |
 | --- | --- |
 | 分页读取层级 | `{"mode":"scene","action":"inventory","kind":"static","limit":50}` |

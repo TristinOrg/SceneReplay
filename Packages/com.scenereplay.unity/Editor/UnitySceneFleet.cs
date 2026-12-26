@@ -28,8 +28,65 @@ namespace SceneReplay.Unity.Editor
             {
                 "inventory"=>Inventory(root,request),
                 "layout"=>Layout(root,request),
-                _=>throw new ArgumentException("shape.scene.action: use inventory or layout.")
+                "bookmark"=>Bookmark(root,request),
+                "resolve"=>ResolveBookmark(root,request),
+                _=>throw new ArgumentException("shape.scene.action: use inventory, layout, bookmark or resolve.")
             };
+        }
+
+        // The bookmark is caller-held evidence, never a write ticket. Names only help with manual review.
+        private static JObject Bookmark(GameObject root,JObject request)
+        {
+            UnityMeshEdit.Fields(request,"action","nodeId");
+            if (request["nodeId"]?.Type!=JTokenType.String || string.IsNullOrWhiteSpace((string)request["nodeId"]))
+                throw new ArgumentException("shape.scene.bookmark: supply a current inventory ID.");
+            if (string.IsNullOrEmpty(root.scene.path) || root.scene.isDirty)
+                throw new InvalidOperationException("shape.scene.save: save the scene before bookmarking a part.");
+            var part=UnityModelEdit.Resolve(root,root.GetComponent<UnityShapeModel>(),(string)request["nodeId"]);
+            var mesh=part.GetComponent<MeshFilter>()?.sharedMesh;
+            if (mesh==null) throw new ArgumentException("shape.scene.bookmark: choose a static mesh.");
+            var locator=new JObject {
+                ["version"]=1,["root"]=GlobalObjectId.GetGlobalObjectIdSlow(root.transform).ToString(),
+                ["part"]=GlobalObjectId.GetGlobalObjectIdSlow(part).ToString(),["name"]=part.name,
+                ["geometry"]=UnitySelectionStamp.MeshContent(mesh),
+                ["position"]=UnityMeshRegions.Vec(root.transform.InverseTransformPoint(part.position))
+            };
+            return new JObject { ["bookmark"]=locator };
+        }
+
+        private static JObject ResolveBookmark(GameObject root,JObject request)
+        {
+            UnityMeshEdit.Fields(request,"action","bookmark");
+            var bookmark=request["bookmark"] as JObject;
+            UnityMeshEdit.Fields(bookmark,"version","root","part","name","geometry","position");
+            if (bookmark["version"]?.Type!=JTokenType.Integer || (double)bookmark["version"]!=1 ||
+                new[]{"root","part","name","geometry"}.Any(k=>bookmark[k]?.Type!=JTokenType.String) ||
+                !GlobalObjectId.TryParse((string)bookmark["root"],out var origin) ||
+                !GlobalObjectId.TryParse((string)bookmark["part"],out var id) ||
+                origin.identifierType!=2 || id.identifierType!=2 || !id.assetGUID.Equals(origin.assetGUID))
+                throw new ArgumentException("shape.scene.bookmark: expected a version 1 scene bookmark.");
+            var position=UnityMeshEdit.Vector(bookmark["position"]);
+
+            JObject Refuse(string reason)
+            {
+                string name=(string)bookmark["name"];
+                var hints=Inventory(root,new JObject { ["name"]=name.Substring(0,Math.Min(128,name.Length)),
+                    ["kind"]="static",["limit"]=8 });
+                return new JObject { ["resolved"]=false,["reason"]=reason,
+                    ["candidates"]=hints["rows"],["matched"]=hints["matched"] };
+            }
+
+            if (!origin.Equals(GlobalObjectId.GetGlobalObjectIdSlow(root.transform))) return Refuse("root");
+            var target=GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) as Transform;
+            if (target==null || !target.IsChildOf(root.transform) ||
+                !id.Equals(GlobalObjectId.GetGlobalObjectIdSlow(target))) return Refuse("missing");
+            var mesh=target.GetComponent<MeshFilter>()?.sharedMesh;
+            if (mesh==null || UnitySelectionStamp.MeshContent(mesh)!=(string)bookmark["geometry"]) return Refuse("geometry");
+            if (root.transform.InverseTransformPoint(target.position)!=position) return Refuse("pose");
+            string node=root.TryGetComponent<UnityShapeModel>(out var model) && model.TryGetNodeId(target,out var binding)
+                ? binding : Id(target);
+            return new JObject { ["resolved"]=true,["nodeId"]=node,["name"]=target.name,
+                ["renamed"]=target.name!=(string)bookmark["name"],["position"]=UnityMeshRegions.Vec(target.position) };
         }
 
         private static JObject Inventory(GameObject root,JObject request)

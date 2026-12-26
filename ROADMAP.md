@@ -30,9 +30,9 @@
 
 ## Current work
 
-**端盖修复通过回归。**
+**已验证跨进程部件定位。**
 
-- **下一步**　验证持久定位和旧票据失效。独立资产留给 P48。
+- **下一步**　核验中段延长、端部刚性和接触约束。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -77,6 +77,8 @@ Every milestone should include, where applicable:
   两组均在新空场景用同一可读 FBX、一个独立受保护对象，各有一次可撤销试改和一次复放，每次 Undo 后核对场景。核对源文件、逐三角面世界坐标（0.0001 m）、绕序、材质槽和 UV0（0.00001）。按行交替先后，工具总超时 600 s。直接组由同型号 AI 在看不到样本和仓库实现时一次性编写[原生脚本](tools/fixtures/DirectRadius.cs)，另一组走 `UnityModelAgent` 的固定 `latheRadius` 请求。比较的是两段冻结代码，未测交互式大模型生成时间或人工介入成本。
 
 - **P42-03**　发现闭合圆柱重建时重新生成了端盖。现在仅在 `latheRadius` 路径识别局部轴向的多边形端盖，复用侧壁拟合和原面绑定，保留原始端盖、UV 与材质槽。原 5 项回归两组均通过 Cylinder 和 can，均拒绝 bottle-oil、soda-can、barrel。两组阴性对照仍为 2/2，未观察到误改。未证明优于脚本。
+
+- **P43**　复用 Unity GlobalObjectId 和网格数据指纹。在两个 Unity 进程中对同一 FBX 的同名实例做保存、重开、改名、强制重导入与二次编辑，旧票据拒绝，撤销成功。调换位置、丢失几何、目标删除时拒绝猜测。仅适用于保存过的场景，调用方保存书签。
 
 ## Delivery history
 

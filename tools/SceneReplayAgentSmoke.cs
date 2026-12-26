@@ -2,7 +2,9 @@ using System;
 using System.IO;
 using System.Linq;
 using Newtonsoft.Json.Linq;
+using SceneReplay.Unity.Editor;
 using UnityEditor;
+using UnityEditor.SceneManagement;
 using UnityEngine;
 
 /// <summary>Runs only in the disposable test project prepared by tools/test_unity.py.</summary>
@@ -35,6 +37,78 @@ public static class SceneReplayAgentSmoke
         var page = Run("scene-context", Target);
         if ((int)page["total"] != 1 || (string)page["rows"][0][0] != Target)
             throw new Exception("Missing or ambiguous binding.");
+    }
+
+    // Persist a read-only part locator and a deliberately stale ticket across two Editor processes.
+    private const string MachinePath = "Assets/Bookmark.unity", MeshPath = "Assets/BookmarkPart.fbx";
+    private static string PartId(Transform part) => "unity:" + part.GetInstanceID();
+
+    private static string Layout(GameObject root, string left, string right) =>
+        (string)UnitySceneFleet.Run(root, new JObject { ["action"]="layout", ["axis"]="x",
+            ["gap"]=0.25, ["ids"]=new JArray(left,right) })["ticket"];
+
+    private static void SaveBookmark()
+    {
+        var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
+        File.Copy("merged-chair.fbx",MeshPath);
+        AssetDatabase.ImportAsset(MeshPath,ImportAssetOptions.ForceSynchronousImport);
+        var mesh=AssetDatabase.LoadAssetAtPath<GameObject>(MeshPath).GetComponentInChildren<MeshFilter>().sharedMesh;
+        var root=new GameObject("Machine");
+        Transform Part(float x)
+        {
+            var part=new GameObject("Twin",typeof(MeshFilter),typeof(MeshRenderer)).transform;
+            part.GetComponent<MeshFilter>().sharedMesh=mesh;
+            part.SetParent(root.transform,false);
+            part.localPosition=Vector3.right*x;
+            return part;
+        }
+        var left=Part(-2);
+        var right=Part(2);
+        if (!EditorSceneManager.SaveScene(scene,MachinePath)) throw new Exception("Cannot save twins.");
+        var request=new JObject { ["mode"]="scene",["action"]="bookmark",["nodeId"]=PartId(right) };
+        var entry=UnityModelAgent.Run(root,request.ToString());
+        entry["ticket"]=Layout(root,PartId(left),PartId(right));
+        File.WriteAllText("bookmark.json",entry.ToString());
+        right.name="Renamed";
+        if (!EditorSceneManager.SaveScene(scene,MachinePath)) throw new Exception("Cannot save rename.");
+    }
+
+    private static void RestoreBookmark()
+    {
+        AssetDatabase.ImportAsset(MeshPath,ImportAssetOptions.ForceSynchronousImport|ImportAssetOptions.ForceUpdate);
+        var root=EditorSceneManager.OpenScene(MachinePath).GetRootGameObjects().Single();
+        var left=root.transform.GetChild(0);
+        var right=root.transform.GetChild(1);
+        var entry=JObject.Parse(File.ReadAllText("bookmark.json"));
+        var request=new JObject { ["mode"]="scene",["action"]="resolve",["bookmark"]=entry["bookmark"] };
+        JObject Resolve(GameObject selected)=>UnityModelAgent.Run(selected,request.ToString());
+        var result=Resolve(root);
+        if (!(bool)result["resolved"] || !(bool)result["renamed"] || (string)result["nodeId"]!=PartId(right) ||
+            result["ticket"]!=null || (string)Resolve(left.gameObject)["reason"]!="root")
+            throw new Exception("Bookmark lost across restart: "+result);
+        try
+        {
+            UnityEditPreview.Apply(root,(string)entry["ticket"]);
+            throw new Exception("Stale ticket accepted.");
+        }
+        catch (InvalidOperationException e) when (e.Message.Contains("shape.preview.stale")) { }
+        var stamp=UnitySelectionStamp.Capture(root);
+        UnityEditPreview.Apply(root,Layout(root,PartId(left),(string)result["nodeId"]));
+        if (left.position.x!=-2 || right.position.x==2) throw new Exception("Wrong twin moved.");
+        Undo.PerformUndo();
+        if (stamp!=UnitySelectionStamp.Capture(root)) throw new Exception("Undo lost the twins.");
+        right.localPosition=Vector3.left*2;
+        left.localPosition=Vector3.right*2;
+        if ((string)Resolve(root)["reason"]!="pose") throw new Exception("Swapped twins accepted.");
+        right.localPosition=Vector3.right*2;
+        right.GetComponent<MeshFilter>().sharedMesh=null;
+        if ((string)Resolve(root)["reason"]!="geometry") throw new Exception("Missing mesh accepted.");
+        UnityEngine.Object.DestroyImmediate(right.gameObject);
+        UnityEngine.Object.Instantiate(left,root.transform).name="Twin";
+        var missing=Resolve(root);
+        if ((bool)missing["resolved"] || missing["nodeId"]!=null || ((JArray)missing["candidates"]).Count!=2)
+            throw new Exception("Ambiguous twin resolution: "+missing);
+        Debug.Log("BOOKMARK_PASS Restore");
     }
 
     /// <summary>Creates and edits a real sample through the same file requests as the agent.</summary>
@@ -113,6 +187,7 @@ public static class SceneReplayAgentSmoke
             ["prefab"]=variant["prefab"],["original"]=person["prefab"],
             ["leg"]=applied["after"]["rig"]["measurements"]["leftLegLength"]
         }.ToString());
+        SaveBookmark();
         Debug.Log("AGENT_PASS Save");
     }
 
@@ -195,6 +270,7 @@ public static class SceneReplayAgentSmoke
             UnityEngine.Object.DestroyImmediate(actor);
         }
         Debug.Log("CHARACTER_PASS Restore");
+        RestoreBookmark();
         Debug.Log("AGENT_PASS Restore");
     }
 }
