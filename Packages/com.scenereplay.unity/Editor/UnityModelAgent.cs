@@ -135,6 +135,9 @@ namespace SceneReplay.Unity.Editor
                 case "autoFit":
                     request.Remove("mode");
                     return UnityVisualPlanner.Run(selection,request);
+                case "lattice":
+                    request.Remove("mode");
+                    return UnityLatticeEdit.Run(selection,request);
                 case "mesh":
                     request.Remove("mode");
                     return UnityMeshEdit.Run(selection,request);

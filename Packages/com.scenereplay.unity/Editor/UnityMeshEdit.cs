@@ -42,7 +42,7 @@ namespace SceneReplay.Unity.Editor
 
             internal Target(GameObject root,JToken focus)
             {
-                UnityEditPreview.Clear();
+                // Preview entry points clear tickets before parsing. Read-only inspections must not consume them.
                 UnityModelEdit.RequireScene(root);
                 Root=root;
                 if (focus==null)
@@ -211,7 +211,7 @@ namespace SceneReplay.Unity.Editor
                 Points=next;
             }
 
-            internal JObject Stage(int steps)
+            internal JObject Stage(int steps,Action<Mesh> verify=null)
             {
                 int moved=0;
                 float peak=0;
@@ -232,6 +232,7 @@ namespace SceneReplay.Unity.Editor
                     copy.RecalculateBounds();
                     copy.RecalculateNormals();
                     if (copy.tangents.Length>0 && copy.uv.Length>0) copy.RecalculateTangents();
+                    verify?.Invoke(copy);
                 });
             }
         }
