@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 from pathlib import Path
 import shutil
 import statistics
@@ -293,6 +294,45 @@ public static class FbxBenchmark
             ["probeTriangles"]=probedTriangles, ["probes"]=probes, ["editChecks"]=checks };
     }
 
+    // Cross-check an untouched project asset against the independently instantiated hybrid.
+    // Unknown roles are valid. Invented evidence, misplaced region IDs and lost faces are not.
+    private static JObject CheckSemantics(GameObject asset,JToken mapping,int triangles)
+    {
+        var pending=mapping["parts"].ToDictionary(p=>(string)p["id"]);
+        int total=pending.Count,offset=0,faces=0,known=0,ambiguous=0;
+        do
+        {
+            var page=UnitySemanticScan.Run(asset,new JObject { ["offset"]=offset,["maxParts"]=256 });
+            if (!(bool)page["asset"] || page["skipped"].Any() || (int)page["total"]!=total ||
+                !page["parts"].Any() || (int)page["offset"]!=offset)
+                throw new Exception("Incomplete semantic inventory: "+asset.name);
+            foreach (var part in page["parts"])
+            {
+                string id=(string)part["id"];
+                if (!pending.Remove(id,out var actual) || (string)actual["mode"]!=(string)part["route"] ||
+                    ((string)part["route"]=="parametric" ?
+                        (string)part["nodeId"]!=id || (string)actual["type"]!=(string)part["type"] :
+                        (string)actual["target"]!=(string)part["residualId"] || part["reason"]==null))
+                    throw new Exception("Semantic route mismatch: "+asset.name+" "+id);
+                bool conflict=(bool)part["ambiguous"];
+                if (conflict) ambiguous++;
+                if ((string)part["role"]!="unknown")
+                {
+                    var best=part["candidates"].First;
+                    if (conflict || best==null || (string)best["role"]!=(string)part["role"] ||
+                        !best["evidence"].Any() || !((float)part["confidence"]>0 && (float)part["confidence"]<=1))
+                        throw new Exception("Unsupported semantic label: "+asset.name+" "+id);
+                    known++;
+                }
+                faces+=(int)part["triangles"];
+                offset++;
+            }
+            if ((bool)page["truncated"]!=(offset<total)) throw new Exception("Invalid semantic cursor: "+asset.name);
+        } while (offset<total);
+        if (pending.Count!=0 || faces!=triangles) throw new Exception("Semantic coverage mismatch: "+asset.name);
+        return new JObject { ["regions"]=total,["labeled"]=known,["ambiguous"]=ambiguous };
+    }
+
     public static void Run()
     {
         foreach (var file in Directory.GetFiles("Assets","*.fbx").OrderBy(x=>x))
@@ -319,6 +359,8 @@ public static class FbxBenchmark
             row["meshes"] = original.Length;
             row["triangles"] = meshes.Sum(m=>m.triangles.Length/3);
             row["outputTriangles"] = copy.GetComponentsInChildren<MeshFilter>(true).Sum(f=>f.sharedMesh.triangles.Length/3);
+            if (Environment.GetEnvironmentVariable("SCENEREPLAY_CHECK_SEMANTICS")=="1")
+                row["semantics"]=CheckSemantics(AssetDatabase.LoadAssetAtPath<GameObject>(path),mapping,(int)row["triangles"]);
             row["fit"] = fitted;
             row["raw"] = raw;
             row["views"] = report["silhouetteIoU"];
@@ -380,7 +422,7 @@ def _validate_checks(row):
 
 
 def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None, min_probe_coverage=0,
-             asset_floors=None, max_unverified_regions=None):
+             asset_floors=None, max_unverified_regions=None, check_semantics=False):
     """Apply fidelity limits to every asset. Gate pooled coverage only on equipment or user models."""
     if not rows or len(rows) != len(groups) or {r["name"] for r in rows} != set(groups):
         raise ValueError("Missing, duplicate or unexpected benchmark results")
@@ -404,6 +446,16 @@ def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None, min_pr
         if max_growth is not None and row["triangleRatio"] > max_growth:
             failures.append(f"{name}: output/input triangle ratio exceeds {max_growth}")
         total = totals.setdefault(group, dict(assets=0, triangles=0, editable=0, minIoU=1))
+        if check_semantics:
+            semantic = row.get("semantics")
+            counts = ("regions", "labeled", "ambiguous")
+            if (not isinstance(semantic, dict) or any(type(semantic.get(k)) is not int or semantic[k] < 0 for k in counts)
+                    or semantic["regions"] != row["fit"] + row["raw"] or semantic["regions"] == 0
+                    or semantic["labeled"] + semantic["ambiguous"] > semantic["regions"]):
+                raise ValueError(f"{name}: missing or inconsistent semantic inventory")
+            inventory = total.setdefault("semantics", dict.fromkeys(counts, 0))
+            for key in counts:
+                inventory[key] += semantic[key]
         total["assets"] += 1
         total["triangles"] += source
         total["editable"] += editable
@@ -490,6 +542,8 @@ def main():
     parser.add_argument("--max-unverified-regions", type=asset_limit, action="append", default=[], metavar="NAME.fbx=COUNT",
                         help="Limit fitted regions lacking a verified edit on one model. Failed edits always abort.")
     parser.add_argument("--min-iou", type=ratio, default=0.93, help="Worst of four views on every FBX (0.93 to 1)")
+    parser.add_argument("--check-semantics", action="store_true",
+                        help="Require complete region inventories and matching semantic routes on every asset")
     parser.add_argument("--max-growth", type=float, help="Maximum output/input triangle ratio on each FBX")
     args = parser.parse_args()
     if args.min_iou < 0.93 or (args.max_growth is not None and
@@ -525,14 +579,15 @@ def main():
         (scripts / "FbxBenchmark.cs").write_text(RUNNER, encoding="utf-8")
         log = project / "benchmark.log"
         result = subprocess.run([str(editor), "-batchmode", "-nographics", "-quit", "-projectPath", tmp,
-                                 "-executeMethod", "FbxBenchmark.Run", "-logFile", str(log)], timeout=600)
+                                 "-executeMethod", "FbxBenchmark.Run", "-logFile", str(log)], timeout=600,
+                                env=dict(os.environ, SCENEREPLAY_CHECK_SEMANTICS="1" if args.check_semantics else "0"))
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
         rows = [s for s in lines if s.startswith("FBX_RESULT ")]
         if result.returncode or len(rows) != len(files):
             raise RuntimeError("\n".join(s[:600] for s in lines if "Exception" in s or "error CS" in s)[-2000:])
     records = [json.loads(s.removeprefix("FBX_RESULT ")) for s in rows]
     totals, failures = evaluate(records, groups, args.min_coverage, args.min_iou, args.max_growth,
-                                args.min_probe_coverage, floors, limits)
+                                args.min_probe_coverage, floors, limits, check_semantics=args.check_semantics)
     for row in records:
         row["sourceSha256"] = fingerprints[row["name"]]
         print("FBX_RESULT", json.dumps(row, sort_keys=True))

@@ -55,7 +55,7 @@ def main():
         for name, floor in ASSET_FLOORS.items():
             limits.extend(["--min-asset-probe", f"{name}={floor}", "--max-unverified-regions", f"{name}=0"])
         run("tools/benchmark_fbx.py", "--editor", editor, "--min-iou", "0.999",
-            "--min-probe-coverage", "0.72", *limits)
+            "--min-probe-coverage", "0.72", "--check-semantics", *limits)
         run("tools/test_unity.py", "--editor", editor, "--results", output, "--agent-smoke")
     print("All modeling checks passed.")
 

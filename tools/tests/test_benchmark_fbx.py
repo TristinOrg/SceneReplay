@@ -21,6 +21,18 @@ def measured(name):
 
 
 class FbxBenchmarkTests(unittest.TestCase):
+    def test_semantic_inventory_counts_original_regions_and_allows_unknown_roles(self):
+        rows = [dict(measured("chair"), raw=1, semantics=dict(regions=3, labeled=1, ambiguous=1)),
+                dict(measured("lamp"), raw=2, semantics=dict(regions=4, labeled=0, ambiguous=0))]
+        totals, failures = evaluate(rows, {"chair": "fixtures", "lamp": "fixtures"}, check_semantics=True)
+        self.assertEqual([], failures)
+        self.assertEqual({"regions": 7, "labeled": 1, "ambiguous": 1}, totals["fixtures"]["semantics"])
+
+    def test_missing_partial_or_overlapping_semantic_inventory_fails(self):
+        for stats in (None, {}, dict(regions=2, labeled=1, ambiguous=0), dict(regions=3, labeled=2, ambiguous=2)):
+            with self.subTest(stats=stats), self.assertRaisesRegex(ValueError, "semantic inventory"):
+                evaluate([dict(measured("lamp"), raw=1, semantics=stats)], {"lamp": "fixtures"}, check_semantics=True)
+
     def test_coverage_uses_source_triangle_weights_and_separates_controls(self):
         records = [result("chair", 1000, 0, 1000), result("bracket", 10, 0, 100),
                    result("fan", 0, 90, 90), result("rock", 0, 2000, 2000)]
