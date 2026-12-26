@@ -31,7 +31,7 @@ namespace SceneReplay.Unity.Editor
         private static Mesh Source(Renderer r)=>r is SkinnedMeshRenderer skin ? skin.sharedMesh :
             r is MeshRenderer ? r.GetComponent<MeshFilter>()?.sharedMesh : null;
 
-        private static Vector3[] Positions(Renderer renderer,Mesh source)
+        internal static Vector3[] Positions(Renderer renderer,Mesh source)
         {
             Mesh temporary=null;
             try

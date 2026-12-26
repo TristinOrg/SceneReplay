@@ -28,6 +28,27 @@ namespace SceneReplay.Unity.Editor
             {
                 if (token is not JObject edit) throw new ArgumentException("shape.character.edit: expected an object.");
                 string kind = Text(edit,"kind");
+                if (kind == "wardrobe")
+                {
+                    Fields(edit,"name","weight");
+                    string channel=Text(edit,"name");
+                    float value=Number(edit["weight"],0,100);
+                    var skins=root.GetComponentsInChildren<SkinnedMeshRenderer>(true)
+                        .Where(s=>s.sharedMesh!=null && s.sharedMesh.GetBlendShapeIndex(channel)>=0).ToArray();
+                    if (skins.Length<2 || skins.Length>64)
+                        throw new ArgumentException("shape.character.wardrobe: expected 2 to 64 matching morph channels.");
+                    foreach (var target in skins)
+                    {
+                        var m=target.sharedMesh;
+                        int index=m.GetBlendShapeIndex(channel);
+                        if (!Enumerable.Range(0,m.GetBlendShapeFrameCount(index)).Any(k=>m.GetBlendShapeFrameWeight(index,k)>=value))
+                            throw new ArgumentException("shape.character.wardrobe: incompatible morph ranges.");
+                        Claim("blendShape:" + target.GetInstanceID() + ":" + channel);
+                    }
+                    operations.Add(()=>new JObject { ["kind"]="wardrobe",["name"]=channel,
+                        ["linked"]=new JArray(skins.Select(s=>Blend(root,s,channel,value))) });
+                    continue;
+                }
                 if (kind == "blendShape")
                 {
                     Fields(edit,"name","weight","renderer");
@@ -51,6 +72,17 @@ namespace SceneReplay.Unity.Editor
                     continue;
                 }
                 rig ??= UnityCharacterRig.Resolve(root);
+                if (kind == "headRatio")
+                {
+                    Fields(edit,"heads");
+                    Claim(kind);
+                    if (token!=edits.Last)
+                        throw new ArgumentException("shape.character.head: fit proportions as the final step.");
+                    var head=ResolveBone(rig,"Head");
+                    float ratio=Number(edit["heads"],3,10);
+                    operations.Add(()=>UnityHeadProportion.Fit(root,head,ratio));
+                    continue;
+                }
                 if (kind == "pose")
                 {
                     Fields(edit,"bone","mirror","euler");

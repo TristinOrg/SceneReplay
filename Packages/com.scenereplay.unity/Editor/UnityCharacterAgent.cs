@@ -97,7 +97,7 @@ namespace SceneReplay.Unity.Editor
                         throw new ArgumentException("shape.character.skin: inspect invalid bone bindings or weights first.");
                     if (request["edits"] is not JArray edits || edits.Count<1 || edits.Count>32)
                         throw new ArgumentException("shape.character.limit: supply 1 to 32 character edits.");
-                    bool skeletal=edits.Any(e=>e is not JObject || (string)e["kind"]!="blendShape");
+                    bool skeletal=edits.Any(e=>e is not JObject || (string)e["kind"] is not ("blendShape" or "wardrobe"));
                     if (skeletal && !(bool)analysis["rig"]["valid"])
                         throw new ArgumentException("shape.character.rig: resolve conflicting or missing bone mappings first.");
                     var geometry=new UnityCharacterGeometry(root);
