@@ -110,11 +110,15 @@ namespace SceneReplay.Unity.Tests
         [TestCase(4,false)]
         public void SeparateCollarMustTouchTheRailEndpointsInsideItsFace(int offset,bool expected)
         {
-            mesh.Clear();
+            // Rebuild as a positions-only fixture. Keeping the old layout would leave
+            // normals and tangents uninitialized after changing the vertex count.
+            mesh.Clear(false);
             mesh.vertices=new[] { Vector3.zero,new Vector3(8,0,0),new Vector3(8,1,0),Vector3.up,
                 new Vector3(0,offset-1,-1),new Vector3(0,offset+2,-1),new Vector3(0,offset-1,1),
                 new Vector3(0,offset+2,1),new Vector3(-1,offset+2,1),new Vector3(-1,offset-1,1) };
             mesh.triangles=new[] { 0,1,2,0,2,3, 4,5,6,5,7,6,6,7,8,6,8,9 };
+            Assert.IsEmpty(mesh.normals);
+            Assert.IsEmpty(mesh.tangents);
             Assert.AreEqual(expected,(bool)Run("{'axis':'x'}")["available"]);
             if (!expected) return;
             var plan=Run("{'axis':'x','factor':1.25}");
@@ -131,7 +135,7 @@ namespace SceneReplay.Unity.Tests
         [Test]
         public void APlainSubdividedStripIsNotAnEndFeature()
         {
-            mesh.Clear();
+            mesh.Clear(false);
             mesh.vertices=new[] { Vector3.zero,new Vector3(8,0,0),new Vector3(8,1,0),Vector3.up,
                 new Vector3(-1,0,0),new Vector3(-1,1,0) };
             mesh.triangles=new[] { 0,1,2,0,2,3,4,0,3,4,3,5 };
