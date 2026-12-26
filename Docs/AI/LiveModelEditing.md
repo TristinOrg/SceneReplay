@@ -51,6 +51,20 @@ The operation creates one native Unity Undo group and records prefab instance ov
 
 ## Repeatable checks
 
+To compare the saved-part checks across scene revisions, export successive versions of **one scene**
+into a local folder with ordered names such as `000.unity`, `001.unity`. Use trusted local snapshots.
+
+```sh
+python tools/test_unity.py --editor <Unity.exe> --scene-history <snapshot-folder>
+```
+
+The optional trial imports each file under the same temporary scene path. Project scripts and external
+assets stay out of the test project. The console reports aggregate decisions for consecutive versions,
+including excluded source observations. Keep test logs private as Unity import warnings can contain asset
+names. Only the same-root continuity of built-in readable primitive meshes with supported collision shapes
+is scored. An accepted reference does not establish that the edit still makes sense for the user.
+Use `--agent-smoke` to run the paired implementation tests without supplying any project files.
+
 ```sh
 python .github/scripts/validate_repository.py
 python -m unittest discover -s tools/tests
@@ -123,6 +137,28 @@ Debug.Log(preview);
 // Only after accepting the reported target, sizes and vertex counts
 UnityEditPreview.Apply(selection, (string)JObject.Parse(preview)["ticket"]);
 ```
+
+For a delayed edit, pass the saved evidence to the preview. Resolving a bookmark and passing only the resulting ID loses the historical checks if the object changes between those steps.
+
+```csharp
+// Start from a saved, clean scene. Keep this JSON in the calling tool.
+var record = UnitySceneFleet.Run(selection, new JObject {
+    ["action"] = "bookmark", ["nodeId"] = "unity:" + part.GetInstanceID()
+})["bookmark"].ToString();  // part is the selected Transform
+
+// In a later session, after opening the same scene and selecting the same root
+var focus = new JObject { ["bookmark"] = JObject.Parse(record) };
+string preview = UnityScriptEdit.Preview(selection, focus, stretchByTwentyPercent,
+    UnityScriptEdit.Stretch(1, 1.2f));
+```
+
+Version 2 checks scene identity, mesh content, the effective frame inside the root including its scale,
+and directly attached 3D collision shapes. It checks Box, Sphere and Capsule dimensions and MeshCollider
+geometry, along with enabled and trigger flags. Moving the assembly rigidly is allowed. Physics materials,
+joint behavior, custom scripts and gameplay outcomes need separate checks. A `legacy` refusal means the
+record lacks this evidence. Review the target before saving a new bookmark. A single bookmarked script
+checks the target subtree and revalidates its bookmark when applying. Use a batch with a combined
+check when other parts affect acceptance.
 
 - Pass `null` for a single static MeshFilter, a current node ID for a known part, or a unique explicitly annotated role on a bound root. Mark each asset once. A wrong but unique label can still select the wrong part.
 - `Stretch` fixes the low end of a local axis. `Radius` scales the two other axes around the bounds center. Axis indices are 0 for X, 1 for Y and 2 for Z. A custom `(bounds, point) => expectedPoint` can pin a region by returning its input. Tolerances are relative to each axis extent.
