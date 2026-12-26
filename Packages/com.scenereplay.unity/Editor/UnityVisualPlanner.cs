@@ -65,7 +65,7 @@ namespace SceneReplay.Unity.Editor
             };
         }
 
-        private static Job Start(GameObject root,JObject request)
+        private static Job Start(GameObject root,JObject request,Target frame=null,Evaluation initial=null)
         {
             Fields(request,"action","reference","maxTrials","passes","minIoU","review","scope");
             int Limit(string key,int fallback,int upper)
@@ -80,8 +80,8 @@ namespace SceneReplay.Unity.Editor
             string scope=(string)request["scope"]??"auto";
             if (scope is not ("auto" or "parts" or "geometry") || root.GetComponentInChildren<SkinnedMeshRenderer>(true)!=null)
                 throw new ArgumentException("shape.plan.scope: choose auto, parts or geometry for a static asset.");
-            var frame=new Target(request["reference"] as JObject);
-            var initial=frame.Evaluate(new UnityReviewRender(root,Size,true));
+            frame??=new Target(request["reference"] as JObject);
+            initial??=frame.Evaluate(new UnityReviewRender(root,Size,true));
             var job=new Job { Root=root,Stamp=UnitySelectionStamp.Capture(root),Before=initial.Report,
                 Score=initial.Score,Request=new JObject { ["action"]="correct",["reference"]=request["reference"].DeepClone(),
                     ["passes"]=passes,["minIoU"]=minimum,["review"]=(bool?)request["review"]==true } };
@@ -116,22 +116,47 @@ namespace SceneReplay.Unity.Editor
             return job;
         }
 
-        private static JObject Evaluate(Job job,JObject candidate)
+        private static JObject Correction(Job job,JObject candidate)
         {
             var request=(JObject)job.Request.DeepClone();
             request["strategy"]=candidate["strategy"];
             if (candidate["focus"]!=null) request["focus"]=candidate["focus"];
-            return UnityVisualCorrection.Run(job.Root,request);
+            return request;
         }
 
-        private static void Advance(Job job)
+        // Keep the winning control vector private. A batch can replay it exactly without rerunning
+        // the optimizer, sharing the incremental planner's residual ordering and trial diagnostics.
+        internal static JObject Find(GameObject root,JObject request,Target frame,Evaluation initial,
+            UnityVisualCorrection.Budget budget,out JArray trials,out float[] delta,out JObject prediction)
         {
+            var job=Start(root,request,frame,initial);
+            trials=job.Trials;
+            delta=null;
+            prediction=null;
+            while (job.Next<job.Candidates.Count && job.Score<1 && !budget.Exhausted)
+            {
+                if (Advance(job,frame,initial,budget,out var values,out var report))
+                {
+                    delta=values;
+                    prediction=report;
+                }
+            }
+            return job.Winner;
+        }
+
+        private static void Advance(Job job)=>Advance(job,null,null,null,out _,out _);
+
+        private static bool Advance(Job job,Target frame,Evaluation initial,UnityVisualCorrection.Budget budget,
+            out float[] delta,out JObject prediction)
+        {
+            delta=null;
+            prediction=null;
             var candidate=(JObject)job.Candidates[job.Next++];
             var trial=(JObject)candidate.DeepClone();
             job.Trials.Add(trial);
             try
             {
-                var result=Evaluate(job,candidate);
+                var result=UnityVisualCorrection.Search(job.Root,Correction(job,candidate),frame,initial,budget,out delta);
                 float score=(float)result["after"]["score"];
                 trial["score"]=score;
                 trial["minIoU"]=result["after"]["minIoU"];
@@ -141,6 +166,8 @@ namespace SceneReplay.Unity.Editor
                 {
                     job.Score=score;
                     job.Winner=candidate;
+                    prediction=(JObject)result["after"];
+                    return true;
                 }
             }
             catch (Exception e) when (e is ArgumentException or ShapeValidationException ||
@@ -149,6 +176,7 @@ namespace SceneReplay.Unity.Editor
                 trial["reason"]=e.Message;
             }
             finally { UnityEditPreview.Clear(); }
+            return false;
         }
 
         public static JObject Run(GameObject root,JObject request)
@@ -192,7 +220,7 @@ namespace SceneReplay.Unity.Editor
                 report["reason"]=job.Score>=1?"matched":"no candidate passed verification";
                 return report;
             }
-            var plan=Evaluate(job,job.Winner);
+            var plan=UnityVisualCorrection.Run(job.Root,Correction(job,job.Winner));
             if (!(bool)plan["ready"] || Mathf.Abs((float)plan["after"]["score"]-job.Score)>0.0001f)
             {
                 UnityEditPreview.Clear();

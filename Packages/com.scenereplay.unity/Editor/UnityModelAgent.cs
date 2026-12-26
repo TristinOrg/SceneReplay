@@ -141,6 +141,9 @@ namespace SceneReplay.Unity.Editor
                 case "patch":
                     request.Remove("mode");
                     return UnityPatchRecovery.Run(selection,request);
+                case "visualLoop":
+                    request.Remove("mode");
+                    return UnityVisualLoop.Run(selection,request);
                 case "mesh":
                     request.Remove("mode");
                     return UnityMeshEdit.Run(selection,request);

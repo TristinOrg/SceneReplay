@@ -11,8 +11,22 @@ namespace SceneReplay.Unity.Editor
     {
         private const float Epsilon=0.00001f;
 
-        public static JObject Run(GameObject root,JObject request)
+        // One budget spans every focus, strategy and round of a closed-loop search.
+        internal sealed class Budget
         {
+            internal long Pixels=900000000,Triangles=12000000;
+            internal int Evaluations;
+            internal bool Exhausted=>Pixels<=0 || Triangles<=0 || Evaluations>=480;
+        }
+
+        public static JObject Run(GameObject root,JObject request)=>Search(root,request,null,null,null,out _);
+
+        // Supplying a calibrated frame lets a planner reuse one observation for all candidates.
+        // These candidates only return control values. No transient approval tickets are created.
+        internal static JObject Search(GameObject root,JObject request,Target frame,Evaluation initial,
+            Budget budget,out float[] delta)
+        {
+            delta=null;
             UnityModelEdit.RequireScene(root);
             UnityEditPreview.Clear();
             Fields(request,"mode","action","reference","focus","strategy","coordinates","passes","minIoU","review");
@@ -22,9 +36,9 @@ namespace SceneReplay.Unity.Editor
                 throw new ArgumentException("shape.vision.skin: select a static hierarchy for correction.");
             int passes=request["passes"]==null ? 5 : (int)Number(request["passes"],1,8);
             float minimum=request["minIoU"]==null ? 0.5f : Number(request["minIoU"],0,1);
-            var frame=new Target(request["reference"] as JObject);
+            frame??=new Target(request["reference"] as JObject);
             var controls=new UnityVisualControls(root,frame,request);
-            var initial=frame.Evaluate(new UnityReviewRender(root,Size,true));
+            initial??=frame.Evaluate(new UnityReviewRender(root,Size,true));
             var best=initial;
             var values=new float[controls.Count];
             var steps=new JArray();
@@ -33,13 +47,13 @@ namespace SceneReplay.Unity.Editor
             long triangles=root.GetComponentsInChildren<MeshFilter>().Where(f=>f.sharedMesh!=null)
                 .Sum(f=>Enumerable.Range(0,f.sharedMesh.subMeshCount).Sum(i=>(long)f.sharedMesh.GetIndexCount(i)/3));
             int limit=(int)Math.Min(100,3000000/Math.Max(1,triangles));
-            bool Exhausted()=>evaluations>=limit || remaining<=0;
+            bool Exhausted()=>evaluations>=limit || remaining<=0 || budget?.Exhausted==true;
             bool Safe(Evaluation candidate)
             {
                 if ((bool)candidate.Report["clipped"] || !candidate.Render.Hidden.IsSubsetOf(initial.Render.Hidden))
                     return false;
                 for (int k=0;k<initial.IoU.Length;k++)
-                    if (candidate.IoU[k]+Epsilon<initial.IoU[k]) return false;
+                    if (candidate.IoU[k]+(budget==null?Epsilon:0)<initial.IoU[k]) return false;
                 return true;
             }
 
@@ -47,6 +61,11 @@ namespace SceneReplay.Unity.Editor
             {
                 if (candidate==null || Exhausted() || candidate.SequenceEqual(values) || best.Score>=1) return;
                 evaluations++;
+                if (budget!=null)
+                {
+                    budget.Evaluations++;
+                    budget.Triangles-=triangles;
+                }
                 UnityReviewRender render;
                 try { render=controls.Render(candidate); }
                 // A rejected graph constraint, folded preview or illegal parameter is a rejected trial.
@@ -58,6 +77,7 @@ namespace SceneReplay.Unity.Editor
                 }
                 var trial=frame.Evaluate(render);
                 remaining-=render.PixelCost;
+                if (budget!=null) budget.Pixels-=render.PixelCost;
                 if (trial.Score<=best.Score+Epsilon || !Safe(trial)) return;
                 values=candidate;
                 best=trial;
@@ -91,6 +111,12 @@ namespace SceneReplay.Unity.Editor
             if (!ready)
             {
                 result["reason"]=initial.Score==1?"matched":improved?"minimum IoU not reached":"no safe improvement";
+                return result;
+            }
+
+            if (budget!=null)
+            {
+                delta=values;
                 return result;
             }
 
