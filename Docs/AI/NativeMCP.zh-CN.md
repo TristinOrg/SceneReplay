@@ -92,6 +92,8 @@ async def preview_patch(sdk, focus):
 
 `visualLoop` 在每次实测后重新定位误差，可针对多个部件依次执行不同修正。只支持静态层级、已标定的目标掩膜及可用的变换或参数控制。传入 `reference` 的格式与 `vision` 相同。若提供 `holdout`，该视角完全退出搜索，在最终验收和应用时才参与评分。搜索仍需至少两个正交视角。
 
+已绑定模型还可传入 `checks`。例如 `[{"role":"furniture.back","axis":"y","length":0.45},{"role":"furniture.seat","preserve":true}]`。每轮在实际场景核对尺寸与保护区，保留达到几何条件的最佳连续步骤。独立视角只做验收，不用于选择步骤。通过后实改必须复现同一组测量值。失败或耗尽搜索预算时不发票据，查看 `residual` 里的最大视角误差、重合度缺口和未通过的约束数。
+
 ```python
 async def preview_assembly(sdk, reference):
     return await sdk.preview_loop(reference, scope="parts", holdout="iso",

@@ -143,9 +143,18 @@ namespace SceneReplay.Unity.Editor
                     ["worldUnitsPerPixel"]=Span/Size,["maxDisagreementPixels"]=mismatch };
             }
 
-            internal Evaluation Evaluate(UnityReviewRender render)
+            internal Evaluation Evaluate(UnityReviewRender render)=>Score(render,render.Calibrated(Center,Span));
+
+            // Re-use the measured projection only for another subset of views in the same camera frame.
+            internal Evaluation Rescore(Evaluation observed,Target frame)
             {
-                var masks=render.Calibrated(Center,Span);
+                if (!Center.Equals(frame.Center) || Span!=frame.Span)
+                    throw new ArgumentException("shape.vision.frame: calibration changed.");
+                return Score(observed.Render,observed.Masks);
+            }
+
+            private Evaluation Score(UnityReviewRender render,bool[][] masks)
+            {
                 var byView=new JObject();
                 var scores=new float[4];
                 int active=0;

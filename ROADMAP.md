@@ -30,9 +30,9 @@
 
 ## Current work
 
-**中段约束编辑已做真实资产验证。**
+**纠错同时验收几何和独立视角。**
 
-- **下一步**　接入多轮纠错的几何验收与保护区检查。
+- **下一步**　验证同一份装配意图在换件、保存和重开后的行为。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -83,6 +83,8 @@ Every milestone should include, where applicable:
 - **P44**　沿局部轴固定一端并平移另一端，支持接触附件跟随及接触三角面对比。14 件外部模型首次自动检测为 0/14。明确指定独立中段及轴后，4/4 个指定任务通过，折合原文件集 4/14。其余 10 件仍无自动可用直段。传送带中段从 0.5 m 到 0.6 m，轨道和两种通道从 1 m 到 1.2 m。按顶点核对截面与固定端，验证材质、UV 和 Undo。跟随电机与冲突用构造夹具验收，未验证完整生产线。
 
   在 [FBX 基准](tools/benchmark_fbx.py) 使用 `--anchored-spans`，另为 [Factory Kit](https://kenney.nl/assets/factory-kit) 的 `conveyor-long-part-middle.fbx=x` 和 [Space Kit](https://kenney.nl/assets/space-kit) 的 `monorail_trackStraight.fbx=z`、`corridor.fbx=z`、`corridor_wall.fbx=z` 各传一次 `--module-axis`。另测 conveyor、conveyor-long、conveyor-long-sides、conveyor-long-part-end、pipe-large-long、conveyor-bars-fence、barrels_rail、corridor_window、monorail_trackSupport、pipe_straight。工厂集属于历史回归。
+
+- **P45**　复用 UnityResultChecks，在 visualLoop 每次尝试后核对实测尺寸和保护部件，只复放连续且满足约束的最佳步骤。在已有试改事务内恢复，留出视角不参与搜索。五项专项测试覆盖约束、回放偏差和拒绝，完整 EditMode 通过。几何 checks 限已绑定模型，标定轮廓不能证明材质或遮挡背后的几何。
 
 ## Delivery history
 
