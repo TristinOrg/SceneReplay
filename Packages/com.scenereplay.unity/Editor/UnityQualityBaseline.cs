@@ -21,8 +21,8 @@ namespace SceneReplay.Unity.Editor
                 .Where(r => r.enabled && (r is MeshRenderer || r is SkinnedMeshRenderer))
                 .Select(r => ids.TryGetValue(r.transform, out string id) ? id :
                     throw new ArgumentException("Refresh bindings first.")).OrderBy(id => id,StringComparer.Ordinal).ToArray();
-            var analysis = JObject.Parse(UnitySceneQuality.Analyze(root));
-            if ((bool)analysis["truncated"]) throw new ArgumentException("Narrow the audit to at most 100 findings.");
+            var analysis = JObject.Parse(UnitySceneQuality.Audit(root));
+            if ((bool)analysis["truncated"]) throw new ArgumentException($"Narrow the audit to at most {UnitySceneQuality.BaselineLimit} findings.");
             var view = new UnityReviewRender(root, 256);
             int issues = (int)analysis["total"];
             float score = Mathf.Max(0,100 - (issues*20f+view.Hidden.Count*30f)/view.Count);

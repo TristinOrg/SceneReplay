@@ -24,6 +24,14 @@ namespace SceneReplay.Unity.Editor
         /// <summary>Reports likely contact and proportion problems. Repair only creates a preview.</summary>
         public static string Analyze(GameObject root, float groundY = 0, float tolerance = 0.001f,
             float maxAspect = 20, bool repair = false, float maxCorrection = 0.25f)
+            => AnalyzeInternal(root,groundY,tolerance,maxAspect,repair,maxCorrection,100);
+
+        // A display page can truncate, but a baseline must compare every finding.
+        internal const int BaselineLimit=4096;
+        internal static string Audit(GameObject root)=>AnalyzeInternal(root,0,0.001f,20,false,0.25f,BaselineLimit);
+
+        private static string AnalyzeInternal(GameObject root,float groundY,float tolerance,float maxAspect,
+            bool repair,float maxCorrection,int limit)
         {
             UnityModelEdit.RequireScene(root);
             UnitySpatialRelations.ValidateTolerance(tolerance);
@@ -37,7 +45,7 @@ namespace SceneReplay.Unity.Editor
             void Report(string code, Part part, string suggestion, float value, Part other = null)
             {
                 total++;
-                if (findings.Count >= 100) return;
+                if (findings.Count >= limit) return;
                 findings.Add(new JObject { ["code"] = code, ["id"] = part.Id, ["other"] = other?.Id,
                     ["value"] = value, ["suggestion"] = suggestion });
             }
