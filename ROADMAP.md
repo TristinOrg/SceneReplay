@@ -30,9 +30,9 @@
 
 ## Current work
 
-**改进原生脚本后，两组均通过 13/25 个几何任务。保护组额外拦截一个已知漏改，成本更高。**
+**P55 角色复用与原生直接引用均为 14/14，额外成功数为零。按层级序号取件在交换顺序时全部选错。**
 
-- **下一步**　P55 对同名双实例验证原生引用与显式角色迁移，区分夹具准备问题和编辑造成的误改。
+- **下一步**　对另 18 个 FBX 重跑相同两组实验，保留检测失败。更新接入说明与投入边界。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -153,6 +153,8 @@ Every milestone should include, where applicable:
 - **P54**　使用 python tools/benchmark_fbx.py --editor <Unity.exe> --radius-tasks <tasks.txt> --script-trials，清单按 P49 顺序，拉伸标记 stretch。共 56 条记录，59/59 Python 测试通过。两组脚本相同，保护组另给期望轴与独立逐顶点规则。原始几何标准直接组 13/25，保护组 9/25。barrel_03 直接组漏改，保护组拒绝。另行诊断发现 chair、building-a、building-f、building-skyscraper-b 的直接结果分别新损坏 1、2、26、4 个被三角面引用的法线或切线，保护组均拒绝。不能将数值退化直接等同于可见破损。3/3 反例均拒绝。每任务用总时长除实调次数后取中位数，含拒绝的直接组 0.36 ms、保护组 3.34 ms。基准因直接组误改按设计返回非零，未改变评分标准。
 
 - **P54-02**　从 afc0e97 可复现原始脚本。两组同步改用正向缩放切线、逆转置缩放法线，原生脚本独立于包。56 条重跑记录中新增退化向量归零。两组半径均 4/11、拉伸均 9/14、反例均 3/3。直接组另有 11 个拒绝和 1 个漏改，保护组 12 个拒绝。两组均拒绝 piston-square、cabinetBed、desk、kitchenFridge、doorway 的整件拉伸，因含多个网格。合并中位数 0.36 对 2.81 ms，限本机、含拒绝。首轮故障修复后的回归，不能当作独立泛化。
+
+- **P55**　用 P49 的 14 个 stretch 行单独运行 --radius-tasks <清单> --script-transfer。每件创建两个同名链接实例，指定其中一个实例内的首个 MeshFilter，偶数序号调换实例顺序。每件一次目标绑定，原生引用与角色均无需重写脚本，各通过 14/14、28 次撤销，执行中位数 0.247 和 2.564 ms，绑定代码耗时中位数 0.001 和 0.415 ms，未计人的判断时间。按固定顺序取件 7/14，另 7 次误选。两组用同源网格构建双对象，全部写入后故意验收失败，自写 Unity Undo 事务和 PreviewBatch 均恢复 14/14。首跑漏记目标侧初始 Prefab 位姿覆盖，原生组 Undo 引起 14 个输入不一致，补记双方初始覆盖后全新项目复验。Python 61/61 通过。
 
 ## Delivery history
 

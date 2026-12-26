@@ -680,6 +680,39 @@ def radius_summary(tasks, rows, script_trials=False):
     return result
 
 
+def transfer_summary(names, rows):
+    """Require one observation per arm and asset, including refused or failed trials."""
+    arms = ("index", "reference", "guarded")
+    statuses = ("pass", "wrongTarget", "refused", "unsafe", "error")
+    expected = {(name, arm): i % 2 == 1 for i, name in enumerate(names) for arm in arms}
+    if not names or len(expected) != len(names) * len(arms) or len(rows) != len(expected):
+        raise ValueError("Missing or duplicate transfer trial")
+    totals = {arm: dict.fromkeys((*statuses, "rollbacks", "assignments", "undos"), 0) for arm in arms}
+    for row in rows:
+        arm = row.get("arm")
+        key = (row.get("name"), arm)
+        if key not in expected or row.get("swapped") is not expected.pop(key):
+            raise ValueError("Unexpected, duplicate or misordered transfer case")
+        status, times, undos = row.get("status"), row.get("ms"), row.get("undos")
+        assigned, rollback = row.get("assignments"), row.get("rollbacks")
+        if (status not in statuses or type(assigned) is not int or assigned != int(arm != "index")
+                or not isinstance(times, list) or len(times) > 2
+                or any(type(t) not in (int, float) or not math.isfinite(t) or t < 0 for t in times)
+                or type(undos) is not int or not 0 <= undos <= len(times)):
+            raise ValueError("Invalid transfer measurements")
+        if status == "pass" and (undos != 2 or arm != "index" and rollback is not True):
+            raise ValueError("Missing replay, undo or rollback evidence")
+        if status == "wrongTarget" and (arm != "index" or not row["swapped"] or undos != 1 or len(times) != 1):
+            raise ValueError("Unexpected wrong target or missing undo")
+        if rollback is not None and (arm == "index" or type(rollback) is not bool):
+            raise ValueError("Invalid rollback result")
+        totals[arm][status] += 1
+        totals[arm]["rollbacks"] += int(rollback is True)
+        totals[arm]["assignments"] += assigned
+        totals[arm]["undos"] += undos
+    return totals
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--editor", required=True, type=Path)
@@ -687,7 +720,10 @@ def main():
     sources.add_argument("--fbx", action="append", type=Path, help="Replace editor samples with local static FBX files")
     sources.add_argument("--fbx-dir", type=Path, help="Check every .fbx in one directory, excluding subdirectories")
     sources.add_argument("--radius-tasks", type=Path, help="Paired direct-script and agent trial. Lines: FBX-stem x|y|z|pair|reject")
-    parser.add_argument("--script-trials", action="store_true",
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--script-transfer", action="store_true",
+                       help="Compare index, native reference and role assignment on stretch tasks only")
+    modes.add_argument("--script-trials", action="store_true",
                         help="With --radius-tasks, compare identical scripts bare and guarded. Also accepts stretch "
                              "(increase local Y by 20 percent, low end fixed). Guard receives the declared axis.")
     parser.add_argument("--expect-assets", type=int, help="Require exactly this many FBX inputs in --fbx-dir")
@@ -724,13 +760,15 @@ def main():
         except ValueError as exc:
             parser.error(str(exc))
     tasks = None
-    if args.script_trials and not args.radius_tasks:
-        parser.error("--script-trials requires --radius-tasks")
+    if (args.script_trials or args.script_transfer) and not args.radius_tasks:
+        parser.error("Script trials require --radius-tasks")
     if args.radius_tasks:
         if (args.check_spans or args.anchored_spans or args.check_semantics or args.min_coverage or args.min_probe_coverage or
                 args.max_growth or args.min_asset_probe or args.max_unverified_regions or args.min_iou != 0.93):
             parser.error("Radius trials use their own geometry checks")
-        tasks = radius_inputs(args.radius_tasks, args.script_trials)
+        tasks = radius_inputs(args.radius_tasks, args.script_trials or args.script_transfer)
+        if args.script_transfer and any(label != "stretch" for _, label in tasks):
+            parser.error("Supply only stretch tasks for --script-transfer")
         inputs = {"radius": [args.radius_tasks.parent / (name + ".fbx") for name in dict.fromkeys(t[0] for t in tasks)]}
     else:
         inputs = sample_groups(packages, args.fbx)
@@ -765,12 +803,16 @@ def main():
         scripts = project / "Assets/Editor"
         scripts.mkdir()
         if tasks:
-            for script in ("DirectRadius.cs", "DirectStretch.cs", "RadiusTrial.cs"):
+            trial_scripts = ("DirectStretch.cs", "ScriptTransferTrial.cs") if args.script_transfer else (
+                "DirectRadius.cs", "DirectStretch.cs", "RadiusTrial.cs")
+            for script in trial_scripts:
                 shutil.copyfile(ROOT / "tools/fixtures" / script, scripts / script)
             (project / "tasks.json").write_text(json.dumps(tasks), encoding="utf-8")
         else:
             (scripts / "FbxBenchmark.cs").write_text(RUNNER, encoding="utf-8")
         method = "RadiusTrial.RunScripts" if args.script_trials else "RadiusTrial.Run" if tasks else "FbxBenchmark.Run"
+        if args.script_transfer:
+            method = "ScriptTransferTrial.Run"
         log = project / "benchmark.log"
         result = subprocess.run([str(editor), "-batchmode", "-nographics", "-quit", "-projectPath", tmp,
                                  "-executeMethod", method, "-logFile", str(log)], timeout=600,
@@ -782,6 +824,17 @@ def main():
             for name, digest in fingerprints.items():
                 if hashlib.sha256((project / "Assets" / name).read_bytes()).hexdigest() != digest:
                     raise RuntimeError(f"Source file changed: {name}")
+            if args.script_transfer:
+                records = [json.loads(s.removeprefix("TRANSFER_RESULT ")) for s in lines
+                           if s.startswith("TRANSFER_RESULT ")]
+                summary = transfer_summary([name for name, _ in tasks], records)
+                for row in records:
+                    row["sourceSha256"] = fingerprints[row["name"] + ".fbx"]
+                    print("TRANSFER_RESULT", json.dumps(row, sort_keys=True))
+                print("TRANSFER_SUMMARY", json.dumps(summary, sort_keys=True))
+                if any(s["unsafe"] or s["error"] or s["refused"] for s in summary.values()):
+                    raise SystemExit("Incomplete or unsafe transfer trial")
+                return
             records = [json.loads(s.removeprefix("RADIUS_RESULT ")) for s in lines if s.startswith("RADIUS_RESULT ")]
             summary = radius_summary(tasks, records, args.script_trials)
             for row in records:

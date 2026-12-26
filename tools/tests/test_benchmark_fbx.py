@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.benchmark_fbx import INDUSTRIAL, asset_floor, asset_limit, evaluate, external_files, ratio, sample_groups, radius_inputs, radius_summary
+from tools.benchmark_fbx import INDUSTRIAL, asset_floor, asset_limit, evaluate, external_files, ratio, sample_groups, radius_inputs, radius_summary, transfer_summary
 
 
 def result(name, fitted, residual, output, worst=1):
@@ -22,6 +22,33 @@ def measured(name):
 
 
 class FbxBenchmarkTests(unittest.TestCase):
+    def test_transfer_requires_complete_paired_evidence(self):
+        names = ["can", "drum"]
+        rows = [dict(name=name, arm=arm, swapped=i == 1, assignments=int(arm != "index"),
+                     status="pass", ms=[1, 2], undos=2, rollbacks=None if arm == "index" else True)
+                for i, name in enumerate(names) for arm in ("index", "reference", "guarded")]
+        rows[3].update(status="wrongTarget", undos=1, ms=[1])
+        totals = transfer_summary(names, rows)
+        self.assertEqual(1, totals["index"]["wrongTarget"])
+        self.assertEqual(2, totals["reference"]["pass"])
+        self.assertEqual(2, totals["guarded"]["rollbacks"])
+        for invalid in (rows[1:], rows[:-1] + [rows[0]]):
+            with self.assertRaises(ValueError):
+                transfer_summary(names, invalid)
+        for index, change in ((0, {"swapped": True}), (1, {"rollbacks": False}), (2, {"assignments": 0}),
+                              (2, {"undos": 1}), (3, {"ms": [1, 2]}), (5, {"ms": [1, float("nan")]}),
+                              (4, {"status": "wrongTarget", "ms": [1], "undos": 1})):
+            with self.subTest(index=index, change=change), self.assertRaises(ValueError):
+                transfer_summary(names, rows[:index] + [dict(rows[index], **change)] + rows[index + 1:])
+
+    def test_transfer_retains_failed_cases(self):
+        rows = [dict(name="part", arm=arm, swapped=False, assignments=int(arm != "index"),
+                     status=status, ms=[], undos=0)
+                for arm, status in zip(("index", "reference", "guarded"), ("unsafe", "error", "refused"))]
+        totals = transfer_summary(["part"], rows)
+        for row in rows:
+            self.assertEqual(1, totals[row["arm"]][row["status"]])
+
     def test_anchored_span_requires_a_twenty_percent_gain(self):
         entry = dict(mesh=0, axis="x", rails=4, before=2, after=2.4, anchor="low")
         rows = [dict(measured("a"), spans={"checks": [entry]})]
