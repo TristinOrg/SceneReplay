@@ -114,6 +114,7 @@ namespace SceneReplay.Unity.Editor
                 var filter = go.GetComponent<MeshFilter>();
                 Identity(filter);
                 if (filter != null) Geometry(filter.sharedMesh);
+                Collisions(t, true);
                 var renderer = go.GetComponent<Renderer>();
                 Identity(renderer);
                 if (renderer != null) Appearance(renderer);
@@ -129,6 +130,46 @@ namespace SceneReplay.Unity.Editor
                         First(animator.avatar);
                         First(animator.runtimeAnimatorController);
                         hash.Append(animator.enabled ? 1 : 0);
+                    }
+                }
+            }
+
+            internal void Collisions(Transform part, bool live)
+            {
+                var colliders = part.GetComponents<Collider>();
+                hash.Append(colliders.Length);
+                foreach (var c in colliders)
+                {
+                    if (live) Identity(c);
+                    Text(c.GetType().FullName);
+                    hash.Append(c.enabled ? 1 : 0);
+                    hash.Append(c.isTrigger ? 1 : 0);
+                    switch (c)
+                    {
+                        case BoxCollider box:
+                            Value(box.center);
+                            Value(box.size);
+                            break;
+                        case SphereCollider sphere:
+                            Value(sphere.center);
+                            Value(sphere.radius);
+                            break;
+                        case CapsuleCollider capsule:
+                            Value(capsule.center);
+                            Value(capsule.radius);
+                            Value(capsule.height);
+                            hash.Append(capsule.direction);
+                            break;
+                        case MeshCollider mesh:
+                            hash.Append(mesh.convex ? 1 : 0);
+                            hash.Append((int)mesh.cookingOptions);
+                            if (live) Geometry(mesh.sharedMesh);
+                            else
+                            {
+                                hash.Append(mesh.sharedMesh ? 1 : 0);
+                                if (mesh.sharedMesh) GeometryData(mesh.sharedMesh);
+                            }
+                            break;
                     }
                 }
             }

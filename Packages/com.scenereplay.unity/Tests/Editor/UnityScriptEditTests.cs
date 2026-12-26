@@ -265,5 +265,42 @@ namespace SceneReplay.Unity.Tests
             Assert.AreEqual(before, root.name);
             Assert.Throws<InvalidOperationException>(() => UnityEditPreview.Apply(root, ticket));
         }
+
+        [TestCase("trigger")]
+        [TestCase("center")]
+        [TestCase("size")]
+        [TestCase("enabled")]
+        [TestCase("type")]
+        [TestCase("sphere")]
+        [TestCase("capsule")]
+        [TestCase("replacement")]
+        public void AChangedCollisionVolumeInvalidatesTheTicket(string change)
+        {
+            var box = root.GetComponent<BoxCollider>();
+            var sphere = root.AddComponent<SphereCollider>();
+            var capsule = root.AddComponent<CapsuleCollider>();
+            string ticket = Ticket(UnityScriptEdit.Preview(root, null, Edit, Stretch));
+            switch (change)
+            {
+                case "trigger": box.isTrigger = true; break;
+                case "center": box.center = .1f * Vector3.back; break;
+                case "size": box.size = new Vector3(1.3f, 1, 1.3f); break;
+                case "enabled": sphere.enabled = false; break;
+                case "sphere": sphere.radius *= 2; break;
+                case "capsule": capsule.direction = 2; break;
+                case "replacement":
+                    Object.DestroyImmediate(capsule);
+                    root.AddComponent<CapsuleCollider>();
+                    break;
+                case "type":
+                    Object.DestroyImmediate(sphere);
+                    root.AddComponent<BoxCollider>();
+                    break;
+            }
+            string revised = UnitySelectionStamp.Capture(root);
+            Assert.Throws<InvalidOperationException>(() => UnityEditPreview.Apply(root, ticket));
+            Assert.AreSame(source, filter.sharedMesh);
+            Assert.AreEqual(revised, UnitySelectionStamp.Capture(root));
+        }
     }
 }
