@@ -30,15 +30,30 @@
 
 ## Current work
 
-**额外未见资产验证完毕。**
+**P42–P48 已完成本轮开发与评估。通用半径编辑的成功率没有超过独立脚本，暂停扩大算法和工具目录。**
 
-- **下一步**　重放全套用例并据实决定投入范围，不按阶段编号自动加功能。
+### 结论与边界
+
+| 同一批半径缩小 10% 的任务 | SceneReplay | AI 编写的独立 Unity 脚本 |
+| --- | ---: | ---: |
+| 成功并通过复放及撤销 | 3/19 | 4/19 |
+| 可编辑意图被拒绝 | 15 | 13 |
+| 试改与标注不符，被验收拦下 | 0 | 1 |
+| 不支持的带形变通道输入 | 1 | 1 |
+| 应拒绝的反例正确拒绝 | 8/8 | 8/8 |
+| 实际执行的任务耗时中位数，含拒绝 | 176.4 ms | 2.2 ms |
+
+这是修复后的合并回归，包含用于调试的资产。首次独立组为 1/8 对 2/8，修复后的额外未见组为 0/6 对 0/6。单次脚本执行没有显示 SceneReplay 的速度或完成率优势。工具保守拒绝也有成本，不能从一例差异断言安全性领先。[分组、失败样本与复现方法](#task-evidence)记录了每次测量的边界。
+
+- **保留**　可撤销的局部编辑、跨会话定位、显式约束、装配配方、紧凑反馈。已有调用方继续使用原入口。具备这些功能不代表已经证明竞争优势。
+- **冻结**　角色生成、通用图像重建、跨引擎扩展与无失败证据的拟合分支。保留已有实现、兼容性和回归测试。没有足够的依赖证据支持直接删除公开接口。独立脚本只作为测试对照，不进入产品代码。
+- **下一步**　优先复现有明确修改意图和保护区的实际返工任务。对同一份可用的编辑器脚本，分别测试直接使用与接入现有预览、保护、复用、撤销的流程。重点测跨资产复用时需人工重写几次、错改几次、能否在重开场景后继续修改。没有新增用户案例或可量化收益时只修复回归。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
 ## Priorities
 
-按真实任务失败的原因选择下一项。P43 以后是候选顺序，已有能力先做复测，达到标准就跳过。下表不代表已交付。
+本轮各项验收目标如下，实测结果与限制见 [Task evidence](#task-evidence)。已执行评估与达到商业化条件是两个不同的判断。
 
 | 阶段 | 交付结果 | 验收或停止条件 |
 | --- | --- | --- |
@@ -72,9 +87,9 @@ Every milestone should include, where applicable:
 
 - **P42-02**　在 637ef5d 上，5 个可执行任务中，直接脚本通过 2 个，拒绝 3 个。SceneReplay 通过 0 个，拒绝 4 个，试改 1 个改变端盖拓扑（124 → 128 面），未放行。两组均正确拒绝 2/2 个反例。环境预检发现默认导入网格不可读，修正双方导入设置后才开始计分。此组从此只作回归。
 
-  [复现入口](tools/benchmark_fbx.py) 为 `python tools/benchmark_fbx.py --editor <Unity.exe> --radius-tasks <tasks.txt>`。清单与 FBX 同目录，每行文件名去掉扩展名加一个标签。依次为 Unity 2022.3.62f3 HDRP Mesh 的 `Cylinder x` 以及 [Kenney Food Kit](https://kenney.nl/assets/food-kit) 的 `can y`、`bottle-oil y`、`soda-can y`、`barrel x`、`pizza-box reject`、`can pair`。pair 创建两个同样的实例。前三个轴标签代表绕指定网格局部轴及包围盒中心，整体径向缩小 10%，高度不变。只在验收端读取标签。
+  [复现入口](tools/benchmark_fbx.py) 为 `python tools/benchmark_fbx.py --editor <Unity.exe> --radius-tasks <tasks.txt>`。清单与 FBX 同目录，每行文件名去掉扩展名加一个标签。依次为 Unity 2022.3.62f3 HDRP Mesh 的 `Cylinder x` 以及 [Kenney Food Kit](https://kenney.nl/assets/food-kit) 的 `can y`、`bottle-oil y`、`soda-can y`、`barrel x`、`pizza-box reject`、`can pair`。pair 创建两个同样的实例。x、y、z 代表绕指定网格局部轴及包围盒中心，整体径向缩小 10%，高度不变。只在验收端读取标签。
 
-  两组均在新空场景用同一可读 FBX、一个独立受保护对象，各有一次可撤销试改和一次复放，每次 Undo 后核对场景。核对源文件、逐三角面世界坐标（0.0001 m）、绕序、材质槽和 UV0（0.00001）。按行交替先后，工具总超时 600 s。直接组由同型号 AI 在看不到样本和仓库实现时一次性编写[原生脚本](tools/fixtures/DirectRadius.cs)，另一组走 `UnityModelAgent` 的固定 `latheRadius` 请求。比较的是两段冻结代码，未测交互式大模型生成时间或人工介入成本。
+  两组均在新空场景使用同一可读 FBX、一个独立受保护对象，各有一次可撤销试改和一次复放，每次 Undo 后核对场景。核对源文件、逐三角面世界坐标（0.0001 m）、绕序、材质槽和 UV0（0.00001）。按行交替先后，工具总超时 600 s。直接组由同型号 AI 在看不到样本和仓库实现时一次性编写[原生脚本](tools/fixtures/DirectRadius.cs)，另一组走 `UnityModelAgent` 的固定 `latheRadius` 请求。比较的是两段冻结代码，未测交互式大模型生成时间或人工介入成本。
 
 - **P42-03**　发现闭合圆柱重建时重新生成了端盖。现在仅在 `latheRadius` 路径识别局部轴向的多边形端盖，复用侧壁拟合和原面绑定，保留原始端盖、UV 与材质槽。原 5 项回归两组均通过 Cylinder 和 can，均拒绝 bottle-oil、soda-can、barrel。两组阴性对照仍为 2/2，未观察到误改。未证明优于脚本。
 
@@ -103,6 +118,8 @@ Every milestone should include, where applicable:
   [Space Kit](https://kenney.nl/assets/space-kit) 和 [Poly Haven](https://polyhaven.com/license) 的任务依次为 `rocket_fuelA y`、`rocket_baseA y`、`rocket_topA y`、`small_lpg_tank z`、`rusted_wheel_rim_01 y`、`ceramic_vase_01 z`、`brass_pot_01 reject`、`wine_barrel_01 reject`、`cardboard_box_01 reject`、`rocket_fuelA pair`。两个多部件资产没有指定唯一目标。轮辋以外的五个编辑任务均未解析为可验证的单个旋转件。
 
   另用 Factory Kit 的一个 conveyor-long-part-middle 和两个 conveyor-long-part-end 进行三件式装配测试。沿 X 方向令两个端件的平面朝向中段，设置 `full=true, anchor=low, factor=1.2` 并指定高端为 follow。中段 0.5 → 0.6 m，低端未动，高端刚性平移 0.1 m，两个端件的网格引用和两处接触保持，预览无残留且一次 Undo 还原。此项是显式指定对象的测试，不计入自动半径统计。
+
+- **P48-03**　最终全新工程按 P42-02、P48-01、P48-02 顺序合并清单。24 个不同源文件、27 个任务、两组共 54 条结果，核对每个源文件 SHA-256。673/673 项 Unity EditMode、57/57 项 Python、21 个原生 MCP 工具、双进程书签与仓库校验通过。项目脚本与实测工程中的 4 个包 C# 源码一致。对照基准另行计分，遇到错误或越界试改时以非零退出，本轮保留了失败记录。
 
 ## Delivery history
 
