@@ -53,7 +53,7 @@ All stages below are available through the Unity adapter or its companion tools.
 | P18 | Connected mesh edits by region, indexed selection or box | Test gradual falloff, seams, point-only joins and Undo |
 | P19 | Surface brushes for grab, inflate, smooth and flatten | Check pinned boundaries and reject invalid displacement |
 | P20 | Semantic hypotheses and routes for static FBX regions | Check ambiguity, structural evidence and actual hybrid IDs |
-| P21 | Measured rims, polar caps, section cages and oval bent handles | Require 72% industrial edit coverage and per-asset floors. Check transported displacement and Undo |
+| P21 | Measured rims, polar caps, section cages and oval bent handles | Require 77% industrial edit coverage and per-asset floors. Check transported displacement and Undo |
 | P22 | Ingest calibrated orthographic masks and extract silhouette constraints | Compare known projections, malformed inputs and fixed-frame residuals |
 | P23 | Search supported geometry or local transforms | Re-evaluate each view on apply and roll back regressions |
 | P24 | Head-to-body ratio and coordinated clothing morphs | Measure actual deformed vertices, chin and floor drift |
@@ -68,6 +68,21 @@ All stages below are available through the Unity adapter or its companion tools.
 | P33 | Setup diagnostics and usage examples | Check package lock, editor version and optional provider installation |
 
 The visual tests use silhouettes from calibrated views. They measure projected shape only. A region may be preserved verbatim when the solver cannot derive an editable representation. The benchmark reports this separately from the reconstruction score.
+
+## Measured surfaces and multi-round editing
+
+| Stage | Capability | Acceptance |
+| --- | --- | --- |
+| P34 | Bernstein volume deformation for raw static meshes | Check indexed faces, UV seams, collider sharing, Jacobian samples and one-step Undo |
+| P35 | Discover and reconstruct local quadratic or cubic patches | Enforce maximum residuals, preserve boundary points and verify a local control edit on a real rock |
+| P36 | Recover periodic relief with measured angular samples | Require consistent sector geometry and preserve the original indexed surface. The six-asset industrial gate is 77% |
+| P37 | Isolate invalid faces, retain thin cage offsets, handle edge-on views and infer straight spans | Verify all 143 factory assets with a separate source-triangle denominator. Measure end-preserving length changes independently |
+| P38 | Replan after each measured correction | Fix two different parts, replay the exact accepted changes and undo both together |
+| P39 | Hold a camera out of the optimization | Reject an otherwise successful fit on conflicting independent evidence |
+| P40 | Native MCP and Python approval workflow | Run a multi-part fit over real Coplay transport, then read back all views |
+| P41 | Reproducible regression checks for complete external folders | Require the expected file count and compare profile and span coverage without double counting |
+
+[Commands and results](Docs/AI/NativeMCP.zh-CN.md) distinguish model-level editability, source-triangle coverage and projected appearance. The factory collection was used to diagnose failures. A new independently sourced dataset is needed to measure out-of-sample performance. Do not extrapolate these results to arbitrary scanned surfaces or CAD models.
 
 ## Resume instructions
 

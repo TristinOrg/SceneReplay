@@ -6,6 +6,11 @@ All notable repository-level changes are documented here. Package-specific detai
 
 ### Added
 
+- Bernstein lattice deformation, local Bézier patch discovery and editable straight runs with rigid end fittings.
+- Periodic relief recovery, thin-face preservation and separate handling of zero-area source faces.
+- Multi-round visual correction with optional independent view validation, atomic replay and a Python client.
+- Reproducible FBX folder tests with separate profile and span measurements.
+
 - Mesh selection and sculpting, guarded simplification, material variants, UV edits and socket assembly for static Unity assets.
 - FBX region evidence, measured caps and bent handle recovery, plus stricter source-triangle coverage checks.
 - Calibrated mask comparison and resumable visual correction with preview verification and Undo.
