@@ -14,6 +14,8 @@ from scenereplay_sdk import SceneReplay
 
 BOOT = """
 using System.IO;
+using System.Linq;
+using Newtonsoft.Json.Linq;
 using UnityEditor;
 using SceneReplay;
 using SceneReplay.Unity;
@@ -22,6 +24,29 @@ using MCPForUnity.Editor.Services.Transport.Transports;
 
 public static class SmokeBridge
 {
+    // Observe the live scene separately from the batch response, including untouched roots and both FBX assets.
+    private static void RecordBatch(string phase)
+    {
+        var state = new JObject();
+        var selected = new JObject();
+        foreach (var asset in Selection.objects.Cast<UnityEngine.GameObject>())
+            selected[asset.GetInstanceID().ToString()] = UnitySelectionStamp.Capture(asset);
+        var roots = new JObject();
+        foreach (var root in UnityEngine.SceneManagement.SceneManager.GetActiveScene().GetRootGameObjects())
+        {
+            var sizes = root.GetComponentsInChildren<UnityEngine.MeshRenderer>(true).Select(r => r.bounds.size);
+            roots[root.GetInstanceID().ToString()] = new JObject {
+                ["stamp"] = UnitySelectionStamp.Capture(root),
+                ["sizes"] = JArray.FromObject(sizes.Select(s => new[] { s.x, s.y, s.z }))
+            };
+        }
+        state["active"] = Selection.activeInstanceID;
+        state["selection"] = selected;
+        state["roots"] = roots;
+        File.WriteAllText(phase + ".json", state.ToString());
+        File.WriteAllText(phase + ".done", "ok");
+    }
+
     public static void Start()
     {
         var group = new ShapeNode("root","MCP graph",ShapeTypes.Group);
@@ -71,7 +96,13 @@ public static class SmokeBridge
                 Selection.objects = new UnityEngine.Object[] {
                     AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/merged-chair.fbx"),
                     AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/hybrid-lamp.fbx") };
-                File.WriteAllText("batch.done","ok");
+                RecordBatch("batch");
+            }
+            foreach (var phase in new[] { "batch-rollback", "batch-commit", "batch-undo" })
+            {
+                if (!File.Exists(phase + ".request") || File.Exists(phase + ".done")) continue;
+                if (phase == "batch-undo") Undo.PerformUndo();
+                RecordBatch(phase);
             }
             if (File.Exists("equipment.request") && !File.Exists("equipment.done"))
             {
@@ -139,7 +170,7 @@ async def exercise(project, env, server):
 
                 called = set()
 
-                async def call(name, **args):
+                async def call(name, *, expected_error=None, **args):
                     called.add("scenereplay_" + name)
                     result = await client.call_tool("scenereplay_" + name, args)
                     data = result.structuredContent or json.loads(result.content[0].text)
@@ -147,7 +178,10 @@ async def exercise(project, env, server):
                         raise RuntimeError(str(result.content))
                     if "result" in data:
                         data = data["result"]
-                    if data.get("success") is False:
+                    if expected_error is not None:
+                        if data.get("success") is not False or data.get("error") != expected_error:
+                            raise RuntimeError(f"Expected {expected_error}: {data}")
+                    elif data.get("success") is False:
                         raise RuntimeError(str(data))
                     return data.get("data", data)
 
@@ -298,17 +332,7 @@ async def exercise(project, env, server):
                 (project / "lamp.png").write_bytes(image)
                 (project / "lamp.json").write_text(json.dumps({"called": sorted(called), "mapping": mapping,
                     "task": task, "result": report, "contacts": contacts}, indent=2), encoding="utf-8")
-                (project / "batch.request").touch()
-                for _ in range(120):
-                    if (project / "batch.done").exists():
-                        break
-                    await asyncio.sleep(0.25)
-                else:
-                    raise TimeoutError("Batch selection failed")
-                batch = await call("agent", json=json.dumps({"mode": "batch", "recipe": run["recipe"], "commit": True}))
-                if batch["passed"] != 1 or batch["failed"] != 1 or batch["committed"] != 1 or batch["complete"]:
-                    raise RuntimeError(str(batch))
-                print("Batch", batch["passed"], batch["failed"], batch["committed"], flush=True)
+                await check_batch(project, call, run["recipe"])
                 if (project / "Assets/CeilingLamp_Lamp_01.fbx").is_file():
                     for tag, check in (("equipment", check_equipment), ("turntable", check_turntable)):
                         (project / f"{tag}.request").touch()
@@ -389,6 +413,54 @@ async def check_character(project, call, imported):
         if created["prefab"] == variant["prefab"] or not (project / variant["prefab"]).is_file():
             raise RuntimeError("Missing separate character variant")
     print("Character", label, result["verification"], flush=True)
+
+
+async def check_batch(project, call, recipe):
+    """Replay a chair edit on mixed FBX selections and verify actual Editor state after each operation."""
+    async def observe(phase):
+        (project / f"{phase}.request").touch()
+        for _ in range(120):
+            if (project / f"{phase}.done").exists():
+                return json.loads((project / f"{phase}.json").read_text(encoding="utf-8-sig"))
+            await asyncio.sleep(0.25)
+        raise TimeoutError(f"Missing Editor snapshot for {phase}")
+
+    before = await observe("batch")
+    request = {"mode": "batch", "recipe": recipe, "commit": True}
+
+    async def replay(atomic):
+        batch = await call("agent", json=json.dumps(dict(request, atomic=atomic)),
+                           expected_error="Task rolled back" if atomic else None)
+        rows = {item["source"]: item for item in batch["items"]}
+        chair, lamp = rows["merged-chair"], rows["hybrid-lamp"]
+        keep = not atomic
+        if (len(batch["items"]) != 2 or batch["passed"] != 1 or batch["failed"] != 1 or batch["complete"]
+                or batch["atomic"] != atomic or batch["committed"] != int(keep)
+                or batch["accepted"] != keep or batch["applied"] != keep
+                or not chair["accepted"] or not chair["validation"]["passed"] or chair["applied"] != keep
+                or ("output" in chair) != keep or lamp["accepted"] or lamp["applied"] or "output" in lamp
+                or "furniture.seat" not in lamp["reason"]
+                or {str(item["instance"]) for item in rows.values()} != set(before["selection"])):
+            raise RuntimeError(f"Unexpected per-asset decisions: {batch}")
+        return chair
+
+    await replay(atomic=True)
+    if await observe("batch-rollback") != before:
+        raise RuntimeError("Atomic rollback changed the scene, source assets or selection")
+
+    chair = await replay(atomic=False)
+    committed = await observe("batch-commit")
+    output = committed["roots"].pop(str(chair["output"]))
+    if committed != before:
+        raise RuntimeError("Batch changed the selection, an input asset or an unrelated scene root")
+    # In the merged fixture the widest two renderers are the seat and back. Check actual world sizes.
+    sizes = sorted(output["sizes"], reverse=True)
+    if (len(sizes) != 6 or abs(sizes[0][0] - 0.598) > 1e-5 or abs(sizes[1][0] - 0.5382) > 1e-5
+            or abs(sizes[1][1] - 0.437) > 1e-5):
+        raise RuntimeError(f"Batch chair dimensions disagree with the recipe: {sizes}")
+    if await observe("batch-undo") != before:
+        raise RuntimeError("One Unity Undo did not restore the pre-batch state")
+    print("Batch: chair verified, lamp rejected, atomic rollback and single Undo verified", flush=True)
 
 
 async def check_visual_loop(project, call):

@@ -373,6 +373,6 @@ python tools/benchmark_fbx.py --editor <Unity.exe> --fbx-dir "<解压目录>/Mod
 python tools/test_mcp.py --editor <Unity.exe> --provider <MCPForUnity目录> --server <mcp-for-unity可执行文件> --project <临时工程路径>
 ```
 
-测试逐一调用 21 个原生工具，保存并重新打开场景后验证参数传播和目标优化，再绑定混合 FBX 台灯，检查重建选择、支架厚度修改与部件接触。临时工程中的 result.json 和 review.png 记录联动测试，lamp.json 和 lamp.png 记录台灯测试。椅子测试从选中 FBX 预览组合编辑，验收尺寸后应用票据，再用上次修改的部件做跟进编辑。多选椅子和台灯复用配方，验证只保留通过的模型。
+测试逐一调用 21 个原生工具，保存并重新打开场景后验证参数传播和目标优化，再绑定混合 FBX 台灯，检查重建选择、支架厚度修改与部件接触。临时工程中的 result.json 和 review.png 记录联动测试，lamp.json 和 lamp.png 记录台灯测试。椅子测试从选中 FBX 预览组合编辑，验收尺寸后应用票据，再用上次修改的部件做跟进编辑。多选椅子和台灯复用配方，台灯因缺少椅面被拒绝。测试先验证整批回滚，再允许部分成功，从场景实际回读椅面和靠背尺寸。对比源资产、原有场景根对象和当前选择，最后调用一次 Unity Undo 检查还原。
 
 安装了 HDRP 吊灯与 Shader Graph 转台样本的编辑器可在上述命令末尾添加 `--equipment`。测试将吊灯最大开放旋转体的首点半径缩小 1%，并对转台执行整段半径缩小 14% 的预览与应用。通过 geometry 逐点回读转台半径和高度，检查预览无副作用、实际结果与预览一致。源资产仅复制到隔离工程，未随仓库分发。
