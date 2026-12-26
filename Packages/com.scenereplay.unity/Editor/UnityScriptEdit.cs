@@ -41,6 +41,12 @@ namespace SceneReplay.Unity.Editor
         public static string Preview(GameObject root, JToken focus, Func<GameObject, bool> script, ExpectedPosition intent)
         {
             UnityEditPreview.Clear();
+            UnityModelEdit.RequireScene(root);
+            if (focus is JObject)
+            {
+                var part = new UnityRoleSelection(root).Find(focus, "script");
+                focus = "unity:" + part.GetInstanceID();
+            }
             var target = new UnityMeshEdit.Target(root, focus);
             var patch = Measure(target, script, intent);
             return target.Stage(patch.Report, patch.Write, patch.Verify).ToString(Formatting.None);

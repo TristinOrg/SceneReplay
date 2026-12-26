@@ -27,25 +27,8 @@ namespace SceneReplay.Unity.Editor
             float limit=request["maxDistance"]==null?10:UnityMeshEdit.Number(request["maxDistance"],0,100000);
             if (request["links"] is not JArray links || links.Count is <1 or >64)
                 throw new ArgumentException("shape.socket.links: supply 1 to 64 attachments.");
-            var model=root.GetComponent<UnityShapeModel>();
-            // Sockets may be empty transforms. Use explicit bindings only, never name heuristics.
-            var roles=model==null ? new Dictionary<Transform,string>() : model.EnumerateSemantics()
-                .Where(p=>p.Key.IsChildOf(root.transform) && !string.IsNullOrEmpty(p.Value.RoleOverride))
-                .ToDictionary(p=>p.Key,p=>p.Value.RoleOverride);
-            var matches=roles.ToLookup(p=>p.Value,p=>p.Key,StringComparer.Ordinal);
-            Transform Find(JToken token)
-            {
-                if (token?.Type==JTokenType.String) return UnityModelEdit.Resolve(root,model,(string)token);
-                if (token is not JObject selector || selector.Count!=1 || selector["role"]?.Type!=JTokenType.String ||
-                    ((string)selector["role"]).Length is <1 or >80)
-                    throw new ArgumentException("shape.socket.id: supply a transform ID or a role selector.");
-                string role=(string)selector["role"];
-                var candidates=matches[role];
-                if (candidates.Count()!=1)
-                    throw new ArgumentException($"shape.socket.role: expected one explicit '{role}', found {candidates.Count()}.");
-                return candidates.Single();
-            }
-            bool Unique(Transform t)=>roles.TryGetValue(t,out var role) && matches[role].Count()==1;
+            var selection = new UnityRoleSelection(root);
+            Transform Find(JToken token) => selection.Find(token, "socket");
             string Id(JToken token,Transform t)=>token.Type==JTokenType.String ? (string)token : "unity:"+t.GetInstanceID();
             var portable=new JArray();
             var plan=new List<Link>();
@@ -76,11 +59,11 @@ namespace SceneReplay.Unity.Editor
                 step.Rotation=rotation*part.rotation;
                 float distance=Vector3.Distance(step.Position,part.position);
                 if (!(distance<=limit)) throw new ArgumentException("shape.socket.travel: correction exceeds maxDistance.");
-                if (Unique(part) && Unique(plug) && Unique(socket))
+                if (selection.Unique(part) && selection.Unique(plug) && selection.Unique(socket))
                     portable.Add(new JObject {
-                        ["moving"]=new JObject { ["role"]=roles[part] },
-                        ["plug"]=new JObject { ["role"]=roles[plug] },
-                        ["socket"]=new JObject { ["role"]=roles[socket] },
+                        ["moving"]=selection.Selector(part),
+                        ["plug"]=selection.Selector(plug),
+                        ["socket"]=selection.Selector(socket),
                         ["gap"]=step.Gap, ["twist"]=step.Twist });
                 changes.Add(new JObject { ["moving"]=Id(link["moving"],part),["socket"]=Id(link["socket"],socket),
                     ["from"]=UnityMeshRegions.Vec(part.position),["to"]=UnityMeshRegions.Vec(step.Position),

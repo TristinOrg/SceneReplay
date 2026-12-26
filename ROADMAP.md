@@ -30,9 +30,9 @@
 
 ## Current work
 
-**P50 已能把可信编辑器脚本的单网格结果变成一次性预览。脚本只在临时网格上调用一次。**
+**P51 已共用显式角色选择。首轮配对暴露一个误拒，须复现后修正。**
 
-- **下一步**　P51 从已有装配入口提取唯一角色查找，验证同名后代的改名、重排、重标、歧义和缺失。
+- **下一步**　按 P49 清单重跑 can，区分轴心舍入和真实越界，再做多对象回滚。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -139,6 +139,8 @@ Every milestone should include, where applicable:
 - **P49**　Unity 2022.3.62f3 原有 673/673 通过。独立脚本初测发现逐个记录 MeshFilter 和 MeshCollider 时重做未恢复编辑。改成同一条 Unity Undo 记录后，有、无关联碰撞器各一例均通过修改、撤销、重做、再撤销。 [DirectRadius](tools/fixtures/DirectRadius.cs) 保持原样，[DirectStretch](tools/fixtures/DirectStretch.cs) 只依赖 Unity。两者自行处理共享网格和 Undo。输入固定为上轮 Cylinder、Food Kit 全组、Space Kit 的 barrel、rocket_fuelA 及后者重复目标、Poly Haven 的 can_rusted、barrel_03、cleaner_tin_01、propane_tank，合计 11 个半径任务和 3 个反例。另取 [Factory Kit](https://kenney.nl/assets/factory-kit) 的 structure-tall、piston-square、pipe-large-long、conveyor-long-part-middle，[Furniture Kit](https://kenney.nl/assets/furniture-kit) 的 bookcaseOpen、cabinetBed、chair、desk、kitchenFridge、doorway 和 [City Kit Commercial](https://kenney.nl/assets/city-kit-commercial) 的 building-a、building-f、building-skyscraper-b、detail-awning，按此顺序测 14 次局部 Y 底端固定拉长 20%，再分别复制同名双实例，偶数序号交换顺序。历史样本与新任务分开计。角色标注算一次人工绑定，固定序号仅作脆弱性对照。
 
 - **P50**　[UnityScriptEdit.Preview](Packages/com.scenereplay.unity/Editor/UnityScriptEdit.cs) 接收独立的逐顶点约束。验收局部坐标、三角面、颜色和 8 个 UV 通道，复用原预览、网格复制、碰撞器与原生 Undo。9/9 EditMode 通过，包括部分移动、UV 丢失、反面、误改姿态、拒绝、异常、空操作、单次重放及保留此前的撤销。仅支持可信、同步、只访问传入对象的已编译 C#，不能隔离任意代码、文件或全局写入。脚本创建的对象须登记 Undo。预览使用编辑器 Undo，可能清空此前的重做历史。
+
+- **P51**　14/14 脚本与装配 EditMode 通过。改名、同名重排后仍找到显式目标，标注缺失、重复、预览后改标全部拒绝。首轮 25 个实改中直接脚本通过 13、误改 1，保护组通过 12、误改 0。保护组对 can 的轴心顶点因 2.43×10⁻¹⁸ 局部单位差异误拒，barrel_03 的实际漏改被挡下。首轮不作为独立复验结果。
 
 ## Delivery history
 

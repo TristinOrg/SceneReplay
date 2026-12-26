@@ -120,6 +120,38 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void RoleFollowsRenamedReorderedPartButRefusesChangedBinding()
+        {
+            var wanted = Object.Instantiate(root, root.transform);
+            wanted.name = root.name;
+            UnityNativeBinding.Bind(root);
+            var model = root.GetComponent<UnityShapeModel>();
+            Assert.True(model.TryGetNodeId(wanted.transform, out var child));
+            Assert.True(model.TryGetNodeId(root.transform, out var parent));
+            var role = new JObject { ["role"] = "support" };
+            string Preview() => Ticket(UnityScriptEdit.Preview(root, role, Edit, Stretch));
+            Assert.Throws<ArgumentException>(() => Preview());
+            void Mark(string id) => UnityPartRecognition.Annotate(root, new JObject { [id] = "support" }.ToString());
+            Mark(child);
+            wanted.name = "Renamed";
+            var decoy = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            decoy.transform.SetParent(root.transform);
+            decoy.transform.SetAsFirstSibling();
+            var protect = UnitySelectionStamp.Capture(decoy);
+            UnityEditPreview.Apply(root, Preview());
+            Assert.AreNotSame(source, wanted.GetComponent<MeshFilter>().sharedMesh);
+            Assert.AreSame(source, filter.sharedMesh);
+            Assert.AreEqual(protect, UnitySelectionStamp.Capture(decoy));
+            Undo.PerformUndo();
+            string old = Preview();
+            Mark(parent);
+            Assert.Throws<InvalidOperationException>(() => UnityEditPreview.Apply(root, old));
+            Assert.Throws<ArgumentException>(() => Preview());
+            Assert.Throws<ArgumentException>(() => UnityScriptEdit.Preview(root, null, Edit, Stretch));
+            Assert.AreSame(source, filter.sharedMesh);
+        }
+
+        [Test]
         public void PriorUserUndoSurvivesARevertedScriptTrial()
         {
             Undo.IncrementCurrentGroup();
