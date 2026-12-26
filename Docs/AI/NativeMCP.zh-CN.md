@@ -64,6 +64,8 @@
 | 自主寻找可重建的曲面片 | `{"mode":"patch","action":"discover","region":"r0"}` |
 | 手动选择切平面和采样范围 | `{"mode":"patch","action":"inspect","seed":[0,0,0],"normal":[0,0,1],"radius":0.4,"tolerance":0.002}` |
 | 检查带端部特征的直段 | `{"mode":"span","action":"inspect","axis":"auto"}` |
+| 固定已有直段的低端，再加长 20% | `{"mode":"span","action":"preview","axis":"x","interval":[0,8],"anchor":"low","factor":1.2}` |
+| 独立的等截面中段，沿指定轴固定高端 | `{"mode":"span","action":"preview","axis":"z","full":true,"anchor":"high","factor":1.2}` |
 | 拉长沿 Z 轴识别的直段 | `{"mode":"span","action":"preview","axis":"z","factor":1.1,"maxDisplacement":0.05}` |
 
 - `lattice` 每轴支持 2–5 个节点，`at` 是归一化格点索引。可用 `box`、`region` 和 `feather` 限定局部范围。预览检查体积雅可比采样和所有三角面方向，仍需检查相距较远的表面是否相交。
@@ -83,6 +85,8 @@ async def preview_patch(sdk, focus):
 ```
 
 在编辑器示例 `Rock_A_01.fbx` 的最高细节层上，`discover` 测试 144 组候选，其中 29 组满足默认阈值。选中的三次面片覆盖 69 个三角面、47 个采样点，固定其中 23 个边界点。最大残差 0.003601，局部阈值 0.003999。控制点修改、三角形索引回读和撤销通过。不同候选可能重叠，不代表整块岩石的可重建比例。
+
+直段使用网格局部坐标。先用 inspect 读取候选，interval 必须来自当前网格的 low 和 high。左右固定由 anchor 指定，有多个候选时需要明确区间。使用 focus 指定网格，follow 指向需随活动端一起平移的接触子树。预览、提交时都核对所选根内可见静态网格的接触面，范围不含场景其他根和运动路径。独立中段的 full 模式仅适用于两端截面一致、没有中间层的直段，须显式给轴。使用 `scenereplay_apply` 应用票据。
 
 ### 多轮视觉纠错与留出视角
 

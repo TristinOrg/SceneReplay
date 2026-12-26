@@ -30,9 +30,9 @@
 
 ## Current work
 
-**已验证跨进程部件定位。**
+**中段约束编辑已做真实资产验证。**
 
-- **下一步**　核验中段延长、端部刚性和接触约束。
+- **下一步**　接入多轮纠错的几何验收与保护区检查。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -79,6 +79,10 @@ Every milestone should include, where applicable:
 - **P42-03**　发现闭合圆柱重建时重新生成了端盖。现在仅在 `latheRadius` 路径识别局部轴向的多边形端盖，复用侧壁拟合和原面绑定，保留原始端盖、UV 与材质槽。原 5 项回归两组均通过 Cylinder 和 can，均拒绝 bottle-oil、soda-can、barrel。两组阴性对照仍为 2/2，未观察到误改。未证明优于脚本。
 
 - **P43**　复用 Unity GlobalObjectId 和网格数据指纹。在两个 Unity 进程中对同一 FBX 的同名实例做保存、重开、改名、强制重导入与二次编辑，旧票据拒绝，撤销成功。调换位置、丢失几何、目标删除时拒绝猜测。仅适用于保存过的场景，调用方保存书签。
+
+- **P44**　沿局部轴固定一端并平移另一端，支持接触附件跟随及接触三角面对比。14 件外部模型首次自动检测为 0/14。明确指定独立中段及轴后，4/4 个指定任务通过，折合原文件集 4/14。其余 10 件仍无自动可用直段。传送带中段从 0.5 m 到 0.6 m，轨道和两种通道从 1 m 到 1.2 m。按顶点核对截面与固定端，验证材质、UV 和 Undo。跟随电机与冲突用构造夹具验收，未验证完整生产线。
+
+  在 [FBX 基准](tools/benchmark_fbx.py) 使用 `--anchored-spans`，另为 [Factory Kit](https://kenney.nl/assets/factory-kit) 的 `conveyor-long-part-middle.fbx=x` 和 [Space Kit](https://kenney.nl/assets/space-kit) 的 `monorail_trackStraight.fbx=z`、`corridor.fbx=z`、`corridor_wall.fbx=z` 各传一次 `--module-axis`。另测 conveyor、conveyor-long、conveyor-long-sides、conveyor-long-part-end、pipe-large-long、conveyor-bars-fence、barrels_rail、corridor_window、monorail_trackSupport、pipe_straight。工厂集属于历史回归。
 
 ## Delivery history
 

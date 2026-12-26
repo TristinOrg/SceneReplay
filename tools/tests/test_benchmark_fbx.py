@@ -22,6 +22,14 @@ def measured(name):
 
 
 class FbxBenchmarkTests(unittest.TestCase):
+    def test_anchored_span_requires_a_twenty_percent_gain(self):
+        entry = dict(mesh=0, axis="x", rails=4, before=2, after=2.4, anchor="low")
+        rows = [dict(measured("a"), spans={"checks": [entry]})]
+        self.assertEqual(1, evaluate(rows, {"a": "external"})[0]["external"]["spanEdits"])
+        entry["after"] = 2.7
+        with self.assertRaises(ValueError):
+            evaluate(rows, {"a": "external"})
+
     def test_span_totals_do_not_inflate_profile_coverage(self):
         entry = dict(mesh=0, axis="x", rails=4, before=2, after=2.70)
         rows = [dict(measured("a"), spans={"checks": [entry]}),

@@ -39,7 +39,7 @@ namespace SceneReplay.Unity.Editor
             internal string Id;
             internal Bounds Bounds;
             internal Triangle[] Faces;
-            internal bool Moving;
+            internal bool Moving, Reshaped;
         }
 
         private static bool Separates(in Triangle a, in Triangle b, Vector3 axis, float tolerance)
@@ -100,7 +100,8 @@ namespace SceneReplay.Unity.Editor
             return true;
         }
 
-        internal static Triangle[] Read(Renderer renderer, ref int remaining, Mesh projected = null, Matrix4x4? motion = null)
+        internal static Triangle[] Read(Renderer renderer, ref int remaining, Mesh projected = null, Matrix4x4? motion = null,
+            Vector3[] positions = null)
         {
             Mesh temporary = null;
             try
@@ -123,7 +124,7 @@ namespace SceneReplay.Unity.Editor
                     remaining -= (int)(mesh.GetIndexCount(i) / 3);
                     if (remaining < 0) throw new ArgumentException("shape.mesh.limit: narrow selection to 200000 triangles.");
                 }
-                var vertices = mesh.vertices;
+                var vertices = positions == null ? mesh.vertices : (Vector3[])positions.Clone();
                 var indices = mesh.triangles;
                 var matrix = (motion ?? Matrix4x4.identity)*renderer.localToWorldMatrix;
                 for (int i = 0; i < vertices.Length; i++)
@@ -174,7 +175,8 @@ namespace SceneReplay.Unity.Editor
             Project(root,null,Matrix4x4.identity,tolerance,focus).ToString();
 
         internal static JObject Project(GameObject root,Transform moving,Matrix4x4 motion,
-            float tolerance=0.00001f,string focus=null)
+            float tolerance=0.00001f,string focus=null,Transform reshaped=null,Vector3[] positions=null,
+            HashSet<(int,int,int,int)> contactsByFace=null)
         {
             UnityModelEdit.RequireScene(root);
             UnitySpatialRelations.ValidateTolerance(tolerance);
@@ -187,11 +189,12 @@ namespace SceneReplay.Unity.Editor
                 if (!renderer.enabled || (renderer is not MeshRenderer && renderer is not SkinnedMeshRenderer)) continue;
                 Transform t = renderer.transform;
                 bool moves=moving!=null && t.IsChildOf(moving);
-                var faces = Read(renderer, ref remaining,motion:moves ? motion : (Matrix4x4?)null);
+                var faces = Read(renderer, ref remaining,motion:moves ? motion : (Matrix4x4?)null,
+                    positions:t==reshaped ? positions : null);
                 var box = faces[0].Box;
                 foreach (var face in faces) box.Encapsulate(face.Box);
                 surfaces.Add(new Surface { Id = ids != null && ids.TryGetValue(t, out var id) ? id : $"unity:{t.GetInstanceID()}",
-                    Moving=moves, Bounds = box, Faces = faces });
+                    Moving=moves, Reshaped=t==reshaped, Bounds = box, Faces = faces });
                 if (surfaces.Count > 1024) throw new ArgumentException("shape.mesh.limit: select fewer renderers.");
             }
             if (focus != null && !surfaces.Any(s => s.Id == focus)) throw new ArgumentException("shape.mesh.focus: select a visible mesh ID.");
@@ -202,7 +205,7 @@ namespace SceneReplay.Unity.Editor
             {
                 var a = surfaces[i];
                 var b = surfaces[j];
-                if (moving!=null && a.Moving==b.Moving) continue;
+                if ((moving!=null || reshaped!=null) && !a.Reshaped && !b.Reshaped && a.Moving==b.Moving) continue;
                 if (focus != null && a.Id != focus && b.Id != focus) continue;
                 if (!Near(a.Bounds, b.Bounds, tolerance)) continue;
                 broad++;
@@ -221,6 +224,12 @@ namespace SceneReplay.Unity.Editor
                         tests++;
                         if (!Intersects(first, second, tolerance)) continue;
                         contacts++;
+                        if (contactsByFace!=null)
+                        {
+                            if (contactsByFace.Count>=65536)
+                                throw new ArgumentException("shape.mesh.limit: narrow the contact check to fewer faces.");
+                            contactsByFace.Add((i,j,first.Index,second.Index));
+                        }
                         if (Crosses(first, second, tolerance)) crossings++;
                         if (samples.Count < 3) samples.Add(new JArray(first.Index, second.Index));
                     }

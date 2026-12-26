@@ -79,12 +79,12 @@ namespace SceneReplay.Unity.Editor
 
             private MeshCollider[] Linked()=>Filter.GetComponents<MeshCollider>().Where(c=>c.sharedMesh==Mesh).ToArray();
 
-            internal JObject Stage(JObject report,Action<Mesh> edit,Action extra=null)
+            internal JObject Stage(JObject report,Action<Mesh> edit,Action extra=null,int affected=1)
             {
                 report["focus"]=Focus;
                 report["mesh"]=Mesh.name;
                 var stamp=UnitySelectionStamp.Capture(Root);
-                return JObject.Parse(UnityEditPreview.Stage(Root,new JArray(report),1,()=>
+                return JObject.Parse(UnityEditPreview.Stage(Root,new JArray(report),affected,()=>
                 {
                     UnityModelEdit.RequireScene(Root);
                     if (Filter==null || Mesh==null || Filter.sharedMesh!=Mesh || !Filter.transform.IsChildOf(Root.transform) ||
@@ -110,7 +110,7 @@ namespace SceneReplay.Unity.Editor
                         }
                         extra?.Invoke();
                     });
-                    return 1;
+                    return affected;
                 }));
             }
         }

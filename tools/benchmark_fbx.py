@@ -295,10 +295,12 @@ public static class FbxBenchmark
     }
 
     // Length controls are an independent edit path. Keep counts out of source-triangle coverage.
-    private static JObject CheckSpans(GameObject root)
+    private static JObject CheckSpans(GameObject root,string name)
     {
         var rows=new JArray();
         int index=0;
+        var axes=JObject.Parse(Environment.GetEnvironmentVariable("SCENEREPLAY_MODULES")??"{}");
+        bool anchored=Environment.GetEnvironmentVariable("SCENEREPLAY_CHECK_SPANS")=="low";
         foreach (var filter in root.GetComponentsInChildren<MeshFilter>(true))
         {
             int mesh=index++;
@@ -307,25 +309,45 @@ public static class FbxBenchmark
             JObject plan;
             try
             {
-                var inspect=UnitySpanRecovery.Run(root,new JObject { ["action"]="inspect", ["focus"]=focus });
-                if (!(bool)inspect["available"]) continue;
-                plan=UnitySpanRecovery.Run(root,new JObject { ["action"]="preview", ["focus"]=focus, ["factor"]=1.35 });
+                var query=new JObject { ["action"]="inspect", ["focus"]=focus };
+                if (axes[name]!=null) { query["axis"]=axes[name]; query["full"]=true; }
+                var inspect=UnitySpanRecovery.Run(root,query);
+                if (!(bool)inspect["available"])
+                {
+                    if (axes[name]!=null) Debug.Log("MODULE_REJECT "+name+" no matching planes");
+                    continue;
+                }
+                var request=new JObject { ["action"]="preview", ["focus"]=focus, ["factor"]=anchored?1.2:1.35 };
+                if (anchored)
+                {
+                    if (axes[name]!=null) request["full"]=true;
+                    var run=inspect["candidates"][0];
+                    request["axis"]=run["axis"];
+                    request["interval"]=new JArray(run["low"],run["high"]);
+                    request["anchor"]="low";
+                }
+                plan=UnitySpanRecovery.Run(root,request);
             }
             catch (ArgumentException ex) when (ex.Message.StartsWith("shape.span.",StringComparison.Ordinal) ||
                 ex.Message.StartsWith("shape.mesh.",StringComparison.Ordinal))
             {
+                if (axes[name]!=null) Debug.Log("MODULE_REJECT "+name+" "+ex.Message);
                 if (UnitySelectionStamp.Capture(root)!=stamp) throw new Exception("Rejected span modified source");
                 continue;
             }
             if (UnitySelectionStamp.Capture(root)!=stamp) throw new Exception("Span preview modified source");
             var source=filter.sharedMesh;
             var positions=source.vertices;
+            var materials=filter.GetComponent<MeshRenderer>().sharedMaterials;
             UnityEditPreview.Apply(root,(string)plan["ticket"]);
             try
             {
                 var after=filter.sharedMesh;
                 var info=plan["span"];
-                float end=(float)info["deltaPerEnd"];
+                float high=(float)info["highDelta"],low=(float)info["lowDelta"];
+                if ((anchored ? low!=0 : low!=-high) || high<=0 ||
+                    !filter.GetComponent<MeshRenderer>().sharedMaterials.SequenceEqual(materials))
+                    throw new Exception("Span shifted the wrong endpoint or changed a material");
                 int axis="xyz".IndexOf((string)info["axis"],StringComparison.Ordinal);
                 if (after==source || !SameLayout(source,after) || !positions.SequenceEqual(source.vertices) ||
                     !after.tangents.SequenceEqual(source.tangents) || !after.normals.SequenceEqual(source.normals))
@@ -334,11 +356,11 @@ public static class FbxBenchmark
                 foreach (int i in source.triangles.Distinct())
                 {
                     var expected=positions[i];
-                    expected[axis]+=expected[axis]<=(float)info["low"]?-end:end;
+                    expected[axis]+=expected[axis]<=(float)info["low"]?low:high;
                     if (!expected.Equals(next[i])) throw new Exception("Span vertex discrepancy");
                 }
                 rows.Add(new JObject { ["mesh"]=mesh, ["axis"]=info["axis"], ["rails"]=info["rails"],
-                    ["before"]=info["length"], ["after"]=info["measuredLength"] });
+                    ["before"]=info["length"], ["after"]=info["measuredLength"], ["anchor"]=info["anchor"] });
             }
             finally { Undo.PerformUndo(); }
             if (UnitySelectionStamp.Capture(root)!=stamp || filter.sharedMesh!=source)
@@ -394,7 +416,7 @@ public static class FbxBenchmark
             var source = UnityEngine.Object.Instantiate(AssetDatabase.LoadAssetAtPath<GameObject>(path));
             var original = source.GetComponentsInChildren<MeshFilter>(true);
             var meshes = original.Select(f=>f.sharedMesh).ToArray();
-            var spans=Environment.GetEnvironmentVariable("SCENEREPLAY_CHECK_SPANS")=="1" ? CheckSpans(source) : null;
+            var spans=Environment.GetEnvironmentVariable("SCENEREPLAY_CHECK_SPANS") is "1" or "low" ? CheckSpans(source,Path.GetFileName(path)) : null;
             var watch = System.Diagnostics.Stopwatch.StartNew();
             var report = UnityModelTask.Run(source,"{'hybrid':true,'steps':[],'minSilhouetteIoU':0.93}");
             var mapping = report["hybrid"];
@@ -555,7 +577,9 @@ def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None, min_pr
             checks = row["spans"]["checks"]
             if (len({entry["mesh"] for entry in checks}) != len(checks) or any(
                     entry["axis"] not in ("x", "y", "z") or entry["rails"] < 2 or not 0 < entry["before"] < entry["after"]
-                    or not math.isclose(entry["after"], 1.35 * entry["before"], rel_tol=0.0001)
+                    or entry.get("anchor", "center") not in ("low", "center")
+                    or not math.isclose(entry["after"], (1.2 if entry.get("anchor") == "low" else 1.35)
+                                        * entry["before"], rel_tol=0.0001)
                     for entry in checks)):
                 raise ValueError(f"{name}: inconsistent span measurements")
             total["spanEdits"] = total.get("spanEdits", 0) + len(checks)
@@ -663,8 +687,13 @@ def main():
     parser.add_argument("--max-unverified-regions", type=asset_limit, action="append", default=[], metavar="NAME.fbx=COUNT",
                         help="Limit fitted regions lacking a verified edit on one model. Failed edits always abort.")
     parser.add_argument("--min-iou", type=ratio, default=0.93, help="Worst of four views on every FBX (0.93 to 1)")
-    parser.add_argument("--check-spans", action="store_true",
+    spans = parser.add_mutually_exclusive_group()
+    spans.add_argument("--anchored-spans", action="store_true",
+                       help="Keep the low end fixed and extend the longest detected straight run by 20 percent")
+    spans.add_argument("--check-spans", action="store_true",
                         help="Also verify straight sections by extending them by 35 percent, then undo")
+    parser.add_argument("--module-axis", action="append", default=[], metavar="NAME.fbx=x",
+                        help="With --anchored-spans, require a two-plane middle module along this local axis")
     parser.add_argument("--check-semantics", action="store_true",
                         help="Require complete region inventories and matching semantic routes on every asset")
     parser.add_argument("--max-growth", type=float, help="Maximum output/input triangle ratio on each FBX")
@@ -683,7 +712,7 @@ def main():
             parser.error(str(exc))
     tasks = None
     if args.radius_tasks:
-        if (args.check_spans or args.check_semantics or args.min_coverage or args.min_probe_coverage or
+        if (args.check_spans or args.anchored_spans or args.check_semantics or args.min_coverage or args.min_probe_coverage or
                 args.max_growth or args.min_asset_probe or args.max_unverified_regions or args.min_iou != 0.93):
             parser.error("Radius trials use their own geometry checks")
         tasks = radius_inputs(args.radius_tasks)
@@ -694,6 +723,12 @@ def main():
     groups = {p.stem + ".fbx": group for group, paths in inputs.items() for p in paths}
     if len({p.name.lower() for p in files}) != len(files) or any(p.suffix.lower() != ".fbx" for p in files):
         parser.error("Expected distinct FBX names")
+    axes = {}
+    for spec in args.module_axis:
+        name, _, axis = spec.rpartition("=")
+        if not args.anchored_spans or name in axes or name not in groups or axis not in ("x", "y", "z"):
+            parser.error("Use --module-axis once per input FBX with --anchored-spans and x, y or z")
+        axes[name] = axis
     floors = dict(args.min_asset_probe)
     limits = dict(args.max_unverified_regions)
     for flag, entries, values in (("--min-asset-probe", args.min_asset_probe, floors),
@@ -723,7 +758,8 @@ def main():
         log = project / "benchmark.log"
         result = subprocess.run([str(editor), "-batchmode", "-nographics", "-quit", "-projectPath", tmp,
                                  "-executeMethod", "RadiusTrial.Run" if tasks else "FbxBenchmark.Run", "-logFile", str(log)], timeout=600,
-                                env=dict(os.environ, SCENEREPLAY_CHECK_SPANS="1" if args.check_spans else "0",
+                                env=dict(os.environ, SCENEREPLAY_MODULES=json.dumps(axes),
+                                         SCENEREPLAY_CHECK_SPANS="low" if args.anchored_spans else "1" if args.check_spans else "0",
                                          SCENEREPLAY_CHECK_SEMANTICS="1" if args.check_semantics else "0"))
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
         if tasks and not result.returncode:
@@ -742,10 +778,15 @@ def main():
         rows = [s for s in lines if s.startswith("FBX_RESULT ")]
         if result.returncode or len(rows) != len(files):
             raise RuntimeError("\n".join(s[:600] for s in lines if "Exception" in s or "error CS" in s)[-2000:])
+    for line in lines:
+        if line.startswith("MODULE_REJECT "):
+            print(line)
     records = [json.loads(s.removeprefix("FBX_RESULT ")) for s in rows]
     totals, failures = evaluate(records, groups, args.min_coverage, args.min_iou, args.max_growth,
                                 args.min_probe_coverage, floors, limits, check_semantics=args.check_semantics)
     for row in records:
+        if row["name"] in axes and not row.get("spans", {}).get("checks"):
+            failures.append(f"{row['name']}: no verified anchored module")
         row["sourceSha256"] = fingerprints[row["name"]]
         print("FBX_RESULT", json.dumps(row, sort_keys=True))
     print("FBX_SUMMARY", json.dumps(totals, sort_keys=True))

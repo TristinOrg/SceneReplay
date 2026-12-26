@@ -45,6 +45,40 @@ namespace SceneReplay.Unity.Tests
 
         private JObject Run(string json)=>UnitySpanRecovery.Run(root,JObject.Parse(json));
 
+        [Test]
+        public void ASeparateModuleNeedsExplicitAxisAndCannotStretchIntegralFittings()
+        {
+            Assert.IsFalse((bool)Run("{'full':true,'axis':'x'}")["available"]);
+            mesh.SetTriangles(new int[0],1);
+            var positions=mesh.vertices;
+            positions[1].y+=1e-7f;
+            mesh.vertices=positions;
+            Assert.IsFalse((bool)Run("{}")["available"]);
+            Assert.Throws<ArgumentException>(()=>Run("{'full':true}"));
+            Assert.Throws<ArgumentException>(()=>Run("{'full':true,'axis':'x','factor':1.2}"));
+            var request=Run("{'full':true,'axis':'x','anchor':'low','factor':1.2}");
+            UnityEditPreview.Apply(root,(string)request["ticket"]);
+            var actual=filter.sharedMesh.vertices;
+            Assert.AreEqual(9.6f,actual[1].x,1e-5f);
+            Assert.AreEqual(Vector3.zero,actual[0]);
+            Assert.AreEqual(mesh.vertices[6],actual[6]);
+            Undo.PerformUndo();
+            Assert.AreSame(mesh,filter.sharedMesh);
+        }
+
+        [Test]
+        public void OnlyRigidCapsCanRetainPreexistingZeroAreaFaces()
+        {
+            mesh.SetTriangles(new[]{1,1,2},1);
+            Assert.Throws<ArgumentException>(()=>Run("{}"));
+            var plan=Run("{'full':true,'axis':'x','anchor':'low','factor':1.2}");
+            UnityEditPreview.Apply(root,(string)plan["ticket"]);
+            CollectionAssert.AreEqual(new[]{1,1,2},filter.sharedMesh.GetTriangles(1));
+            Undo.PerformUndo();
+            mesh.SetTriangles(new[]{0,1,1},1);
+            Assert.IsFalse((bool)Run("{'full':true,'axis':'x'}")["available"]);
+        }
+
         [TestCase(0,1.25f)]
         [TestCase(1,.5f)]
         [TestCase(2,2f)]
@@ -104,6 +138,132 @@ namespace SceneReplay.Unity.Tests
             Undo.PerformUndo();
             Assert.AreSame(mesh,filter.sharedMesh);
             Assert.AreSame(mesh,collider.sharedMesh);
+        }
+
+        [TestCase("low",1.2f)]
+        [TestCase("high",.8f)]
+        public void AnchorFixesOneSideAndTranslatesTheOtherIncludingTabAndSeam(string anchor,float factor)
+        {
+            var p=mesh.vertices;
+            var plan=UnitySpanRecovery.Run(root,new JObject { ["anchor"]=anchor, ["axis"]="x",
+                ["interval"]=new JArray(0,8), ["factor"]=factor });
+            var span=plan["span"];
+            Assert.AreEqual(4,(int)span["movedVertices"]);
+            Assert.AreEqual(8*factor,(float)span["measuredLength"],1e-5f);
+            Assert.AreEqual(anchor=="low"?0:8*(1-factor),(float)span["lowDelta"],1e-5f);
+            Assert.AreEqual(anchor=="high"?0:8*(factor-1),(float)span["highDelta"],1e-5f);
+            Assert.IsNull(span["deltaPerEnd"]);
+            Assert.AreSame(mesh,filter.sharedMesh);
+            UnityEditPreview.Apply(root,(string)plan["ticket"]);
+            var after=filter.sharedMesh.vertices;
+            for (int i=0;i<p.Length;i++)
+            {
+                var expected=p[i];
+                if (i!=8 && (p[i].x<=0)!=(anchor=="low"))
+                    expected.x+=8*(anchor=="low"?factor-1:1-factor);
+                Assert.AreEqual(expected,after[i]);
+            }
+            Undo.PerformUndo();
+            Assert.AreSame(mesh,filter.sharedMesh);
+        }
+
+        private GameObject Box(float x)
+        {
+            var box=GameObject.CreatePrimitive(PrimitiveType.Cube);
+            box.transform.SetParent(root.transform,false);
+            box.transform.localPosition=new Vector3(x,.5f,.5f);
+            return box;
+        }
+
+        private JObject Anchored(GameObject follower=null)
+        {
+            var request=new JObject { ["mode"]="span", ["axis"]="x", ["anchor"]="low", ["factor"]=1.2,
+                ["focus"]="unity:"+root.transform.GetInstanceID() };
+            if (follower!=null) request["follow"]="unity:"+follower.transform.GetInstanceID();
+            return UnityModelAgent.Run(root,request.ToString());
+        }
+
+        [Test]
+        public void MotorFollowsContactInWorldSpaceWithOneUndoAndNoSourceWrites()
+        {
+            var left=Box(-1.5f);
+            var motor=Box(9.5f);
+            var material=motor.GetComponent<MeshRenderer>().sharedMaterial;
+            root.GetComponent<MeshRenderer>().sharedMaterials=new[] { material,material };
+            var collider=root.AddComponent<MeshCollider>();
+            collider.sharedMesh=mesh;
+            root.transform.localScale=new Vector3(2,1,1);
+            root.transform.rotation=Quaternion.Euler(0,30,0);
+            var start=UnitySelectionStamp.Capture(root);
+            var motorMesh=motor.GetComponent<MeshFilter>().sharedMesh;
+            var plan=Anchored(motor);
+            Assert.AreEqual(start,UnitySelectionStamp.Capture(root));
+            Assert.AreEqual(2,(int)plan["span"]["contacts"]);
+            Assert.AreEqual(2,(int)plan["affectedTransforms"]);
+            Assert.AreEqual(2,UnityEditPreview.Apply(root,(string)plan["ticket"]));
+            Assert.AreEqual(11.1f,motor.transform.localPosition.x,1e-5f);
+            Assert.AreEqual(-1.5f,left.transform.localPosition.x);
+            Assert.AreSame(motorMesh,motor.GetComponent<MeshFilter>().sharedMesh);
+            Assert.AreSame(filter.sharedMesh,collider.sharedMesh);
+            CollectionAssert.AreEqual(new[] { material,material },root.GetComponent<MeshRenderer>().sharedMaterials);
+            var join=root.transform.TransformPoint(filter.sharedMesh.vertices[7]);
+            Assert.Less(Vector3.Distance(join,motor.transform.TransformPoint(Vector3.left*.5f)),1e-5f);
+            Assert.AreEqual(2,(int)JObject.Parse(UnityMeshContacts.Scan(root))["total"]);
+            Undo.PerformUndo();
+            Assert.AreEqual(start,UnitySelectionStamp.Capture(root));
+            Assert.AreSame(mesh,collider.sharedMesh);
+        }
+
+        [Test]
+        public void RefusesBrokenContactUnattachedFollowersAndObstructedDestination()
+        {
+            var motor=Box(9.5f);
+            var obstacle=Box(11.5f);
+            var stamp=UnitySelectionStamp.Capture(root);
+            foreach (var follower in new[] { null,obstacle,motor })
+                Assert.Throws<ArgumentException>(()=>Anchored(follower));
+            Assert.AreEqual(stamp,UnitySelectionStamp.Capture(root));
+            Object.DestroyImmediate(obstacle);
+            var plan=Anchored(motor);
+            motor.transform.localPosition+=Vector3.up;
+            Assert.Throws<InvalidOperationException>(()=>UnityEditPreview.Apply(root,(string)plan["ticket"]));
+            Assert.AreSame(mesh,filter.sharedMesh);
+        }
+
+        [Test]
+        public void CannotSwitchPadsOnTheSameRendererEvenWhenContactCountsMatch()
+        {
+            var fixture=new GameObject("Two pads",typeof(MeshFilter),typeof(MeshRenderer));
+            fixture.transform.SetParent(root.transform,false);
+            var points=new[] { new Vector3(9,.4f,.4f),new Vector3(9,.6f,.4f),new Vector3(9,.5f,.6f) };
+            var pads=new Mesh { vertices=points.Concat(points.Select(p=>p+1.6f*Vector3.right)).ToArray(),
+                triangles=new[] { 0,1,2,3,4,5 } };
+            try
+            {
+                fixture.GetComponent<MeshFilter>().sharedMesh=pads;
+                var pair=JObject.Parse(UnityMeshContacts.Scan(root))["pairs"].Single();
+                Assert.AreEqual(1,(int)pair["contactPairs"]);
+                var before=UnitySelectionStamp.Capture(root);
+                StringAssert.Contains("shape.span.contacts",Assert.Throws<ArgumentException>(()=>Anchored()).Message);
+                Assert.AreEqual(before,UnitySelectionStamp.Capture(root));
+            }
+            finally { Object.DestroyImmediate(pads); }
+        }
+
+        [Test]
+        public void MultipleIntervalsRequireExplicitSelectionWhenAnchored()
+        {
+            var p=mesh.vertices.Take(8).ToArray();
+            var ids=mesh.triangles;
+            mesh.Clear(false);
+            mesh.vertices=p.Concat(p.Select(v=>v+Vector3.right*12)).ToArray();
+            mesh.triangles=ids.Concat(ids.Select(i=>i+8)).ToArray();
+            Assert.AreEqual(2,Run("{'axis':'x'}")["candidates"].Count());
+            Assert.Throws<ArgumentException>(()=>Run("{'axis':'x','anchor':'low','factor':1.2}"));
+            var plan=Run("{'axis':'x','anchor':'low','factor':1.2,'interval':[12,20]}");
+            UnityEditPreview.Apply(root,(string)plan["ticket"]);
+            CollectionAssert.AreEqual(p,filter.sharedMesh.vertices.Take(8));
+            Undo.PerformUndo();
         }
 
         [TestCase(0,true)]
@@ -177,6 +337,12 @@ namespace SceneReplay.Unity.Tests
         }
 
         [TestCase("{'axis':'t','factor':1.2}")]
+        [TestCase("{'anchor':'low','factor':1.25,'maxDisplacement':1.9}")]
+        [TestCase("{'anchor':'bad','factor':1.2}")]
+        [TestCase("{'anchor':'high','factor':1.2,'interval':[0,7]}")]
+        [TestCase("{'factor':1.2,'interval':[0]}")]
+        [TestCase("{'anchor':'low','action':'inspect'}")]
+        [TestCase("{'follow':'unity:0','factor':1.1}")]
         [TestCase("{'factor':1}")]
         [TestCase("{'factor':0.49}")]
         [TestCase("{'factor':2.1}")]
