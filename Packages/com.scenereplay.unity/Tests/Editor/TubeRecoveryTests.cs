@@ -33,7 +33,7 @@ namespace SceneReplay.Unity.Tests
             Object.DestroyImmediate(mesh);
         }
 
-        private void Build(bool closed,bool dent=false,int n=12)
+        private void Build(bool closed,bool dent=false,int n=12,bool oval=false,bool asymmetric=false)
         {
             const int count=13;
             var positions=new List<Vector3>();
@@ -47,6 +47,12 @@ namespace SceneReplay.Unity.Tests
                     float t=k*2*Mathf.PI/n;
                     float scale=j==0 || j==count-1?0.45f:1;
                     var p=radial+0.1f*(scale*Mathf.Cos(t)*radial+Mathf.Sin(t)*Vector3.up);
+                    if (oval)
+                    {
+                        var tilted=0.5f*radial+0.25f*Vector3.Cross(radial,Vector3.up);
+                        p=radial+0.1f*(Mathf.Cos(t)*tilted+Mathf.Sin(t)*Vector3.up);
+                        if (asymmetric && j==5 && k==n/4) p+=0.007f*Vector3.up;
+                    }
                     if (dent && j==5 && k==0) p=radial-0.02f*radial;
                     positions.Add(p);
                     int x=j*n+k, y=j*n+(k+1)%n;
@@ -110,12 +116,13 @@ namespace SceneReplay.Unity.Tests
             Assert.IsTrue(copy==null);
         }
 
-        [TestCase(false,12)]
-        [TestCase(true,12)]
-        [TestCase(true,8)]
-        public void TubeRetainsVariableEndsDuringProfileAndSpineEdits(bool closed,int segments)
+        [TestCase(false,12,false)]
+        [TestCase(true,12,false)]
+        [TestCase(true,8,false)]
+        [TestCase(false,24,true)]
+        public void TubeRetainsVariableEndsDuringProfileAndSpineEdits(bool closed,int segments,bool oval)
         {
-            Build(closed,n:segments);
+            Build(closed,n:segments,oval:oval);
             var report=UnityHybridRecovery.Create(root);
             copy=Selection.activeGameObject;
             Assert.IsTrue((bool?)report["parts"][0]["measuredSweep"]==true,report.ToString());
@@ -144,11 +151,21 @@ namespace SceneReplay.Unity.Tests
 
             string move="{'edits':[{'nodeId':'m0.r0','coordinates':{'/path/6/y':0.025}}]}";
             UnityEditPreview.Apply(copy,(string)JObject.Parse(UnityGeometryEdit.Run(copy,move))["ticket"]);
-            var center=filter.sharedMesh.vertices.Where(p=>Mathf.Abs(p.x)<0.01f).ToArray();
+            var center=filter.sharedMesh.vertices.Where(p=>Mathf.Abs(p.x)<(oval?0.04f:0.01f)).ToArray();
             Assert.AreEqual(segments,center.Length);
             Assert.AreEqual(0.025f,center.Average(p=>p.y),1e-5f);
             Undo.PerformUndo();
             Assert.AreSame(old,filter.sharedMesh);
+        }
+
+        [Test]
+        public void LocalBulgeIsNotAUniformOval()
+        {
+            Build(false,n:24,oval:true,asymmetric:true);
+            var report=UnityHybridRecovery.Create(root);
+            copy=Selection.activeGameObject;
+            Assert.AreEqual(0,(int)report["parametric"],report.ToString());
+            CollectionAssert.AreEqual(mesh.triangles,copy.GetComponentInChildren<MeshFilter>().sharedMesh.triangles);
         }
 
         [TestCase(false)]

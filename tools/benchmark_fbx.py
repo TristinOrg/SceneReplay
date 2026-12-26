@@ -75,7 +75,36 @@ public static class FbxBenchmark
 
     // Test the actual rendered vertex stream, including seam copies in hybrid bindings.
     // Coordinates are mesh-local. A sweep's profile X follows a different frame at each bend.
-    private static JObject Measure(string id,JObject geometry,Mesh baseline,Mesh after)
+    // A measured oval can extend beyond the circular control radius. Validate
+    // each source sample against the transported X direction of its own station.
+    private static Vector3[] ExpectedSweep(JObject geometry,UnitySurfaceBinding surface,Vector3[] before)
+    {
+        var path=geometry["path"].Select(p=>new Vector3((float)p["x"],(float)p["y"],(float)p["z"])).ToArray();
+        var axis=new Vector3[path.Length];
+        var previous=Vector3.zero;
+        for (int j=0;j<path.Length;j++)
+        {
+            var tangent=(path[Math.Min(j+1,path.Length-1)]-path[Math.Max(j-1,0)]).normalized;
+            var normal=j==0 ? Vector3.Cross(tangent,Mathf.Abs(tangent.y)<0.95f?Vector3.up:Vector3.right)
+                : Quaternion.FromToRotation(previous,tangent)*axis[j-1];
+            axis[j]=Vector3.ProjectOnPlane(normal,tangent).normalized;
+            previous=tangent;
+        }
+        using var binding=new SerializedObject(surface);
+        var mapping=binding.FindProperty("mapping");
+        int width=binding.FindProperty("sweepWidth").intValue;
+        if (width!=geometry["profile"].Count() || mapping.arraySize!=before.Length)
+            throw new Exception("Sweep coverage differs from source");
+        var expected=new Vector3[before.Length];
+        for (int i=0;i<before.Length;i++)
+        {
+            int j=mapping.GetArrayElementAtIndex(i).intValue/width;
+            expected[i]=axis[j]*(-0.01f*Vector3.Dot(before[i]-path[j],axis[j]));
+        }
+        return expected;
+    }
+
+    private static JObject Measure(string id,JObject geometry,Mesh baseline,Mesh after,UnitySurfaceBinding binding)
     {
         var before=baseline.vertices;
         var next=after.vertices;
@@ -83,14 +112,16 @@ public static class FbxBenchmark
         float size=baseline.bounds.size.magnitude;
         float tolerance=size*0.00007f; // Includes the 5e-5 source-to-control correspondence tolerance.
         float peak=0, variation=0;
-        float requested=type=="lowpoly/profile-sweep" ?
+        bool sampled=type=="lowpoly/profile-sweep" && binding!=null && binding.UsesSweepSamples;
+        var sweep=sampled?ExpectedSweep(geometry,binding,before):null;
+        float requested=!sampled && type=="lowpoly/profile-sweep" ?
             geometry["profile"].Max(p=>Mathf.Abs((float)p["x"]))*0.01f : 0;
         var distances=new float[before.Length];
         for (int i=0;i<before.Length;i++)
         {
             var p=before[i];
             var delta=next[i]-p;
-            var expected=Vector3.zero;
+            var expected=sampled?sweep[i]:Vector3.zero;
             switch (type)
             {
                 case "lowpoly/lathe-profile": expected=new Vector3(-0.01f*p.x,0,-0.01f*p.z); break;
@@ -101,7 +132,7 @@ public static class FbxBenchmark
                     break;
             }
             if (!float.IsFinite(delta.sqrMagnitude) ||
-                (type!="lowpoly/profile-sweep" && (delta-expected).magnitude>tolerance))
+                ((sampled || type!="lowpoly/profile-sweep") && (delta-expected).magnitude>tolerance))
                 throw new Exception("Unexpected vertex displacement "+id+" at "+i);
             requested=Mathf.Max(requested,expected.magnitude);
             distances[i]=delta.magnitude;
@@ -189,7 +220,7 @@ public static class FbxBenchmark
                 if (after==source || !SameLayout(baseline,after) || !t.localToWorldMatrix.Equals(matrix) ||
                     !renderer.sharedMaterials.SequenceEqual(materials) || !JToken.DeepEquals(expected,Read()))
                     throw new Exception("Surface or coordinate readback failed on "+id);
-                measured=Measure(id,geometry,baseline,after);
+                measured=Measure(id,geometry,baseline,after,t.GetComponent<UnitySurfaceBinding>());
             }
             finally { Undo.PerformUndo(); }
             if (!Intact()) throw new Exception("Undo failed on "+id);

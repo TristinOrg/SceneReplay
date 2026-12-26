@@ -78,6 +78,7 @@ namespace SceneReplay.Unity.Editor
             var axes=new Vector3[count];
             var sizes=new float[count];
             int round=0;
+            bool oblique=false;
             for (int i=0;i<count;i++)
             {
                 var d=centers[Math.Min(count-1,i+1)]-centers[Math.Max(0,i-1)];
@@ -86,12 +87,14 @@ namespace SceneReplay.Unity.Editor
                 if (i>0 && Vector3.Dot(axes[i-1],axes[i])<0.6f) return null;
                 var r=loops[i].Select(p=>(p-centers[i]).magnitude).ToArray();
                 sizes[i]=r.Average();
-                if (sizes[i]<=0 || r.Min()<0.2f*r.Max() ||
-                    loops[i].Any(p=>Mathf.Abs(Vector3.Dot(p-centers[i],axes[i]))>sizes[i]*0.25f)) return null;
+                if (sizes[i]<=0 || r.Min()<0.2f*r.Max()) return null;
+                if (loops[i].Any(p=>Mathf.Abs(Vector3.Dot(p-centers[i],axes[i]))>sizes[i]*0.25f)) oblique=true;
                 if (r.Min()>0.92f*r.Max()) round++;
             }
             float radius=sizes.OrderBy(x=>x).ElementAt(count/2);
-            if (round*2<count || sizes.Min()<0.5f*radius || sizes.Max()>1.3f*radius ||
+            bool checkOval=oblique || round*2<count;
+            if (checkOval && width%2!=0) return null;
+            if (sizes.Min()<0.5f*radius || sizes.Max()>1.3f*radius ||
                 axes.All(a=>Vector3.Dot(a,axes[0])>0.92f)) return null;
             if (closed && ((start-centers[0]).magnitude>radius*0.02f ||
                 (end-centers[count-1]).magnitude>radius*0.02f)) return null;
@@ -115,10 +118,12 @@ namespace SceneReplay.Unity.Editor
             {
                 var first=loops[j].First();
                 var a=first;
+                var rim=checkOval ? new Vector3[width] : null;
                 float sum=0;
                 for (int i=0;i<width;i++)
                 {
                     if (!next.TryGetValue(a,out var b)) return null;
+                    if (checkOval) rim[i]=a-centers[j];
                     var u=Vector3.ProjectOnPlane(a-centers[j],axes[j]);
                     var v=Vector3.ProjectOnPlane(b-centers[j],axes[j]);
                     float angle=Vector3.SignedAngle(u,v,axes[j]);
@@ -127,6 +132,7 @@ namespace SceneReplay.Unity.Editor
                     a=b;
                 }
                 if (!a.Equals(first) || Mathf.Abs(sum-360)>0.1f) return null;
+                if (checkOval && !SymmetricSection(rim,axes[j],sizes[j])) return null;
             }
             var node=new ShapeNode(part.Id,part.Role,"lowpoly/profile-sweep");
             node.Transform.Position=part.Box.center.ToForge();
@@ -141,6 +147,27 @@ namespace SceneReplay.Unity.Editor
                 stations=part.Vertices.Select(i=>Mathf.Clamp(rows[points[i]],0,count-1)).ToArray(),
                 samples=part.Vertices.Select(i=>points[i]-part.Box.center).ToArray() };
             return node;
+        }
+
+        // Bent handles may have oblique oval sections. Require a convex planar
+        // contour with antipodal samples at every station, even at the attachments.
+        private static bool SymmetricSection(Vector3[] ring,Vector3 tangent,float radius)
+        {
+            int n=ring.Length;
+            var area=Vector3.zero;
+            for (int i=0;i<n;i++) area+=Vector3.Cross(ring[i],ring[(i+1)%n]);
+            float length=area.magnitude;
+            if (!float.IsFinite(length) || length<=0) return false;
+            var normal=area/length;
+            if (Vector3.Dot(normal,tangent)<0.7f) return false;
+            for (int i=0;i<n;i++)
+            {
+                var a=ring[i]; var b=ring[(i+1)%n]; var c=ring[(i+2)%n];
+                if (Mathf.Abs(Vector3.Dot(a,normal))>radius*0.001f ||
+                    (a+ring[(i+n/2)%n]).magnitude>radius*0.002f ||
+                    Vector3.Dot(Vector3.Cross(b-a,c-b),normal)<=0) return false;
+            }
+            return true;
         }
 
         internal bool Map(Mesh template,out int[] mapping)
