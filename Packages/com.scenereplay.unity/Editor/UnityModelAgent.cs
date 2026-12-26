@@ -144,6 +144,9 @@ namespace SceneReplay.Unity.Editor
                 case "visualLoop":
                     request.Remove("mode");
                     return UnityVisualLoop.Run(selection,request);
+                case "span":
+                    request.Remove("mode");
+                    return UnitySpanRecovery.Run(selection,request);
                 case "mesh":
                     request.Remove("mode");
                     return UnityMeshEdit.Run(selection,request);
