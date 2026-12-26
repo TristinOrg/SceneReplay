@@ -2,7 +2,7 @@
 
 # SceneReplay
 
-[Product direction, scope and next task](ROADMAP.md)
+[Product direction, scope and next task](ROADMAP.md) · [Check a compiled Unity mesh script before applying it](Docs/AI/LiveModelEditing.md#check-a-compiled-mesh-script)
 
 **Edit a selected Unity model with an agent.** [Query parts, preview a patch and apply it with native Undo](Docs/AI/LiveModelEditing.md).
 

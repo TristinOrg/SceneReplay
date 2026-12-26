@@ -101,6 +101,36 @@ Numeric fields merge with existing parameters. Arrays replace the complete profi
 
 Inspect the vertex counts, triangles, local size and instance count before using scene-apply. Edits affect all mirrors of one source and are limited to 64 distinct sources. The transaction swaps MeshFilter references and matching MeshColliders. It preserves the object, material and transforms. Primitive colliders, custom collision shapes and external asset files are untouched. Save a version before changing complex assets. A competing incoming geometry change blocks regeneration. Older bindings without geometry inputs need a new generation from their source definition.
 
+## Check a compiled mesh script
+
+Use `UnityScriptEdit` from an Editor assembly referencing `SceneReplay.Unity.Editor` and Newtonsoft.Json.
+This C# entry point accepts a trusted, synchronous function operating only on the supplied object.
+For example, pass your own existing `Func<GameObject, bool> stretchByTwentyPercent`.
+A [test fixture](../../tools/fixtures/DirectStretch.cs) demonstrates the callback signature.
+The caller declares the expected geometry independently and reviews the returned JSON before applying.
+
+```csharp
+using Newtonsoft.Json.Linq;
+using SceneReplay.Unity.Editor;
+using UnityEngine;
+
+// Inside your Editor command, store selection and preview for review.
+var focus = new JObject { ["role"] = "support" };
+string preview = UnityScriptEdit.Preview(selection, focus, stretchByTwentyPercent,
+    UnityScriptEdit.Stretch(1, 1.2f));
+Debug.Log(preview);
+
+// Only after accepting the reported target, sizes and vertex counts
+UnityEditPreview.Apply(selection, (string)JObject.Parse(preview)["ticket"]);
+```
+
+- Pass `null` for a single static MeshFilter, a current node ID for a known part, or a unique explicitly annotated role on a bound root. Mark each asset once. A wrong but unique label can still select the wrong part.
+- `Stretch` fixes the low end of a local axis. `Radius` scales the two other axes around the bounds center. Axis indices are 0 for X, 1 for Y and 2 for Z. A custom `(bounds, point) => expectedPoint` can pin a region by returning its input. Tolerances are relative to each axis extent.
+- The callback receives an isolated identity-transform proxy with a private readable mesh and at most one linked MeshCollider. Use local coordinates. Register any new mesh with Unity Undo. Keep the same vertex order, triangles, colors and UVs. The adapter replays only checked positions, normals and tangents onto a fresh source copy. The callback runs once per target.
+- `UnityScriptEdit.PreviewBatch(selection, instances, focus, script, intent, check)` uses disjoint instances under one selection. The optional read-only `Func<bool>` checks the combined scene after all writes. False or an exception rolls back the group. Apply a successful batch with the same single-use ticket API. Use one native Undo to restore it.
+- Tickets expire on a new preview or domain reload. After an edit, save and refresh the part bookmark before resuming. Validate the returned geometry and pose. Bookmarks cannot prove a role label was correct.
+- No code is compiled or downloaded by this API. Keep callbacks away from global scene objects, assets, selection, external files and Undo history controls. The proxy cannot sandbox C# side effects. Trial Undo operations may clear prior redo history. Review shading and materials separately.
+
 ## Bounded model context
 
 `python tools/scenereplay.py scene-context --focus house --filter roof --depth 4 --budget 4096` returns compact rows for matching IDs, names, shape types, palette roles and rig roles. The default is the whole selection through depth 64. Depth zero means only the focus. The JSON payload budget is 512–65,536 UTF-8 bytes. Follow the returned next offset with the same filter and unchanged scene until it is null. No partial rows are emitted. Raise the budget if a single row cannot fit.
