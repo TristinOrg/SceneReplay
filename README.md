@@ -6,6 +6,8 @@
 
 Use `scenereplay_agent` on a selected static FBX to analyze, preview a goal, apply a checked result, or reuse a versioned recipe across selections. [MCP examples and limits](Docs/AI/NativeMCP.zh-CN.md)
 
+For a static FBX, start with `{"mode":"semantics"}` to see candidate roles and editable regions. Use `reconstruct` for a hybrid copy, or edit retained meshes with `mesh` and `sculpt`. With calibrated reference masks, `autoFit` locates silhouette differences and stages a verified correction for approval. [Setup check](tools/scenereplay_doctor.py) · [Async Python SDK](tools/scenereplay_sdk.py) · [Benchmark and examples](Docs/AI/NativeMCP.zh-CN.md)
+
 For a skinned character, use `{"mode":"character","action":"analyze"}` to inspect bones, skin weights and expressions. Use `design` or `create` for the original clothed Humanoid, then preview proportions, mirror a pose and save a new Prefab variant. [Character workflow](Docs/AI/NativeMCP.zh-CN.md#人物建模与蒙皮编辑)
 
 Run `scene-bind` on a selected Unity hierarchy or `scene-bind --asset Assets/Chair.fbx` to create a linked instance. Use `scene-recognize` to inspect part IDs and evidence, then `scene-annotate roles.json` to correct roles. Save the scene to retain annotations.

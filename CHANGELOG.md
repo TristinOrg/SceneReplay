@@ -6,6 +6,12 @@ All notable repository-level changes are documented here. Package-specific detai
 
 ### Added
 
+- Mesh selection and sculpting, guarded simplification, material variants, UV edits and socket assembly for static Unity assets.
+- FBX region evidence, measured caps and bent handle recovery, plus stricter source-triangle coverage checks.
+- Calibrated mask comparison and resumable visual correction with preview verification and Undo.
+- Character head proportions and coordinated clothing morphs.
+- Scene inventory, layout and rendering budget tools, an async MCP client, optional Meshy integration and setup diagnostics.
+
 - Character inspection, mirrored posing, bilateral body proportions and expression editing through the same Unity agent.
 - An original parameterized skinned Humanoid with outfit and facial morphs, native Prefab creation, variant saving and cross-session verification.
 

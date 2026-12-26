@@ -44,6 +44,31 @@ The stopping criterion is a verified and reversible editor workflow for this bou
 
 This workflow targets an existing biped rig or the supplied procedural character. Animation retargeting, automatic skinning of arbitrary meshes and cloth simulation remain outside the verified scope.
 
+## General Unity editing and visual feedback
+
+All stages below are available through the Unity adapter or its companion tools. Keep external generation optional. Compare a suggested edit against the live selection before committing it. See the [agent examples](Docs/AI/NativeMCP.zh-CN.md) and [isolated verification command](tools/verify_modeling.py).
+
+| Stage | Delivered capability | Verification |
+| --- | --- | --- |
+| P18 | Connected mesh edits by region, indexed selection or box | Test gradual falloff, seams, point-only joins and Undo |
+| P19 | Surface brushes for grab, inflate, smooth and flatten | Check pinned boundaries and reject invalid displacement |
+| P20 | Semantic hypotheses and routes for static FBX regions | Check ambiguity, structural evidence and actual hybrid IDs |
+| P21 | Measured rims, polar caps, section cages and oval bent handles | Require 72% industrial edit coverage and per-asset floors. Check transported displacement and Undo |
+| P22 | Ingest calibrated orthographic masks and extract silhouette constraints | Compare known projections, malformed inputs and fixed-frame residuals |
+| P23 | Search supported geometry or local transforms | Re-evaluate each view on apply and roll back regressions |
+| P24 | Head-to-body ratio and coordinated clothing morphs | Measure actual deformed vertices, chin and floor drift |
+| P25 | Clean faces, orient neighbors and simplify planar detail | Test seams, hard edges, error bounds and rejection of unsafe edits |
+| P26 | Per-slot UV, color and texture adjustments | Check shared vertices, source materials and persistence |
+| P27 | Optional Meshy multiview bridge | Validate inputs and mock provider calls offline. Live generation needs credentials and credits |
+| P28 | Ordered socket assembly with clearance and twist | Verify transforms, stale sockets and rollback |
+| P29 | Filtered scene pages and batch placement | Check revision changes, large hierarchies and world gaps |
+| P30 | Rank visual errors, step through alternatives and verify the winner | Test cancellation, stale scenes and an unchanged neighbor. Jobs live in one editor session |
+| P31 | Estimate rendering cost and share identical meshes | Compare buffers, materials, collider bindings and reclaimed bytes |
+| P32 | Async Python client for other agents | Exercise actual Coplay transport, paged reads, visual correction and explicit ticket application |
+| P33 | Setup diagnostics and usage examples | Check package lock, editor version and optional provider installation |
+
+The visual tests use silhouettes from calibrated views. They measure projected shape only. A region may be preserved verbatim when the solver cannot derive an editable representation. The benchmark reports this separately from the reconstruction score.
+
 ## Resume instructions
 
 Before changing code:

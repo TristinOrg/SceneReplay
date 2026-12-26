@@ -26,6 +26,85 @@
 | score | 读取质量分数、隐藏部件和放置问题 |
 | task | 自动应用多步任务并验收，失败回滚。MCP 不接受 PNG 路径 |
 
+## 静态模型的分析、试改与验收（P18–P33）
+
+先用 `python tools/scenereplay_doctor.py --require-mcp` 检查当前仓库的依赖、锁文件与桥接脚本。它不会启动 Unity。下文每个 JSON 对象单独序列化后传给 `scenereplay_agent` 的 `json` 字符串参数。请换成当前选择的 ID、尺寸和参考图。
+
+**先预览，再提交。** 下列静态编辑请求返回 `ticket` 时，保持原选择，用 `scenereplay_apply` 传入 `{"ticket":"返回的票据"}`。票据单次有效。新预览可能清除旧票据，源对象或材质变动后应重新预览。应用后可用 Unity Undo 撤销。`character` 和 `agent/preview` 各有独立应用入口。
+
+### 从未知 FBX 选到可编辑部件
+
+1. 选中 Project 中的静态 FBX 或场景根对象，发送 `{"mode":"semantics","offset":0,"maxParts":32}`。按 `truncated` 翻页，或用 `focus` 缩小范围。结果按连通区域列出 `parts`，位置和尺寸均在根对象局部空间。检查 `candidates` 的角色、置信度和证据，以及 `ambiguous`、`skipped`。角色是推断结果，有歧义时用 ID 选取。
+2. 对 `route=parametric` 的部件，可用 `{"mode":"reconstruct"}` 创建混合副本，再用 `scenereplay_geometry` 查询部件，例如 `{"nodeId":"m0.r0"}`。旋转轮廓、斜椭圆截面弯管及带内部端盖采样的截面笼可保留源三角形和 UV。改参时保持控制点与拓扑对应。用试改和回读确认可编辑范围，`candidateTriangles` 只统计候选。
+3. 对 `route=original`，先读 `reason` 与 `rejections`。在原场景对象上使用返回的 `focus` 和 `region`。在混合副本上用 `residualId`（如 `m0.raw`）定位保留网格，重新扫描确认区域编号。Project 资产需先实例化才能做以下局部操作。
+
+### 网格、笔刷和材质
+
+以下四种模式适用于普通场景静态网格或混合副本保留的原始网格。选中层级内只有一个 MeshFilter 时可省略 `focus`。单网格上限为 60 万顶点、20 万三角面、256 个槽。蒙皮、含 BlendShape 或已绑定参数曲面的网格需改用相应的专用入口。
+
+| 目的 | 单次请求 |
+| --- | --- |
+| 平移一个连通区域 | `{"mode":"mesh","focus":"unity:123","steps":[{"kind":"translate","region":"r0","value":[0,0.02,0]}]}` |
+| 固定边界并沿表面鼓起 | `{"mode":"sculpt","brushes":[{"kind":"inflate","center":[0,0,0],"radius":0.15,"strength":0.1,"pinBoundary":true}]}` |
+| 去重、修正绕序并尝试保留八成三角面 | `{"mode":"cleanup","repair":true,"ratio":0.8,"maxError":0.001}` |
+| 修改槽 0 的颜色与 UV | `{"mode":"style","slot":0,"color":"#168B92","uv":{"channel":0,"rotation":90}}` |
+
+- `mesh` 和 `sculpt` 每次支持 1–16 步，坐标和距离按网格局部空间计算。`mesh` 的每步选区从 `region`、`vertices` 或 `box` 中任选一种，省略时作用于整个网格。`rotate` 使用欧拉角度数，`scale` 使用各轴倍率，可指定 `pivot`。正的 `radius` 让影响沿连通表面衰减。笔刷还可用 `grab` 配 `delta`、`flatten` 配 `normal` 或 `smooth`。
+- 减面保护边界、接缝和锐边。核对 `changes` 中的 `afterTriangles`、`maxPlaneError` 和 `nonManifoldEdges`。目标比例可能无法达到，保留原顶点编号也可能不减少顶点内存。
+- `style` 复制材质后修改。可追加 `"texture":{"fromSlot":1,"tiling":[2,2]}` 复用已有二维贴图。跨槽共享顶点时拒绝仅改一个槽的 UV，已烘焙光照贴图的 UV 也受保护。
+
+### 多视图评估和自动纠错
+
+在目标外形上调用 `{"mode":"vision","action":"capture"}`，保留返回的整个 `reference`。切回待修模型，保持同一世界坐标标定。也可提供外部正交轮廓，`center` 是世界中心，`span` 是正方形视野的世界边长。至少给出 `front`、`top`、`right` 中的两张，另可加 `iso`。每张须为留有背景边距的 64–1024 像素正方形 PNG，传 Base64 字符串。可用 `foreground` 指定 `white`、`dark` 或 `alpha`。默认 `auto` 优先使用透明背景，否则按浅色前景处理。比较分辨率为 160 × 160。原生 MCP 的整条 JSON 字符串最多 500,000 个 UTF-16 代码单元。
+
+以下示例中的 `reference` 均需替换为完整标定对象。用 `compare` 检查 `constraints`、各视角的 `missingPixels`、`extraPixels`、`minIoU` 和差异图 `review.diffBase64`。相同轮廓仍可能对应不同的内部几何或材质。
+
+```json
+{"mode":"vision","action":"compare","reference":{"center":[0,1,0],"span":4,"views":{"front":"正面PNG的Base64","right":"右侧PNG的Base64"}},"review":true}
+```
+
+已知部件时把 `action` 改成 `correct`，添加 `focus` 与 `strategy`（`geometry`、`transform` 或 `auto`）。指定几何参数可传 `"coordinates":["/parameters/topWidth"]`，最多四条标量路径。需要自动定位时使用下方请求。它按轮廓差异排序，逐项从原状态试改，再复测最佳方案。
+
+```json
+{"mode":"autoFit","action":"run","scope":"auto","maxTrials":5,"passes":4,"minIoU":0.85,"reference":{"center":[0,1,0],"span":4,"views":{"front":"正面PNG的Base64","right":"右侧PNG的Base64"}},"review":true}
+```
+
+`scope` 也可限定为 `parts` 或 `geometry`。分步执行时把 `run` 改为 `start`，若 `done=false`，发送 `{"mode":"autoFit","action":"step","job":"返回的任务ID"}`。可用 `finish` 提前评选或 `cancel` 取消。选择或场景变化后重新开始。查看 `attempts` 与 `before`、`after`，仅在 `ready=true` 且收到票据后提交。纠错要求综合得分改善、每个参考视图都不退化、无新增隐藏部件或裁切，提交复测失败会回滚。
+
+### 场景、装配与预算
+
+| 目的 | 单次请求 |
+| --- | --- |
+| 分页读取层级 | `{"mode":"scene","action":"inventory","kind":"static","limit":50}` |
+| 固定首件并按世界包围盒间隔排列 | `{"mode":"scene","action":"layout","ids":["unity:123","unity:456"],"axis":"x","gap":0.1,"maxDistance":5}` |
+| 把部件的插头对准插座 | `{"mode":"assemble","links":[{"moving":"unity:123","plug":"unity:124","socket":"unity:456","gap":0.01,"twist":30}],"maxDistance":5}` |
+| 检查场景预算 | `{"mode":"budget","action":"audit","maxTriangles":100000,"maxDraws":80,"maxUniqueBytes":16777216}` |
+| 预览共享相同静态网格 | `{"mode":"budget","action":"deduplicate"}` |
+
+- `inventory` 最多遍历 5 万个 Transform，每页最多 200 行。下一页沿用相同筛选与 `revision`，把 `next` 填入 `offset`。查找空插座节点时移除 `kind` 筛选。实例 ID 只在当前会话有效。
+- 布局要求 2–128 个互不嵌套的独立静态目标。装配按先后顺序执行最多 64 个连接，`plug` 属于 `moving`，间距沿插座前向，扭角以度计。移动受 `maxDistance` 限制，仍需单独检查碰撞。
+- 预算的 `draws` 是剔除、LOD、批处理和着色器多遍处理前的估算值。`uniqueBytes` 只统计范围内的独立顶点和索引缓冲。查看 `passed`、`failures` 和 `potentialBytes`。只有来源兼容、材质一致且缓冲逐字节相同的合格网格才会共享，应用后再审计一次。
+
+### 接入其他 AI 客户端
+
+仓库中的 [Python SDK](../../tools/scenereplay_sdk.py) 不依赖特定 MCP 客户端。传入异步调用函数 `call(tool_name, arguments)`，返回 MCP CallToolResult 或解析后的 JSON。下例在同一已连接的会话里运行，`reference` 可用 `await sdk.capture()` 预先从目标模型采集。
+
+```python
+from tools.scenereplay_sdk import SceneReplay
+
+async def fit(sdk, reference):
+    plan = await sdk.start_fit(reference, scope="geometry", passes=4, minIoU=0.90)
+    while not plan["done"]:
+        plan = await sdk.advance(plan["job"])
+    return plan
+```
+
+用 `sdk = SceneReplay(client.call_tool)` 初始化客户端，调用 `plan = await fit(sdk, reference)`。检查 `plan["ready"]` 与各视图后，调用 `await sdk.apply(plan)`。分步搜索最多试 12 个候选、每个最多 8 轮。编辑器一次只保存一项搜索，切换对象、脚本重载或开启新搜索后应重新开始。请求超时后先读回场景，SDK 不自动重发写入。用 `async for row in sdk.inventory(kind="static")` 遍历静态部件时，版本变化会中止遍历。
+
+### 可选的 Meshy 接入
+
+`python tools/scenereplay_meshy.py --views front.png side.png` 使用 [Meshy 多图接口](https://docs.meshy.ai/en/api/v2/multi-image-to-3d)，默认只在本地检查 1–4 张 PNG 或 JPEG，正面放第一张，每张最多 20 MiB。确认有权上传并接受服务商计费后，设置环境变量 `MESHY_API_KEY`，显式追加 `--submit --out model.fbx` 才会提交新任务并下载结果。目标文件须不存在。已有任务用 `--task <任务ID> --out model.fbx` 续查，避免重复提交。
+
 ## 人物建模与蒙皮编辑
 
 用 `scenereplay_agent` 的 `json` 字符串，或把同一份请求交给命令行 `scene-agent`。选择已有角色时，选中场景角色的根对象、Project 中的模型或 Prefab 资源。`{"mode":"analyze"}` 会将含 SkinnedMeshRenderer 的选择送入人物分析。仅有骨骼的对象可显式指定 `{"mode":"character","action":"analyze"}`。
@@ -68,6 +147,8 @@
 一次最多 32 项。比例目标另有 `shoulderWidth`、`torsoLength`，系数为 0.5–2。腿长调整会补偿髋关节位置以保持脚踝位置。`pose` 是局部欧拉角增量，各轴范围为 ±180°，镜像按人物根节点的左右平面计算。`blendShape` 接受 0–100 范围内且不超过通道最大帧的权重。
 
 工具只检查当前编辑姿势。运行时 Animator 可能覆盖姿势或关节位移。工具不会为无骨骼网格自动绑骨，不保证服装在所有动作中都无穿插，也不生成动画片段。使用 `review` 时受四视图 20 万三角形预算限制。跨会话验收使用原生 Prefab，现有静态 GLB 导出不用于保存蒙皮人物。
+
+人物预览的 `edits` 还支持 `{"kind":"headRatio","heads":3.5}` 和 `{"kind":"wardrobe","name":"Width","weight":30}`。前者要求直立蒙皮角色有独立头骨，目标为 3–10 头身，须放在最后一步。后者同步 2–64 个已有同名 BlendShape，权重必须在各自的有效范围内，不会自动创建衣物形变通道。
 
 ## 直接从 FBX 开始
 
@@ -189,30 +270,34 @@ python tools/verify_modeling.py --editor <Unity.exe> --provider <MCPForUnity目�
 
 命令依次运行仓库检查、Python 测试、真实 MCP、FBX 基准、全量 EditMode 和跨编辑器会话导出测试。默认清理临时工程。调试时可用 `--results <新目录>` 保留 MCP 隔离工程、截图和 EditMode 日志。验证只涉及静态模型与编辑器工作流。例子中的尺寸来自仓库测试椅子，换模型后应重新量取。
 
-基准逐件检查四视图重建轮廓，最低 IoU 为 0.999。工业组的实改覆盖率门槛为 61%。`tools/verify_modeling.py` 为 19 件通过实改的样本另设最低覆盖率，并要求这些模型中的已拟合区域全部通过实改。用自己的静态资产验证时，可给 `tools/benchmark_fbx.py` 传入 `--fbx`、`--min-probe-coverage`、`--min-asset-probe NAME.fbx=0.6` 和 `--max-unverified-regions NAME.fbx=0`。最后一项限制已拟合但未验证的区域数，不能代替最低覆盖率。
+基准逐件检查四视图重建轮廓，最低 IoU 为 0.999。工业组的实改覆盖率门槛为 72%。`tools/verify_modeling.py` 为 19 件通过实改的样本另设最低覆盖率，并要求这些模型中的已拟合区域全部通过实改。用自己的静态资产验证时，可给 `tools/benchmark_fbx.py` 传入 `--fbx`、`--min-probe-coverage`、`--min-asset-probe NAME.fbx=0.6` 和 `--max-unverified-regions NAME.fbx=0`。最后一项限制已拟合但未验证的区域数，不能代替最低覆盖率。
 
 ### 本地静态 FBX 基准
 
 Unity 2022.3.62f3 编辑器内置样本加两件仓库对照模型。每个区域分别预览、改参、回读和撤销，检查实际顶点位移、三角形方向与面积、索引、8 组 UV、颜色、材质槽及变换。撤销后还核对原网格、法线、切线和参数。实改件数表示至少有一个区域通过。覆盖率按通过区域的源三角形数加权。输出网格中实际移动的三角形另计为 `movedOutputTriangles`，不能用拟合次数或重建轮廓代替。
 
-| 分组 | 实改件数 | 通过区域的源三角形 | P12 | P13 |
-| --- | --- | --- | --- | --- |
-| 工业与建筑 | 6 / 6 | 21,392 / 35,044 | 27.36% | 61.04% |
-| 展示硬件 | 8 / 8 | 1,352 / 1,552 | 19.33% | 87.11% |
-| 材质球 | 3 / 3 | 20,960 / 57,990 | 0% | 36.14% |
-| 石块和茶壶 | 1 / 2 | 4,560 / 24,216 | 0% | 18.83% |
-| 仓库对照样本 | 1 / 2 | 308 / 764 | 40.31% | 40.31% |
+`--check-semantics` 对照 Project 中的原始 FBX 与独立实例的混合重建，核对每个区域的 ID、重建方式、目标节点及总面数。21 件资产共 205 个区域，122 个进入参数化重建，83 个保留原始几何。146 个区域给出有依据的角色或形状标签，59 个保持未知。没有人工标注的真值集，不能据此计算识别准确率。实改基准只计算有专门变形检验的 116 个区域。
 
-21 件的重建四视图最低 IoU 均为 1.0，共验证 101 次局部改参与撤销。工业组单件覆盖率中位数为 54.03%。这些结果限于上述导入版本和静态几何。仓库椅子的尺寸编辑通过 MCP 独立验证，未纳入轮廓实改。石块保留原始网格。
+| 分组 | 实改件数 | 当前通过区域的源三角形 | P12 | P13 | P33 |
+| --- | --- | --- | --- | --- | --- |
+| 工业与建筑 | 6 / 6 | 25,268 / 35,044 | 27.36% | 61.04% | 72.10% |
+| 展示硬件 | 8 / 8 | 1,352 / 1,552 | 19.33% | 87.11% | 87.11% |
+| 材质球 | 3 / 3 | 20,960 / 57,990 | 0% | 36.14% | 36.14% |
+| 石块和茶壶 | 1 / 2 | 7,968 / 24,216 | 0% | 18.83% | 32.90% |
+| 仓库对照样本 | 1 / 2 | 308 / 764 | 40.31% | 40.31% | 40.31% |
+
+21 件的重建四视图最低 IoU 均为 1.0，共验证 116 次局部改参与撤销（P13 为 101 次）。工业组单件覆盖率中位数从 54.03% 升至 76.32%。这些结果限于上述导入版本和静态几何。仓库椅子的尺寸编辑通过 MCP 独立验证，未纳入轮廓实改。石块保留原始网格。
 
 | 工业样本 | 通过区域的源三角形 | 覆盖率 |
 | --- | --- | --- |
 | platform_Turntable | 2,312 / 2,616 | 88.38% |
-| CeilingLamp_Lamp_01 | 7,584 / 8,640 | 87.78% |
+| CeilingLamp_Lamp_01 | 8,640 / 8,640 | 100% |
 | ConstructionLight_Low | 1,104 / 1,954 | 56.50% |
-| ConstructionLight | 6,868 / 13,322 | 51.55% |
-| SamplesSpotlightModel | 3,284 / 6,990 | 46.98% |
-| m_PillarsBLD_pillarRND_01 | 240 / 1,522 | 15.77% |
+| ConstructionLight | 7,208 / 13,322 | 54.11% |
+| SamplesSpotlightModel | 4,492 / 6,990 | 64.26% |
+| m_PillarsBLD_pillarRND_01 | 1,512 / 1,522 | 99.34% |
+
+茶壶可改参数的区域覆盖 7,968 / 9,120 个源三角面，其中倾斜椭圆截面把手新增 1,152 面。对这类非圆弯管，基准沿路径平行传输截面横轴，逐顶点验证实际偏移。
 
 转台和聚光灯使用原始采样与端盖映射。施工灯的弯把手从环带恢复中心路径，在随路径旋转的截面内保留扁平端部。偏心支杆和带台阶的型材分别检验环间对应及截面笼，材质球可按有序双极点轮廓恢复。缺面、分支或对应不可靠的区域继续保留原始几何。调径不能更换控制点数量。实测弯管首段切线跨越参考轴切换阈值时会拒绝编辑，避免接缝突然旋转。
 

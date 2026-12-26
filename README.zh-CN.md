@@ -4,6 +4,8 @@
 
 **让 AI 直接编辑选中的 Unity 模型。** [查询部件、预览修改、应用并使用 Unity 原生撤销](Docs/AI/LiveModelEditing.md)。
 
+处理静态 FBX 时，先用 `{"mode":"semantics"}` 查看部件推断、识别依据和可编辑范围。用 `reconstruct` 创建混合副本，保留的原网格仍可用 `mesh` 或 `sculpt` 局部修改。提供已标定的多视图轮廓后，`autoFit` 会定位偏差、试改并返回待确认的方案。[环境检查](tools/scenereplay_doctor.py) · [Python SDK](tools/scenereplay_sdk.py) · [操作示例与实测覆盖率](Docs/AI/NativeMCP.zh-CN.md)
+
 用 `scenereplay_agent` 的 `{"mode":"character","action":"analyze"}` 检查人物骨骼、权重和表情。可以直接创建着装 Humanoid，也可对选中人物预览身材比例、镜像姿势和表情变化，另存为 Prefab 变体。[人物建模示例与限制](Docs/AI/NativeMCP.zh-CN.md#人物建模与蒙皮编辑)
 
 选中普通 Unity 层级后执行 `scene-bind`，或用 `scene-bind --asset Assets/Chair.fbx` 创建关联实例。用 `scene-recognize` 获取部件 ID 和识别依据，再用 `scene-annotate roles.json` 纠正角色。保存场景即可保留标注。
