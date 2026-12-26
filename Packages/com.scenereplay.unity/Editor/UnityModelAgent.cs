@@ -138,6 +138,9 @@ namespace SceneReplay.Unity.Editor
                 case "lattice":
                     request.Remove("mode");
                     return UnityLatticeEdit.Run(selection,request);
+                case "patch":
+                    request.Remove("mode");
+                    return UnityPatchRecovery.Run(selection,request);
                 case "mesh":
                     request.Remove("mode");
                     return UnityMeshEdit.Run(selection,request);
