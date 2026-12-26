@@ -30,9 +30,9 @@
 
 ## Current work
 
-**P52-02 已补上脚本清零法线或切线仍可通过长度检查的缺口。**
+**P53 已在实际保存的脚本变体上验证重启续改。原生 GlobalObjectId 也能定位同一目标。**
 
-- **下一步**　P53 用两个全新 Unity 进程实测脚本改完后保存、重开和续改。
+- **下一步**　P54 按 P49 固定清单运行配对工具，对每个目标复放和撤销，报告耗时、拒绝、误改。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -147,6 +147,8 @@ Every milestone should include, where applicable:
 - **P52**　51/51 相关 EditMode 通过。PreviewBatch 每次最多 32 个对象且总计不超过 60 万顶点。模拟第二项碰撞器过期、预览后改名、全部写入后验收拒绝或抛异常，四种失败均无残留修改。成功组单步撤销、重做、再撤销通过。跨对象规则由调用方以只读函数提供。此为故障注入，不能推断项目故障率。
 
 - **P52-02**　20/20 脚本 EditMode 通过。逐顶点拦截从有效到退化的法线、切线及无效方向符号。此项仅验证数值和向量有效性，仍需美术审核实际光照。
+
+- **P53**　通过 test_unity.py --agent-smoke 的 Save、Restore 两个独立 Unity 进程和 GLB 验证。共享同一导入 FBX 的左右实例，右件拉到 1.20 倍，写场景、改名、强制重导入并重开。原生 GlobalObjectId 与书签均能继续到 1.44 倍再撤销，左件保持不变。书签还会拒绝几何已变化的旧目标。1 个固定场景，未证明比已有原生绑定更能找对目标。
 
 ## Delivery history
 

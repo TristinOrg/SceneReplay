@@ -60,6 +60,7 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
     editor_dir = project / "Assets/Editor"
     editor_dir.mkdir(exist_ok=True)
     shutil.copy2(ROOT / "tools/SceneReplayAgentSmoke.cs", editor_dir)
+    shutil.copy2(ROOT / "tools/fixtures/DirectStretch.cs", editor_dir)
     shutil.copy2(ROOT / "Samples/three-consumer/examples/japanese-town.json", project / "town.json")
     for name in ("town-roof.json", "town-roof-name.json", "merged-chair.fbx", "hybrid-lamp.fbx"):
         shutil.copy2(ROOT / "Samples/agent" / name, project / name)
@@ -73,6 +74,8 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
             raise SystemExit(f"Smoke step did not complete. See {log}")
     if "BOOKMARK_PASS Restore" not in log.read_text(encoding="utf-8", errors="replace"):
         raise SystemExit(f"Saved part bookmark not verified. See {log}")
+    if "SCRIPT_PASS Restore" not in log.read_text(encoding="utf-8", errors="replace"):
+        raise SystemExit(f"Saved script edit not verified. See {log}")
     if "CHARACTER_PASS Restore" not in log.read_text(encoding="utf-8", errors="replace"):
         raise SystemExit(f"Character prefab reload not verified. See {log}")
     print("Character source and edited variant reloaded with skin, avatar, pose, proportions and expression.")

@@ -52,6 +52,12 @@ public static class SceneReplayAgentSmoke
         var scene=EditorSceneManager.NewScene(NewSceneSetup.EmptyScene);
         File.Copy("merged-chair.fbx",MeshPath);
         AssetDatabase.ImportAsset(MeshPath,ImportAssetOptions.ForceSynchronousImport);
+        var importer=(ModelImporter)AssetImporter.GetAtPath(MeshPath);
+        if (!importer.isReadable)
+        {
+            importer.isReadable=true;
+            importer.SaveAndReimport();
+        }
         var mesh=AssetDatabase.LoadAssetAtPath<GameObject>(MeshPath).GetComponentInChildren<MeshFilter>().sharedMesh;
         var root=new GameObject("Machine");
         Transform Part(float x)
@@ -71,6 +77,64 @@ public static class SceneReplayAgentSmoke
         File.WriteAllText("bookmark.json",entry.ToString());
         right.name="Renamed";
         if (!EditorSceneManager.SaveScene(scene,MachinePath)) throw new Exception("Cannot save rename.");
+
+        // A second scene contains an actual edited mesh and a fresh post-edit bookmark.
+        Stretch(root, PartId(right));
+        if (!EditorSceneManager.SaveScene(scene, ScriptScene)) throw new Exception("Cannot save script variant.");
+        var resume = UnitySceneFleet.Run(root, new JObject { ["action"]="bookmark", ["nodeId"]=PartId(right) });
+        resume["native"] = GlobalObjectId.GetGlobalObjectIdSlow(right).ToString();
+        File.WriteAllText("resume.json", resume.ToString());
+        right.name = "Second rename";
+        if (!EditorSceneManager.SaveScene(scene, ScriptScene)) throw new Exception("Cannot save script rename.");
+    }
+
+    const string ScriptScene = "Assets/ScriptVariant.unity";
+
+    static void Stretch(GameObject root, string id)
+    {
+        var preview = UnityScriptEdit.Preview(root, id, o => DirectStretch.TryEdit(o, 1.2f),
+            UnityScriptEdit.Stretch(1, 1.2f));
+        UnityEditPreview.Apply(root, (string)JObject.Parse(preview)["ticket"]);
+    }
+
+    static void ResumeScript()
+    {
+        var root = EditorSceneManager.OpenScene(ScriptScene).GetRootGameObjects().Single();
+        var left = root.transform.GetChild(0);
+        var right = root.transform.GetChild(1);
+        var entry = JObject.Parse(File.ReadAllText("resume.json"));
+        var request = new JObject { ["action"]="resolve", ["bookmark"]=entry["bookmark"] };
+        var answer = UnitySceneFleet.Run(root, request);
+        if (!(bool)answer["resolved"] || !(bool)answer["renamed"] || (string)answer["nodeId"] != PartId(right))
+            throw new Exception("Unable to resume saved edit " + answer);
+        if (!GlobalObjectId.TryParse((string)entry["native"], out var native) ||
+            GlobalObjectId.GlobalObjectIdentifierToObjectSlow(native) != right)
+            throw new Exception("Native reference did not survive restart.");
+        var source = left.GetComponent<MeshFilter>().sharedMesh;
+        var selected = right.GetComponent<MeshFilter>();
+        var protect = UnitySelectionStamp.Capture(left.gameObject);
+        var stamp = UnitySelectionStamp.Capture(root);
+        void Check(float factor)
+        {
+            var a = source.bounds;
+            var b = selected.sharedMesh.bounds;
+            if (Mathf.Abs(a.min.y - b.min.y) > 1e-5f || Mathf.Abs(b.size.y/a.size.y - factor) > 1e-5f ||
+                UnitySelectionStamp.Capture(left.gameObject) != protect)
+                throw new Exception("Incorrect resumed height, anchor or protected instance.");
+        }
+        Check(1.2f);
+        foreach (bool guarded in new[] { false, true })
+        {
+            if (guarded) Stretch(root, (string)answer["nodeId"]);
+            else if (!DirectStretch.TryEdit(((Transform)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(native)).gameObject, 1.2f))
+                throw new Exception("Native control refused resumed edit.");
+            Check(1.44f);
+            if ((string)UnitySceneFleet.Run(root, request)["reason"] != "geometry")
+                throw new Exception("Superseded geometry unexpectedly resolved.");
+            Undo.PerformUndo();
+            if (stamp != UnitySelectionStamp.Capture(root)) throw new Exception("Resume undo failed.");
+        }
+        Debug.Log("SCRIPT_PASS Restore");
     }
 
     private static void RestoreBookmark()
@@ -271,6 +335,7 @@ public static class SceneReplayAgentSmoke
         }
         Debug.Log("CHARACTER_PASS Restore");
         RestoreBookmark();
+        ResumeScript();
         Debug.Log("AGENT_PASS Restore");
     }
 }
