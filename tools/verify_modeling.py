@@ -11,9 +11,9 @@ ROOT = Path(__file__).resolve().parents[1]
 # Source-triangle shares that must pass an actual edit plus undo. Keep the
 # industrial aggregate gate independent of the per-asset regression limits.
 ASSET_FLOORS = {
-    "CeilingLamp_Lamp_01.fbx": 1, "ConstructionLight.fbx": 0.54,
+    "CeilingLamp_Lamp_01.fbx": 1, "ConstructionLight.fbx": 0.60,
     "ConstructionLight_Low.fbx": 0.56, "m_PillarsBLD_pillarRND_01.fbx": 0.99,
-    "platform_Turntable.fbx": 0.88, "SamplesSpotlightModel.fbx": 0.64,
+    "platform_Turntable.fbx": 0.88, "SamplesSpotlightModel.fbx": 0.77,
     "FrameSide.fbx": 1, "FrameCorner.fbx": 1, "Panel.fbx": 1, "CubePanel.fbx": 0.75,
     "InfosStand.fbx": 0.76, "NameHolder.fbx": 1, "SamplesFixture.fbx": 1,
     "SamplesFloorSpotlight.fbx": 0.80, "TestBall.fbx": 1, "TestBall_Base.fbx": 1,
@@ -55,7 +55,7 @@ def main():
         for name, floor in ASSET_FLOORS.items():
             limits.extend(["--min-asset-probe", f"{name}={floor}", "--max-unverified-regions", f"{name}=0"])
         run("tools/benchmark_fbx.py", "--editor", editor, "--min-iou", "0.999",
-            "--min-probe-coverage", "0.72", "--check-semantics", *limits)
+            "--min-probe-coverage", "0.77", "--check-semantics", *limits)
         run("tools/test_unity.py", "--editor", editor, "--results", output, "--agent-smoke")
     print("All modeling checks passed.")
 
