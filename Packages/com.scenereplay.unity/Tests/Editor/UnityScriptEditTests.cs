@@ -170,6 +170,72 @@ namespace SceneReplay.Unity.Tests
             Assert.AreSame(source, filter.sharedMesh);
         }
 
+        [TestCase("ok")]
+        [TestCase("reject")]
+        [TestCase("exception")]
+        [TestCase("lateCollider")]
+        [TestCase("stale")]
+        public void AtomicBatchHasOneUndoOrRestoresAllWrites(string outcome)
+        {
+            var group = new GameObject("Assembly");
+            root.transform.SetParent(group.transform);
+            var other = Object.Instantiate(root, group.transform);
+            var second = other.GetComponent<MeshFilter>();
+            var linked = other.GetComponent<MeshCollider>();
+            var before = UnitySelectionStamp.Capture(group);
+            int calls = 0;
+            bool Verify()
+            {
+                calls++;
+                Assert.AreNotSame(source, filter.sharedMesh);
+                Assert.AreNotSame(source, second.sharedMesh);
+                Assert.AreNotSame(second.sharedMesh, filter.sharedMesh);
+                if (outcome == "exception") throw new InvalidOperationException("joint constraint");
+                return outcome == "ok";
+            }
+            try
+            {
+                var instances = new[] { root, other };
+                string ticket = Ticket(UnityScriptEdit.PreviewBatch(group, instances, null, Edit, Stretch, Verify));
+                Assert.AreEqual(0, calls);
+                if (outcome == "lateCollider") linked.sharedMesh = null;
+                if (outcome == "stale") other.name += "2";
+                string current = UnitySelectionStamp.Capture(group);
+                if (outcome == "ok")
+                {
+                    Assert.AreEqual(2, UnityEditPreview.Apply(group, ticket));
+                    Undo.PerformUndo();
+                    Assert.AreEqual(before, UnitySelectionStamp.Capture(group));
+                    Undo.PerformRedo();
+                    Assert.AreEqual(1.2f, filter.sharedMesh.bounds.size.y, 1e-6);
+                    Assert.AreEqual(1.2f, second.sharedMesh.bounds.size.y, 1e-6);
+                    Undo.PerformUndo();
+                }
+                else Assert.Throws<InvalidOperationException>(() => UnityEditPreview.Apply(group, ticket));
+                Assert.AreEqual(outcome == "stale" || outcome == "lateCollider" ? 0 : 1, calls);
+                Assert.AreEqual(current, UnitySelectionStamp.Capture(group));
+                Assert.AreSame(source, root.GetComponent<MeshCollider>().sharedMesh);
+                Assert.AreSame(outcome == "lateCollider" ? null : source, linked.sharedMesh);
+                Assert.Throws<InvalidOperationException>(() => UnityEditPreview.Apply(group, ticket));
+            }
+            finally
+            {
+                root.transform.SetParent(null);
+                Object.DestroyImmediate(group);
+            }
+        }
+
+        [Test]
+        public void InvalidBatchFailsBeforeInvokingAnyScript()
+        {
+            int calls = 0;
+            bool Trial(GameObject local) { calls++; return Edit(local); }
+            var nested = Object.Instantiate(root, root.transform);
+            foreach (var parts in new[] { new[] { root, root }, new[] { root, nested }, Array.Empty<GameObject>() })
+                Assert.Throws<ArgumentException>(() => UnityScriptEdit.PreviewBatch(root, parts, null, Trial, Stretch));
+            Assert.AreEqual(0, calls);
+        }
+
         [Test]
         public void PriorUserUndoSurvivesARevertedScriptTrial()
         {

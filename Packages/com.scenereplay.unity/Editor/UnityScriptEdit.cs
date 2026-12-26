@@ -41,15 +41,63 @@ namespace SceneReplay.Unity.Editor
         public static string Preview(GameObject root, JToken focus, Func<GameObject, bool> script, ExpectedPosition intent)
         {
             UnityEditPreview.Clear();
+            var target = Resolve(root, focus);
+            var patch = Measure(target, script, intent);
+            return target.Stage(patch.Report, patch.Write, patch.Verify).ToString(Formatting.None);
+        }
+
+        /// <summary>
+        /// Stage disjoint descendants under one selection. A read-only check can inspect the combined
+        /// scene after all local readbacks. False or an exception reverts the entire operation.
+        /// </summary>
+        public static string PreviewBatch(GameObject root, GameObject[] instances, JToken focus,
+            Func<GameObject, bool> script, ExpectedPosition intent, Func<bool> check = null)
+        {
+            UnityEditPreview.Clear();
+            UnityModelEdit.RequireScene(root);
+            if (instances == null || instances.Length is < 1 or > 32 ||
+                instances.Any(a => !a || !a.transform.IsChildOf(root.transform) ||
+                    instances.Count(b => b && a.transform.IsChildOf(b.transform)) != 1))
+                throw new ArgumentException("shape.script.batch: select 1 to 32 disjoint instances under this root.");
+
+            var stamp = UnitySelectionStamp.Capture(root);
+            var targets = instances.Select(go => Resolve(go, focus)).ToArray();
+            if (targets.Sum(target => (long)target.Mesh.vertexCount) > 600000)
+                throw new ArgumentException("shape.script.limit: split batches above 600000 vertices.");
+            var changes = new JArray();
+            var writes = new Action[targets.Length];
+            for (int i = 0; i < targets.Length; i++)
+            {
+                var target = targets[i];
+                var patch = Measure(target, script, intent);
+                patch.Report["instance"] = target.Root.GetInstanceID();
+                writes[i] = target.Prepare(patch.Report, patch.Write, patch.Verify);
+                changes.Add(patch.Report);
+            }
+            return UnityEditPreview.Stage(root, changes, writes.Length, () =>
+            {
+                UnityModelEdit.RequireScene(root);
+                if (UnitySelectionStamp.Capture(root) != stamp)
+                    throw new InvalidOperationException("shape.script.stale: batch selection changed.");
+                UnityModelEdit.Commit(() =>
+                {
+                    foreach (var write in writes) write();
+                    if (check != null && !check())
+                        throw new InvalidOperationException("shape.script.check: combined scene failed acceptance.");
+                });
+                return writes.Length;
+            });
+        }
+
+        static UnityMeshEdit.Target Resolve(GameObject root, JToken focus)
+        {
             UnityModelEdit.RequireScene(root);
             if (focus is JObject)
             {
                 var part = new UnityRoleSelection(root).Find(focus, "script");
                 focus = "unity:" + part.GetInstanceID();
             }
-            var target = new UnityMeshEdit.Target(root, focus);
-            var patch = Measure(target, script, intent);
-            return target.Stage(patch.Report, patch.Write, patch.Verify).ToString(Formatting.None);
+            return new UnityMeshEdit.Target(root, focus);
         }
 
         static Patch Measure(UnityMeshEdit.Target target, Func<GameObject, bool> script, ExpectedPosition intent)

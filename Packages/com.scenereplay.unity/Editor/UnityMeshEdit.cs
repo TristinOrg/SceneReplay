@@ -81,10 +81,21 @@ namespace SceneReplay.Unity.Editor
 
             internal JObject Stage(JObject report,Action<Mesh> edit,Action extra=null,int affected=1)
             {
+                var apply=Prepare(report,edit,extra);
+                return JObject.Parse(UnityEditPreview.Stage(Root,new JArray(report),affected,()=>
+                {
+                    apply();
+                    return affected;
+                }));
+            }
+
+            // A batch composes the same source guards, Undo writes and readback as a single ticket.
+            internal Action Prepare(JObject report,Action<Mesh> edit,Action extra)
+            {
                 report["focus"]=Focus;
                 report["mesh"]=Mesh.name;
                 var stamp=UnitySelectionStamp.Capture(Root);
-                return JObject.Parse(UnityEditPreview.Stage(Root,new JArray(report),affected,()=>
+                return ()=>
                 {
                     UnityModelEdit.RequireScene(Root);
                     if (Filter==null || Mesh==null || Filter.sharedMesh!=Mesh || !Filter.transform.IsChildOf(Root.transform) ||
@@ -110,8 +121,7 @@ namespace SceneReplay.Unity.Editor
                         }
                         extra?.Invoke();
                     });
-                    return affected;
-                }));
+                };
             }
         }
 
