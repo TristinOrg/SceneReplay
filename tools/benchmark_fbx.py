@@ -367,6 +367,8 @@ public static class FbxBenchmark
             row["ms"] = watch.ElapsedMilliseconds;
             Debug.Log("FBX_RESULT "+row.ToString(Newtonsoft.Json.Formatting.None));
             Undo.PerformUndo();
+            // The runner owns this isolated project. Release retained mesh buffers before importing more cases.
+            Undo.ClearAll();
             UnityEngine.Object.DestroyImmediate(source);
         }
     }
@@ -518,6 +520,17 @@ def evaluate(rows, groups, min_coverage=0, min_iou=0.93, max_growth=None, min_pr
     return totals, failures
 
 
+def external_files(directory, expected=None):
+    """Use every FBX in one flat folder and fail closed on an incomplete collection."""
+    if not directory.is_dir():
+        raise ValueError(f"Missing asset directory: {directory}")
+    files = sorted((p for p in directory.iterdir() if p.suffix.lower() == ".fbx" and p.is_file()),
+                   key=lambda p: p.name.casefold())
+    if not files or (expected is not None and len(files) != expected):
+        raise ValueError(f"Found {len(files)} FBX files, expected {expected or 'a nonempty set'}")
+    return files
+
+
 def sample_groups(packages, external):
     inputs = {"fixtures": [ROOT / "Samples/agent" / name for name in FIXTURES]}
     if external:
@@ -532,7 +545,10 @@ def sample_groups(packages, external):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--editor", required=True, type=Path)
-    parser.add_argument("--fbx", action="append", type=Path, help="Replace editor samples with local static FBX files")
+    sources = parser.add_mutually_exclusive_group()
+    sources.add_argument("--fbx", action="append", type=Path, help="Replace editor samples with local static FBX files")
+    sources.add_argument("--fbx-dir", type=Path, help="Check every .fbx in one directory, excluding subdirectories")
+    parser.add_argument("--expect-assets", type=int, help="Require exactly this many FBX inputs in --fbx-dir")
     parser.add_argument("--min-coverage", type=ratio, default=0,
                         help="Minimum pooled editable source triangle fraction on industrial or --fbx inputs")
     parser.add_argument("--min-probe-coverage", type=ratio, default=0,
@@ -551,6 +567,13 @@ def main():
         parser.error("Require --min-iou >= 0.93 and a positive finite --max-growth")
     editor = args.editor.resolve()
     packages = editor.parent / "Data/Resources/PackageManager/BuiltInPackages"
+    if args.expect_assets is not None and (not args.fbx_dir or args.expect_assets <= 0):
+        parser.error("--expect-assets requires --fbx-dir and a positive count")
+    if args.fbx_dir:
+        try:
+            args.fbx = external_files(args.fbx_dir, args.expect_assets)
+        except ValueError as exc:
+            parser.error(str(exc))
     inputs = sample_groups(packages, args.fbx)
     files = [p for paths in inputs.values() for p in paths]
     groups = {p.stem + ".fbx": group for group, paths in inputs.items() for p in paths}

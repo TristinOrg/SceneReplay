@@ -1,8 +1,9 @@
 import argparse
+import tempfile
 import unittest
 from pathlib import Path
 
-from tools.benchmark_fbx import INDUSTRIAL, asset_floor, asset_limit, evaluate, ratio, sample_groups
+from tools.benchmark_fbx import INDUSTRIAL, asset_floor, asset_limit, evaluate, external_files, ratio, sample_groups
 
 
 def result(name, fitted, residual, output, worst=1):
@@ -21,6 +22,19 @@ def measured(name):
 
 
 class FbxBenchmarkTests(unittest.TestCase):
+    def test_external_folder_is_complete_and_deterministic(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            with self.assertRaises(ValueError):
+                external_files(root)
+            for name in ("z.fbx", "a.FBX", "t.png"):
+                (root / name).touch()
+            (root / "sub").mkdir()
+            (root / "sub" / "x.fbx").touch()
+            self.assertEqual(["a.FBX", "z.fbx"], [p.name for p in external_files(root, 2)])
+            with self.assertRaises(ValueError):
+                external_files(root, 3)
+
     def test_semantic_inventory_counts_original_regions_and_allows_unknown_roles(self):
         rows = [dict(measured("chair"), raw=1, semantics=dict(regions=3, labeled=1, ambiguous=1)),
                 dict(measured("lamp"), raw=2, semantics=dict(regions=4, labeled=0, ambiguous=0))]
