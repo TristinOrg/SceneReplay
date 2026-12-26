@@ -64,8 +64,53 @@ namespace SceneReplay.Unity.Editor
                 throw new InvalidOperationException("shape.loop.stale: the model changed. Preview again.");
         }
 
+        // Score a withheld view only after search. Its pixels must never reach the ranking,
+        // the initial dimension estimate, the step selector or the stopping condition.
+        private sealed class Validation
+        {
+            internal readonly Target Training,Full;
+            internal readonly JObject TrainingReference;
+            private readonly string view;
+            private readonly float minimum;
+            private readonly Evaluation initial;
+            private JObject accepted;
+
+            internal Validation(GameObject root,JObject request,float minimum)
+            {
+                this.minimum=minimum;
+                var reference=request["reference"] as JObject;
+                Full=new Target(reference);
+                if (request["holdout"]==null) { Training=Full; TrainingReference=reference; return; }
+                if (request["holdout"].Type!=JTokenType.String)
+                    throw new ArgumentException("shape.loop.holdout: choose a supplied view.");
+                view=(string)request["holdout"];
+                var training=(JObject)reference.DeepClone();
+                if (!((JObject)training["views"]).Remove(view))
+                    throw new ArgumentException("shape.loop.holdout: choose a supplied view.");
+                TrainingReference=training;
+                Training=new Target(training);
+                initial=Observe(root,Full);
+            }
+
+            internal JObject Evaluate(GameObject root)
+            {
+                if (view==null) return null;
+                var measured=Observe(root,Full);
+                var before=initial.Report["views"][view];
+                var after=measured.Report["views"][view];
+                bool passed=!(bool)measured.Report["clipped"] && (float)measured.Report["minIoU"]>=minimum &&
+                    (float)after["iou"]>=(float)before["iou"] && measured.Render.Hidden.IsSubsetOf(initial.Render.Hidden);
+                var evidence=new JObject { ["view"]=view,["before"]=before.DeepClone(),["after"]=after.DeepClone(),
+                    ["allViewsMinIoU"]=measured.Report["minIoU"],["passed"]=passed };
+                if (accepted!=null && (!passed || !JToken.DeepEquals(accepted,evidence)))
+                    throw new InvalidOperationException("shape.loop.holdout: the independent verification changed on apply.");
+                accepted=(JObject)evidence.DeepClone();
+                return evidence;
+            }
+        }
+
         private static JObject Stage(GameObject root,Target frame,List<Step> steps,float minimum,
-            string stamp,int[] colliders)
+            string stamp,int[] colliders,Validation validation)
         {
             var changes=new JArray(steps.SelectMany(s=>s.Changes).Select(t=>t.DeepClone()));
             int affected=changes.Select(c=>(string)c["nodeId"]).Where(id=>id!=null).Distinct().Count();
@@ -75,6 +120,7 @@ namespace SceneReplay.Unity.Editor
                 {
                     var current=Observe(root,frame);
                     foreach (var step in steps) current=step.Execute(root,frame,current);
+                    validation.Evaluate(root);
                     if ((float)current.Report["minIoU"]<minimum)
                         throw new InvalidOperationException("shape.loop.minimum: final overlap below the required minimum.");
                 });
@@ -87,7 +133,7 @@ namespace SceneReplay.Unity.Editor
         {
             UnityModelEdit.RequireScene(root);
             UnityEditPreview.Clear();
-            Fields(request,"action","reference","maxRounds","maxTrials","passes","minIoU","review","scope");
+            Fields(request,"action","reference","holdout","maxRounds","maxTrials","passes","minIoU","review","scope");
             if (request["action"]!=null && (request["action"].Type!=JTokenType.String || (string)request["action"]!="preview"))
                 throw new ArgumentException("shape.loop.action: use preview, then apply its single-use ticket.");
             int Limit(string name)
@@ -106,9 +152,10 @@ namespace SceneReplay.Unity.Editor
                 (string)request["scope"] is not ("auto" or "parts" or "geometry")) ||
                 root.GetComponentInChildren<SkinnedMeshRenderer>(true)!=null)
                 throw new ArgumentException("shape.loop.scope: select a static model and auto, parts or geometry.");
-            var frame=new Target(request["reference"] as JObject);
+            var validation=new Validation(root,request,minimum);
+            var frame=validation.Training;
             // A single defect need not clear the user's threshold for the entire assembly.
-            var options=new JObject { ["reference"]=request["reference"],["maxTrials"]=maxTrials,
+            var options=new JObject { ["reference"]=validation.TrainingReference,["maxTrials"]=maxTrials,
                 ["passes"]=passes,["minIoU"]=0,["scope"]=(string)request["scope"]??"auto" };
             string stamp=UnitySelectionStamp.Capture(root);
             var colliders=Colliders(root);
@@ -118,6 +165,7 @@ namespace SceneReplay.Unity.Editor
             var steps=new List<Step>();
             var rounds=new JArray();
             string stop="round limit";
+            JObject holdout=null;
             int? group=null;
             try
             {
@@ -154,6 +202,7 @@ namespace SceneReplay.Unity.Editor
                     round["gain"]=next.Score-current.Score;
                     current=next;
                 }
+                holdout=validation.Evaluate(root);
             }
             finally
             {
@@ -169,14 +218,16 @@ namespace SceneReplay.Unity.Editor
             if (current.Score>=1) stop="matched";
             else if (budget.Exhausted) stop="search budget";
             bool reached=(float)current.Report["minIoU"]>=minimum;
-            bool ready=steps.Count>0 && reached;
+            bool independent=(bool?)holdout?["passed"]??true;
+            bool ready=steps.Count>0 && reached && independent;
             var report=new JObject { ["before"]=initial.Report,["after"]=current.Report,["rounds"]=rounds,
                 ["acceptedRounds"]=steps.Count,["evaluations"]=budget.Evaluations,["budgetExhausted"]=budget.Exhausted,
                 ["gain"]=current.Score-initial.Score,["improved"]=steps.Count>0,["metMinimum"]=reached,["stop"]=stop,
                 ["ready"]=ready,["applied"]=false };
             if ((bool?)request["review"]==true) report["review"]=frame.Review(current);
-            if (ready) report.Merge(Stage(root,frame,steps,minimum,stamp,colliders));
-            else report["reason"]=steps.Count>0?"minimum IoU not reached":stop;
+            if (holdout!=null) report["holdout"]=holdout;
+            if (ready) report.Merge(Stage(root,frame,steps,minimum,stamp,colliders,validation));
+            else report["reason"]=steps.Count==0?stop:!reached?"minimum IoU not reached":"holdout rejected";
             return report;
         }
     }

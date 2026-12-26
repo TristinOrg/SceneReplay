@@ -84,6 +84,45 @@ namespace SceneReplay.Unity.Tests
         }
 
         [Test]
+        public void HeldOutIsoIsNeverUsedToChooseEdits()
+        {
+            request["holdout"]="iso";
+            var stamp=UnitySelectionStamp.Capture(root);
+            var correct=Preview();
+            Assert.IsTrue((bool)correct["ready"]);
+            Assert.IsTrue((bool)correct["holdout"]["passed"]);
+            Assert.IsNull(correct["after"]["views"]["iso"]);
+            Assert.AreEqual(1f,(float)correct["holdout"]["after"]["iou"]);
+            var distorted=Capture();
+            var original=request["reference"]["views"]["iso"].DeepClone();
+            request["reference"]["views"]["iso"]=distorted["views"]["iso"];
+            var fail=Preview();
+            Assert.IsTrue(JToken.DeepEquals(correct["rounds"],fail["rounds"]));
+            Assert.IsTrue((bool)fail["metMinimum"]);
+            Assert.IsFalse((bool)fail["holdout"]["passed"]);
+            Assert.AreEqual("holdout rejected",(string)fail["reason"]);
+            Assert.IsNull(fail["ticket"]);
+            Assert.AreEqual(stamp,UnitySelectionStamp.Capture(root));
+            request["reference"]["views"]["iso"]=original;
+            var plan=Preview();
+            plan["holdout"]["after"]["iou"]=0.01f;
+            Assert.AreEqual(2,UnityEditPreview.Apply(root,(string)plan["ticket"]));
+            Undo.PerformUndo();
+            Assert.AreEqual(stamp,UnitySelectionStamp.Capture(root));
+        }
+
+        [TestCase("unknown")]
+        [TestCase("")]
+        [TestCase("front")]
+        public void RejectsMissingOrUnderconstrainedHeldOutView(string name)
+        {
+            ((JObject)request["reference"]["views"]).Remove("top");
+            request["holdout"]=name;
+            Assert.Throws<ArgumentException>(()=>Preview());
+            Assert.AreEqual(0.8f,left.localScale.x);
+        }
+
+        [Test]
         public void NoPartialTicketBelowGateAndPreviousUndoStillWorks()
         {
             Undo.IncrementCurrentGroup();
