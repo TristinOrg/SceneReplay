@@ -30,9 +30,9 @@
 
 ## Current work
 
-**两份独立实现现均通过 25/25。原生首版已经通过全部用例，保护组依靠 P58 的包内修复追平。**
+**延迟执行的实际任务暴露出额外返工。无关兄弟对象改名后，原生引用仍能应用，书签预览却失效。**
 
-- **下一步**　P59-02 两组复用各自的书签，实现同一份延迟执行的拉伸脚本。
+- **下一步**　P60 仅对单部件书签预览限定验证范围，保留批量和普通预览的原有保护，复验实际场景。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -198,6 +198,8 @@ Every milestone should include, where applicable:
 - **P58-02**　脚本预览的 focus 可传入仅含 bookmark 的对象。实际重启后先取得 ID，再替换已编辑的网格，旧证据在预览时返回 geometry，回调调用 0 次。恢复原网格后能续改至 1.44 倍并撤销。之前只传节点 ID 的路径继续按当前选择预览，无法确认历史意图。
 
 - **P59**　两个独立 AI 会话按同一验收要求编写 [原生检查](tools/fixtures/NativeResume.cs) 和 [接入检查](tools/fixtures/CheckedResume.cs)，作者不看用例。原生组只用 Unity 与通用序列化，接入组获知可用接口。P57 的两个进程实测原生 25/25、接入 12/25，P58 保持两份客户端代码不变后均为 25/25。按去除空行和整行 // 注释的物理行数，原生 108 行，接入 40 行。包含花括号，未测工时或模型用量。首版接入成本还包括产品缺陷，不能直接将差额视为节省。python tools/test_unity.py --editor <Unity.exe> --agent-smoke 通过，701/701 EditMode 与两个新进程复验完成。
+
+- **P59-02**　原作者继续用同一套 DirectStretch 写 [原生](tools/fixtures/NativeStretchTask.cs) 与 [接入](tools/fixtures/CheckedStretchTask.cs) 的一次性调用，新增 21 和 39 行。各自 6/6 通过，包括准备前、准备后改变碰撞体和替换等价网格。两步调用代码累计 129 和 79 行。独立本地历史重放中，正常应用撤销、准备前拒绝、应用前拒绝，两组均符合预期。额外在同一场景改名一个无关物件，接入组多拒绝 1 次。它是控制实验，非原项目事故。
 
 ## Delivery history
 

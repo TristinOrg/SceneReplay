@@ -38,6 +38,51 @@ public static class ResumeTrial
         Debug.Log("REWORK_SAVE");
     }
 
+    // Reuse the first assignment for a delayed edit. A rejection never rewinds user changes.
+    static void Edits(JObject records)
+    {
+        int count = 0;
+        foreach (bool guarded in new[] { false, true })
+        foreach (string change in new[] { "clean", "rename", "before", "after", "pose", "clone" })
+        {
+            string arm = guarded ? "checked" : "native";
+            var root = EditorSceneManager.OpenScene(Path).GetRootGameObjects()[0];
+            var part = root.transform.GetChild(0).GetChild(0);
+            var other = part.parent.GetChild(1);
+            var filter = part.GetComponent<MeshFilter>();
+            var source = filter.sharedMesh;
+            var trigger = part.GetComponent<BoxCollider>();
+            if (change == "rename") part.name = "Renamed";
+            if (change == "before") trigger.size *= 1.3f;
+            Undo.ClearAll();
+            var saved = (string)records["child"][arm];
+            string Original() => SceneReplay.Unity.Editor.UnitySelectionStamp.Capture(root);
+            var before = Original();
+            var apply = guarded ? CheckedStretchTask.Prepare(root, saved) : NativeStretchTask.Prepare(root, saved);
+            if ((apply == null) != (change == "before") || before != Original())
+                throw new Exception(arm + " preparation failed: " + change);
+            count++;
+            if (apply == null) continue;
+            if (change == "after") trigger.center = Vector3.back * .15f;
+            if (change == "pose") part.Rotate(90, 0, 0);
+            if (change == "clone") filter.sharedMesh = Object.Instantiate(source);
+            before = Original();
+            bool expected = change == "clean" || change == "rename";
+            if (apply() != expected || apply()) throw new Exception(arm + " decision failed: " + change);
+            if (expected)
+            {
+                var result = filter.sharedMesh;
+                if (other.GetComponent<MeshFilter>().sharedMesh != source || result == source ||
+                    Mathf.Abs(result.bounds.size.y - 1.2f) > 1e-5f || Mathf.Abs(result.bounds.min.y + .5f) > 1e-5f)
+                    throw new Exception(arm + " geometry failed: " + change);
+                Undo.PerformUndo();
+            }
+            if (before != Original()) throw new Exception(arm + " changed protected state: " + change);
+            if (change == "clone") Object.DestroyImmediate(filter.sharedMesh);
+        }
+        Debug.Log("REWORK_EDITS " + count);
+    }
+
     public static void Restore()
     {
         var records = JObject.Parse(File.ReadAllText(Records));
@@ -130,5 +175,6 @@ public static class ResumeTrial
         Test("center", false, t => t.GetComponent<CapsuleCollider>().center = Vector3.right);
         Debug.Log($"REWORK_RESULT cases={cases} failures={string.Join(",", failures)}");
         if (failures.Count > 0) throw new Exception("Resume regression. See REWORK_RESULT.");
+        Edits(records);
     }
 }

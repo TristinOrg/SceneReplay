@@ -60,7 +60,8 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
     editor_dir = project / "Assets/Editor"
     editor_dir.mkdir(exist_ok=True)
     shutil.copy2(ROOT / "tools/SceneReplayAgentSmoke.cs", editor_dir)
-    for script in ("DirectStretch", "NativeResume", "CheckedResume", "ResumeTrial"):
+    for script in ("DirectStretch", "NativeResume", "CheckedResume", "ResumeTrial",
+                   "NativeStretchTask", "CheckedStretchTask"):
         shutil.copy2(ROOT / "tools/fixtures" / (script + ".cs"), editor_dir)
     shutil.copy2(ROOT / "Samples/three-consumer/examples/japanese-town.json", project / "town.json")
     for name in ("town-roof.json", "town-roof-name.json", "merged-chair.fbx", "hybrid-lamp.fbx"):
@@ -77,7 +78,8 @@ def exercise_agent(project: Path, run: Path, editor: Path, timeout: int) -> None
         raise SystemExit(f"Saved part bookmark not verified. See {log}")
     if "SCRIPT_PASS Restore" not in log.read_text(encoding="utf-8", errors="replace"):
         raise SystemExit(f"Saved script edit not verified. See {log}")
-    if "REWORK_RESULT cases=25 failures=" not in log.read_text(encoding="utf-8", errors="replace").splitlines():
+    resume = log.read_text(encoding="utf-8", errors="replace").splitlines()
+    if "REWORK_RESULT cases=25 failures=" not in resume or "REWORK_EDITS 12" not in resume:
         raise SystemExit(f"Missing or failed saved-part comparison. See {log}")
     if "CHARACTER_PASS Restore" not in log.read_text(encoding="utf-8", errors="replace"):
         raise SystemExit(f"Character prefab reload not verified. See {log}")
