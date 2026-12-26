@@ -29,6 +29,18 @@ namespace SceneReplay.Unity.Editor
             finally { Object.DestroyImmediate(probe); }
         }
 
+        internal static bool Eligible(UnityMeshRegions scan,UnityMeshRegions.Region part,JObject row,ShapeNode node)
+        {
+            bool sampled=row["sampledShell"]!=null || row["sampledCage"]!=null;
+            bool detailed=row["openShell"]!=null || row["requiresSurface"]!=null;
+            bool accurate=row["max"]==null || row["max"].Type==JTokenType.Null ||
+                ((float)row["max"]<=0.01f && (float)row["volumeError"]<=0.03f);
+            bool colored=scan.Mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color);
+            return accurate && node!=null &&
+                (!colored || node.Profile.Count>0 || node.ProfileCageSections.Count>0) &&
+                (!detailed || row["openShell"]!=null || CanTransfer(node,scan,part,sampled));
+        }
+
         /// <summary>Reconstruct static meshes while preserving unfitted triangles, channels and material slots.</summary>
         public static JObject Create(GameObject root) => Create(root,false);
 
@@ -95,12 +107,8 @@ namespace SceneReplay.Unity.Editor
                     row["id"] = id;
                     bool sampled = row["sampledShell"]!=null || row["sampledCage"]!=null;
                     bool detailed = row["openShell"] != null || row["requiresSurface"] != null;
-                    bool accurate = row["max"] == null || row["max"].Type == JTokenType.Null ||
-                        ((float)row["max"] <= 0.01f && (float)row["volumeError"] <= 0.03f);
-                    bool colored = mesh.HasVertexAttribute(UnityEngine.Rendering.VertexAttribute.Color);
-                    if (accurate && nodes.TryGetValue(part.Id,out var node) &&
-                        (!colored || node.Profile.Count>0 || node.ProfileCageSections.Count>0) &&
-                        (!detailed || row["openShell"] != null || CanTransfer(node,scan,part,sampled)))
+                    nodes.TryGetValue(part.Id,out var node);
+                    if (Eligible(scan,part,row,node))
                     {
                         node.Id = id;
                         group.Add(node);

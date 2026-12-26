@@ -31,10 +31,19 @@ namespace SceneReplay.Unity.Editor
         internal static JArray Vec(Vector3 v) => new(v.x, v.y, v.z);
 
         internal UnityMeshRegions(GameObject root, string focus, bool surfaces = false, bool segments = false, bool curvature = false)
+            : this(Resolve(root,focus),surfaces,segments,curvature) { }
+
+        private static MeshFilter Resolve(GameObject root,string focus)
         {
             UnityModelEdit.RequireScene(root);
-            Filter = focus == null ? root.GetComponentsInChildren<MeshFilter>(true).SingleOrDefault() :
+            return focus == null ? root.GetComponentsInChildren<MeshFilter>(true).SingleOrDefault() :
                 UnityModelEdit.Resolve(root, root.GetComponent<UnityShapeModel>(), focus).GetComponent<MeshFilter>();
+        }
+
+        // Read-only inspection of an imported asset must not instantiate its scripts in the scene.
+        internal UnityMeshRegions(MeshFilter filter,bool surfaces=false,bool segments=false,bool curvature=false)
+        {
+            Filter=filter;
             if (Filter == null || Filter.sharedMesh == null)
                 throw new ArgumentException("shape.region.mesh: select one static mesh or supply its focus ID.");
             Mesh = Filter.sharedMesh;

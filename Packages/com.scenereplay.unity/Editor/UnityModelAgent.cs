@@ -110,6 +110,9 @@ namespace SceneReplay.Unity.Editor
                 case "sculpt":
                     request.Remove("mode");
                     return UnitySculpt.Run(selection,request);
+                case "semantics":
+                    request.Remove("mode");
+                    return UnitySemanticScan.Run(selection,request);
                 case "mesh":
                     request.Remove("mode");
                     return UnityMeshEdit.Run(selection,request);
