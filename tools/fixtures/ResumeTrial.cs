@@ -184,6 +184,16 @@ public static class ResumeTrial
         Test("center", false, t => t.GetComponent<CapsuleCollider>().center = Vector3.right);
         Debug.Log($"REWORK_RESULT cases={cases} failures={string.Join(",", failures)}");
         if (failures.Count > 0) throw new Exception("Resume regression. See REWORK_RESULT.");
+        // Hold the original 25 comparisons fixed. Reproduce the extra history failure
+        // without any project assets: a neutral container inserted above the target.
+        Test("regroup", true, part =>
+        {
+            var container = new GameObject("Neutral group").transform;
+            container.SetParent(part.parent, false);
+            part.SetParent(container, false);
+        });
+        if (failures.Count > 0) throw new Exception("Regrouping failed: " + string.Join(",", failures));
+        Debug.Log("REWORK_REGROUP passed");
         Edits(records);
     }
 }

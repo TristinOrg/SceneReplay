@@ -12,6 +12,7 @@ public static class NativeResume
         public string Root;
         public string Part;
         public string Fingerprint;
+        public float[] Pose;
     }
 
     public static string Remember(GameObject root, Transform part)
@@ -23,7 +24,8 @@ public static class NativeResume
         {
             Root = GlobalObjectId.GetGlobalObjectIdSlow(root).ToString(),
             Part = GlobalObjectId.GetGlobalObjectIdSlow(part).ToString(),
-            Fingerprint = fingerprint
+            Fingerprint = fingerprint,
+            Pose = ReadPose(root.transform, part)
         });
     }
 
@@ -39,11 +41,41 @@ public static class NativeResume
             return null;
 
         var part = GlobalObjectId.GlobalObjectIdentifierToObjectSlow(id) as Transform;
-        return part && Fingerprint(root.transform, part) == saved.Fingerprint ? part : null;
+        if (!part || Fingerprint(root.transform, part) != saved.Fingerprint) return null;
+        return SamePose(saved.Pose, ReadPose(root.transform, part)) ? part : null;
     }
 
     private static bool ValidRoot(GameObject root) =>
         root && root.scene.isLoaded && !string.IsNullOrEmpty(root.scene.path);
+
+    private static float[] ReadPose(Transform root, Transform part)
+    {
+        // Compose local transforms without including the assembly's rigid world motion.
+        var pose = Matrix4x4.identity;
+        for (var t = part; t != root; t = t.parent)
+            pose = Matrix4x4.TRS(t.localPosition, t.localRotation, t.localScale) * pose;
+        pose = Matrix4x4.Scale(root.localScale) * pose;
+
+        // Preserve the three signed basis vectors (including shear) and the origin.
+        var values = new float[12];
+        for (int column = 0; column < 4; column++)
+            for (int row = 0; row < 3; row++)
+                values[3 * column + row] = pose[row, column];
+        return values;
+    }
+
+    private static bool SamePose(float[] saved, float[] current)
+    {
+        const float tolerance = 1e-5f;
+        if (saved == null || saved.Length != current.Length) return false;
+        for (int i = 0; i < current.Length; i += 3)
+        {
+            var delta = new Vector3(saved[i] - current[i], saved[i + 1] - current[i + 1],
+                saved[i + 2] - current[i + 2]);
+            if (!(delta.sqrMagnitude <= tolerance * tolerance)) return false;
+        }
+        return true;
+    }
 
     private static string Fingerprint(Transform root, Transform part)
     {
@@ -54,21 +86,6 @@ public static class NativeResume
         using var hash = SHA256.Create();
         using var stream = new CryptoStream(Stream.Null, hash, CryptoStreamMode.Write);
         using var writer = new BinaryWriter(stream);
-
-        // Local values avoid world-space rounding when the entire assembly moves.
-        Write(writer, root.localScale);
-        for (var t = part; t != root; t = t.parent)
-        {
-            writer.Write(true);
-            Write(writer, t.localPosition);
-            var q = t.localRotation;
-            writer.Write(q.x);
-            writer.Write(q.y);
-            writer.Write(q.z);
-            writer.Write(q.w);
-            Write(writer, t.localScale);
-        }
-        writer.Write(false);
 
         writer.Write(mesh.vertexCount);
         foreach (var vertex in mesh.vertices) Write(writer, vertex);
