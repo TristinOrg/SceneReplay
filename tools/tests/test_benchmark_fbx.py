@@ -218,6 +218,35 @@ class RadiusTests(unittest.TestCase):
             path.write_text("drum new y\ndrum new pair", encoding="utf-8")
             self.assertEqual([("drum new", "y"), ("drum new", "pair")], radius_inputs(path))
 
+    def test_script_manifest_allows_distinct_edits_only_in_paired_script_mode(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "tasks.txt"
+            path.write_text("can y\ncan pair\ncan stretch", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                radius_inputs(path)
+            self.assertEqual([("can", "y"), ("can", "pair"), ("can", "stretch")], radius_inputs(path, True))
+            for extra in ("CAN stretch", "can reject", "can x", "can pair"):
+                path.write_text("can y\ncan pair\ncan stretch\n" + extra, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    radius_inputs(path, True)
+
+    def test_script_trials_require_replay_and_keep_unsupported_assets_in_total(self):
+        tasks = [("one", "y"), ("one", "stretch"), ("two", "stretch"), ("one", "pair")]
+        rows = [dict(name=n, label=l, arm=a, status=s, calls=c) for a in ("direct", "guarded")
+                for (n, l), (s, c) in zip(tasks, [("unsafe", 1), ("pass", 2), ("unsupported", 0),
+                                                   ("correctRefusal", 1)])]
+        rows[4]["status"] = "refused"
+        summary = radius_summary(tasks, rows, True)
+        self.assertEqual(1, summary["direct"]["unsafe"])
+        self.assertEqual(dict(editable=3, controls=1, passed=1, refused=1, correctRefusal=1,
+                              unsafe=0, error=0, unsupported=1, calls=4), summary["guarded"])
+        for index, mutation in ((1, {"calls": 1}), (2, {"calls": 1}), (4, {"arm": "agent"}),
+                                (5, {"status": "correctRefusal"})):
+            invalid = rows.copy()
+            invalid[index] = dict(rows[index], **mutation)
+            with self.assertRaises(ValueError):
+                radius_summary(tasks, invalid, True)
+
     def test_paired_denominators_include_failures_and_refusals(self):
         tasks = [("one", "y"), ("two", "x"), ("one", "pair")]
         rows = [dict(name=n, label=l, arm=a, status=s, calls=1) for a in ("agent", "direct")

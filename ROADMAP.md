@@ -30,9 +30,9 @@
 
 ## Current work
 
-**P53 已在实际保存的脚本变体上验证重启续改。原生 GlobalObjectId 也能定位同一目标。**
+**P54 初版测量已保留全部分母。直接脚本多通过 4 次几何检查，4 次都伴随原有着色向量退化。**
 
-- **下一步**　P54 按 P49 固定清单运行配对工具，对每个目标复放和撤销，报告耗时、拒绝、误改。
+- **下一步**　P54-02 给两组同一份改良原生拉伸脚本。保留原版提交与原评分，复核误改、额外收益和代价。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -149,6 +149,8 @@ Every milestone should include, where applicable:
 - **P52-02**　20/20 脚本 EditMode 通过。逐顶点拦截从有效到退化的法线、切线及无效方向符号。此项仅验证数值和向量有效性，仍需美术审核实际光照。
 
 - **P53**　通过 test_unity.py --agent-smoke 的 Save、Restore 两个独立 Unity 进程和 GLB 验证。共享同一导入 FBX 的左右实例，右件拉到 1.20 倍，写场景、改名、强制重导入并重开。原生 GlobalObjectId 与书签均能继续到 1.44 倍再撤销，左件保持不变。书签还会拒绝几何已变化的旧目标。1 个固定场景，未证明比已有原生绑定更能找对目标。
+
+- **P54**　使用 python tools/benchmark_fbx.py --editor <Unity.exe> --radius-tasks <tasks.txt> --script-trials，清单按 P49 顺序，拉伸标记 stretch。共 56 条记录，59/59 Python 测试通过。两组脚本相同，保护组另给期望轴与独立逐顶点规则。原始几何标准直接组 13/25，保护组 9/25。barrel_03 直接组漏改，保护组拒绝。另行诊断发现 chair、building-a、building-f、building-skyscraper-b 的直接结果分别新损坏 1、2、26、4 个被三角面引用的法线或切线，保护组均拒绝。不能将数值退化直接等同于可见破损。3/3 反例均拒绝。每任务用总时长除实调次数后取中位数，含拒绝的直接组 0.36 ms、保护组 3.34 ms。基准因直接组误改按设计返回非零，未改变评分标准。
 
 ## Delivery history
 

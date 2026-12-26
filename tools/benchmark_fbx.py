@@ -631,25 +631,30 @@ def sample_groups(packages, external):
     return inputs
 
 
-def radius_inputs(manifest):
-    """The manifest sits beside the FBX files. Labels never enter either solver."""
+def radius_inputs(manifest, script_trials=False):
+    """One radius task, one duplicate control and optionally one stretch per FBX."""
     tasks = []
+    labels = {"x", "y", "z", "reject", "pair"}
+    if script_trials:
+        labels.add("stretch")
+    seen = set()
     for line in manifest.read_text(encoding="utf-8-sig").splitlines():
         if not line.strip():
             continue
         name, label = line.rsplit(maxsplit=1)
+        key = (name.casefold(), label if label in {"pair", "stretch"} else "radius")
         if (Path(name).name != name or any(c in name for c in "/\\:") or name in {".", ".."}
-                or label not in {"x", "y", "z", "reject", "pair"}
-                or any(n.casefold() == name.casefold() and (l == "pair") == (label == "pair") for n, l in tasks)):
+                or label not in labels or key in seen):
             raise ValueError(f"Invalid or duplicate radius task: {line}")
+        seen.add(key)
         tasks.append((name, label))
     if not tasks:
         raise ValueError("Empty radius manifest")
     return tasks
 
 
-def radius_summary(tasks, rows):
-    arms = ("agent", "direct")
+def radius_summary(tasks, rows, script_trials=False):
+    arms = ("guarded" if script_trials else "agent", "direct")
     expected = {(n, label, arm) for n, label in tasks for arm in arms}
     if len(rows) != len(expected) or {(r["name"], r["label"], r["arm"]) for r in rows} != expected:
         raise ValueError("Missing, unexpected or duplicate trial")
@@ -657,12 +662,17 @@ def radius_summary(tasks, rows):
     for arm in arms:
         subset = [r for r in rows if r["arm"] == arm]
         counts = dict(editable=0, controls=0, passed=0, refused=0, correctRefusal=0, unsafe=0, error=0, calls=0)
+        if script_trials:
+            counts["unsupported"] = 0
         for row in subset:
-            editable = row["label"] in {"x", "y", "z"}
+            editable = row["label"] in {"x", "y", "z", "stretch"}
             counts["editable" if editable else "controls"] += 1
             status = row["status"]
             allowed = {"pass", "refused"} if editable else {"correctRefusal"}
-            if status not in allowed | {"error", "unsafe"} or row["calls"] not in ((0, 1, 2) if status == "error" else (1, 2)):
+            if script_trials:
+                allowed.add("unsupported")
+            calls = {"error": (0, 1, 2), "unsupported": (0,), "pass": (2,), "correctRefusal": (1,)}
+            if status not in allowed | {"error", "unsafe"} or row["calls"] not in calls.get(status, (1, 2)):
                 raise ValueError("Invalid trial result")
             counts["passed" if status == "pass" else status] += 1
             counts["calls"] += row["calls"]
@@ -677,6 +687,9 @@ def main():
     sources.add_argument("--fbx", action="append", type=Path, help="Replace editor samples with local static FBX files")
     sources.add_argument("--fbx-dir", type=Path, help="Check every .fbx in one directory, excluding subdirectories")
     sources.add_argument("--radius-tasks", type=Path, help="Paired direct-script and agent trial. Lines: FBX-stem x|y|z|pair|reject")
+    parser.add_argument("--script-trials", action="store_true",
+                        help="With --radius-tasks, compare identical scripts bare and guarded. Also accepts stretch "
+                             "(increase local Y by 20 percent, low end fixed). Guard receives the declared axis.")
     parser.add_argument("--expect-assets", type=int, help="Require exactly this many FBX inputs in --fbx-dir")
     parser.add_argument("--min-coverage", type=ratio, default=0,
                         help="Minimum pooled editable source triangle fraction on industrial or --fbx inputs")
@@ -711,11 +724,13 @@ def main():
         except ValueError as exc:
             parser.error(str(exc))
     tasks = None
+    if args.script_trials and not args.radius_tasks:
+        parser.error("--script-trials requires --radius-tasks")
     if args.radius_tasks:
         if (args.check_spans or args.anchored_spans or args.check_semantics or args.min_coverage or args.min_probe_coverage or
                 args.max_growth or args.min_asset_probe or args.max_unverified_regions or args.min_iou != 0.93):
             parser.error("Radius trials use their own geometry checks")
-        tasks = radius_inputs(args.radius_tasks)
+        tasks = radius_inputs(args.radius_tasks, args.script_trials)
         inputs = {"radius": [args.radius_tasks.parent / (name + ".fbx") for name in dict.fromkeys(t[0] for t in tasks)]}
     else:
         inputs = sample_groups(packages, args.fbx)
@@ -750,14 +765,15 @@ def main():
         scripts = project / "Assets/Editor"
         scripts.mkdir()
         if tasks:
-            for script in ("DirectRadius.cs", "RadiusTrial.cs"):
+            for script in ("DirectRadius.cs", "DirectStretch.cs", "RadiusTrial.cs"):
                 shutil.copyfile(ROOT / "tools/fixtures" / script, scripts / script)
             (project / "tasks.json").write_text(json.dumps(tasks), encoding="utf-8")
         else:
             (scripts / "FbxBenchmark.cs").write_text(RUNNER, encoding="utf-8")
+        method = "RadiusTrial.RunScripts" if args.script_trials else "RadiusTrial.Run" if tasks else "FbxBenchmark.Run"
         log = project / "benchmark.log"
         result = subprocess.run([str(editor), "-batchmode", "-nographics", "-quit", "-projectPath", tmp,
-                                 "-executeMethod", "RadiusTrial.Run" if tasks else "FbxBenchmark.Run", "-logFile", str(log)], timeout=600,
+                                 "-executeMethod", method, "-logFile", str(log)], timeout=600,
                                 env=dict(os.environ, SCENEREPLAY_MODULES=json.dumps(axes),
                                          SCENEREPLAY_CHECK_SPANS="low" if args.anchored_spans else "1" if args.check_spans else "0",
                                          SCENEREPLAY_CHECK_SEMANTICS="1" if args.check_semantics else "0"))
@@ -767,12 +783,12 @@ def main():
                 if hashlib.sha256((project / "Assets" / name).read_bytes()).hexdigest() != digest:
                     raise RuntimeError(f"Source file changed: {name}")
             records = [json.loads(s.removeprefix("RADIUS_RESULT ")) for s in lines if s.startswith("RADIUS_RESULT ")]
-            summary = radius_summary(tasks, records)
+            summary = radius_summary(tasks, records, args.script_trials)
             for row in records:
                 row["sourceSha256"] = fingerprints[row["name"] + ".fbx"]
                 print("RADIUS_RESULT", json.dumps(row, sort_keys=True))
             print("RADIUS_SUMMARY", json.dumps(summary, sort_keys=True))
-            if any(s["unsafe"] or s["error"] for s in summary.values()):
+            if any(s["unsafe"] or s["error"] or s.get("unsupported") for s in summary.values()):
                 raise SystemExit("Unsafe or failed radius trial")
             return
         rows = [s for s in lines if s.startswith("FBX_RESULT ")]
