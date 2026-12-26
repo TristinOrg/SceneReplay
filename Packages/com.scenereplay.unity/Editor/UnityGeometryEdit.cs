@@ -117,7 +117,10 @@ namespace SceneReplay.Unity.Editor
             private readonly string[] inputs;
             private readonly List<Swap> swaps = new();
             internal int Count => swaps.Count;
-            internal float[] CompareViews(GameObject root)
+            internal float[] CompareViews(GameObject root) =>
+                new UnityReviewRender(root,256,true).Compare(ProjectedRender(root,256));
+
+            internal UnityReviewRender ProjectedRender(GameObject root,int resolution)
             {
                 var temporary = new List<Mesh>(swaps.Count);
                 try
@@ -125,7 +128,7 @@ namespace SceneReplay.Unity.Editor
                     var projected = swaps.ToDictionary(s => s.Target,s => s.Project(temporary));
                     if (projected.Keys.Any(t => !t.gameObject.activeInHierarchy || t.GetComponent<MeshRenderer>()?.enabled != true))
                         throw new ArgumentException("Compare visible parts only.");
-                    return new UnityReviewRender(root,256,true).Compare(new UnityReviewRender(root,256,true,projected));
+                    return new UnityReviewRender(root,resolution,true,projected);
                 }
                 finally
                 {

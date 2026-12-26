@@ -40,7 +40,7 @@ namespace SceneReplay.Unity.Editor
 
         private readonly bool positiveZFront;
         internal UnityReviewRender(GameObject root, int resolution, bool defer = false, Dictionary<Transform,Mesh> projected = null,
-            bool positiveZFront = false)
+            bool positiveZFront = false, Transform moveRoot = null, Matrix4x4? motion = null)
         {
             this.positiveZFront=positiveZFront;
             if (resolution < 128 || resolution > 512) throw new ArgumentOutOfRangeException(nameof(resolution));
@@ -54,7 +54,8 @@ namespace SceneReplay.Unity.Editor
                 if (!renderer.enabled || (renderer is not MeshRenderer && renderer is not SkinnedMeshRenderer)) continue;
                 Mesh replacement = null;
                 projected?.TryGetValue(renderer.transform,out replacement);
-                var faces = UnityMeshContacts.Read(renderer, ref remaining,replacement);
+                bool moving = moveRoot != null && renderer.transform.IsChildOf(moveRoot);
+                var faces = UnityMeshContacts.Read(renderer, ref remaining,replacement,moving ? motion : null);
                 if (parts.Count == 0) bounds = faces[0].Box;
                 foreach (var face in faces) bounds.Encapsulate(face.Box);
                 var t = renderer.transform;
