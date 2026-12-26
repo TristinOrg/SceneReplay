@@ -117,6 +117,9 @@ namespace SceneReplay.Unity.Editor
                     request.Remove("mode");
                     return (string)request["action"]=="correct" ? UnityVisualCorrection.Run(selection,request)
                         : UnityVisualReference.Run(selection,request);
+                case "style":
+                    request.Remove("mode");
+                    return UnitySurfaceStyle.Run(selection,request);
                 case "mesh":
                     request.Remove("mode");
                     return UnityMeshEdit.Run(selection,request);

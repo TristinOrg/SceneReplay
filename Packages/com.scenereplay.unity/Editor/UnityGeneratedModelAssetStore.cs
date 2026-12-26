@@ -19,17 +19,65 @@ namespace SceneReplay.Unity.Editor
             UnityModelEdit.RequireScene(root);
             var filters = root.GetComponentsInChildren<MeshFilter>(true)
                 .Where(f => f.sharedMesh != null && !AssetDatabase.Contains(f.sharedMesh)).ToArray();
-            if (filters.Length == 0) return new JObject { ["changed"] = 0 };
+            bool Styled(Material material) => material!=null && !AssetDatabase.Contains(material) &&
+                material.GetTag(UnitySurfaceStyle.StyleTag,false,"")=="1";
+            var renderers=root.GetComponentsInChildren<MeshRenderer>(true)
+                .Where(r=>r.sharedMaterials.Any(Styled)).ToArray();
+            var materials=renderers.SelectMany(r=>r.sharedMaterials).Where(Styled).Distinct().ToArray();
+            foreach (var material in materials)
+            foreach (int key in material.GetTexturePropertyNameIDs())
+            {
+                var image=material.GetTexture(key);
+                if (image!=null && !AssetDatabase.Contains(image))
+                    throw new ArgumentException("Persist transient texture assets before saving styled materials.");
+            }
+            if (filters.Length==0 && materials.Length==0) return new JObject { ["changed"] = 0 };
             var sources = filters.Select(f => f.sharedMesh).ToArray();
             var colliders = root.GetComponentsInChildren<MeshCollider>(true)
                 .Where(c => c.sharedMesh != null && sources.Contains(c.sharedMesh)).ToArray();
-            string path = null;
+            string path = null, materialPath=null;
             try
             {
                 UnityModelEdit.Commit(() =>
                 {
-                    Undo.RegisterCompleteObjectUndo(filters, "Persist mesh edits");
+                    if (filters.Length>0) Undo.RegisterCompleteObjectUndo(filters, "Persist mesh edits");
                     if (colliders.Length > 0) Undo.RegisterCompleteObjectUndo(colliders, "Persist collision geometry");
+                    if (materials.Length>0)
+                    {
+                        EnsureFolder(DefaultFolder);
+                        string key=AssetDatabase.GenerateUniqueAssetPath(
+                            $"{DefaultFolder}/{SanitizeFileName(root.name)} Materials.mat");
+                        var copies=new Dictionary<Material,Material>();
+                        foreach (var source in materials)
+                        {
+                            var copy=UnityEngine.Object.Instantiate(source);
+                            copy.name=source.name;
+                            copy.hideFlags=HideFlags.None;
+                            try
+                            {
+                                if (materialPath==null)
+                                {
+                                    AssetDatabase.CreateAsset(copy,key);
+                                    materialPath=key;
+                                }
+                                else AssetDatabase.AddObjectToAsset(copy,key);
+                            }
+                            catch
+                            {
+                                if (!AssetDatabase.Contains(copy)) UnityEngine.Object.DestroyImmediate(copy);
+                                throw;
+                            }
+                            copies.Add(source,copy);
+                        }
+                        AssetDatabase.SaveAssetIfDirty(copies[materials[0]]);
+                        AssetDatabase.ImportAsset(materialPath,ImportAssetOptions.ForceSynchronousImport);
+                        Undo.RegisterCompleteObjectUndo(renderers,"Persist styled materials");
+                        foreach (var r in renderers)
+                        {
+                            r.sharedMaterials=r.sharedMaterials.Select(m=>m!=null && copies.TryGetValue(m,out var saved)?saved:m).ToArray();
+                            PrefabUtility.RecordPrefabInstancePropertyModifications(r);
+                        }
+                    }
                     path = PersistMeshes(root);
                     var mapping = new Dictionary<Mesh,Mesh>();
                     for (int i = 0; i < filters.Length; i++)
@@ -47,9 +95,11 @@ namespace SceneReplay.Unity.Editor
             catch
             {
                 if (path != null) AssetDatabase.DeleteAsset(path);
+                if (materialPath!=null) AssetDatabase.DeleteAsset(materialPath);
                 throw;
             }
-            return new JObject { ["asset"] = path, ["changed"] = filters.Length, ["colliders"] = colliders.Length };
+            return new JObject { ["asset"] = path, ["changed"] = filters.Length+renderers.Length,
+                ["colliders"] = colliders.Length, ["materialAsset"]=materialPath, ["materials"]=materials.Length };
         }
 
         private const string DefaultFolder = "Assets/SceneReplay/Generated";
