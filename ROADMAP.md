@@ -30,9 +30,9 @@
 
 ## Current work
 
-**P58 书签 v2 已记录局部坐标系与碰撞体状态。v1 仅提供重新确认候选。**
+**P58-02 已能将书签直接传给脚本预览，在真正调用脚本前重新验证。**
 
-- **下一步**　P58-02 复现先解析再换网格，确保预览不会直接信任之前拿到的 ID。
+- **下一步**　P59 记录独立原生与接入实现的首版成绩和实际维护成本。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -194,6 +194,8 @@ Every milestone should include, where applicable:
 - **P57**　旧代码新增 8 个碰撞体变更用例全部失败。将组件身份、启用、触发及 Box、Sphere、Capsule 的形状和 MeshCollider 网格纳入现有 UnitySelectionStamp 后，51/51 相关 EditMode 通过。本地历史场景重跑，旧票据抛出 shape.mesh.stale，未写网格。此项不判断触发范围的游戏逻辑是否正确。
 
 - **P58**　同一历史场景触发器变化返回 collision，镜像返回 pose，恢复原值后继续解析。水面缩放比例、球体改盒体等变更加入跨进程回放。25 个对照用例修复后通过。两个独立 Unity 进程的 --agent-smoke 通过，覆盖根刚性移动、重启、旧记录降级和残缺字段。旧记录无碰撞与方向证据，须重新确认并保存。书签只针对选中网格所在对象的碰撞体和根内变换，不判断完整物理交互。
+
+- **P58-02**　脚本预览的 focus 可传入仅含 bookmark 的对象。实际重启后先取得 ID，再替换已编辑的网格，旧证据在预览时返回 geometry，回调调用 0 次。恢复原网格后能续改至 1.44 倍并撤销。之前只传节点 ID 的路径继续按当前选择预览，无法确认历史意图。
 
 ## Delivery history
 

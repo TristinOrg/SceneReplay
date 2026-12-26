@@ -92,7 +92,18 @@ namespace SceneReplay.Unity.Editor
         static UnityMeshEdit.Target Resolve(GameObject root, JToken focus)
         {
             UnityModelEdit.RequireScene(root);
-            if (focus is JObject)
+            if (focus is JObject selector && selector["bookmark"] != null)
+            {
+                UnityMeshEdit.Fields(selector, "bookmark");
+                var evidence = UnitySceneFleet.Run(root, new JObject
+                {
+                    ["action"] = "resolve", ["bookmark"] = selector["bookmark"]
+                });
+                if ((bool?)evidence["resolved"] != true)
+                    throw new InvalidOperationException("shape.script.bookmark: " + (string)evidence["reason"]);
+                focus = evidence["nodeId"];
+            }
+            else if (focus is JObject)
             {
                 var part = new UnityRoleSelection(root).Find(focus, "script");
                 focus = "unity:" + part.GetInstanceID();

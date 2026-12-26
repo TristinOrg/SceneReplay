@@ -90,7 +90,7 @@ public static class SceneReplayAgentSmoke
 
     const string ScriptScene = "Assets/ScriptVariant.unity";
 
-    static void Stretch(GameObject root, string id)
+    static void Stretch(GameObject root, JToken id)
     {
         var preview = UnityScriptEdit.Preview(root, id, o => DirectStretch.TryEdit(o, 1.2f),
             UnityScriptEdit.Stretch(1, 1.2f));
@@ -123,9 +123,22 @@ public static class SceneReplayAgentSmoke
                 throw new Exception("Incorrect resumed height, anchor or protected instance.");
         }
         Check(1.2f);
+        // Changing the target after resolve must not silently refresh authorization at preview.
+        var focus = new JObject { ["bookmark"]=entry["bookmark"] };
+        var oldMesh = selected.sharedMesh;
+        selected.sharedMesh = source;
+        int calls = 0;
+        try
+        {
+            UnityScriptEdit.Preview(root, focus, _ => { calls++; return false; }, UnityScriptEdit.Stretch(1,1.2f));
+            throw new Exception("Accepted a changed target after resolve.");
+        }
+        catch (InvalidOperationException e) when (e.Message == "shape.script.bookmark: geometry") { }
+        finally { selected.sharedMesh = oldMesh; }
+        if (calls != 0) throw new Exception("Ran script before revalidating evidence.");
         foreach (bool guarded in new[] { false, true })
         {
-            if (guarded) Stretch(root, (string)answer["nodeId"]);
+            if (guarded) Stretch(root, focus);
             else if (!DirectStretch.TryEdit(((Transform)GlobalObjectId.GlobalObjectIdentifierToObjectSlow(native)).gameObject, 1.2f))
                 throw new Exception("Native control refused resumed edit.");
             Check(1.44f);
