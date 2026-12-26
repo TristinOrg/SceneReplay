@@ -101,7 +101,7 @@ npm test
 npm run dev
 ```
 
-Open the local URL printed by Vite. The sample source and additional JSON definitions are in [Samples/three-consumer](../Samples/three-consumer). For Godot, open [Samples/godot-consumer/project.godot](../Samples/godot-consumer/project.godot) in Godot 4, or run `godot --headless --path Samples/godot-consumer --script res://tests/run_tests.gd`. Unreal integration remains planned; see [ROADMAP.md](../ROADMAP.md) for the adapter sequence.
+Open the local URL printed by Vite. The sample source and additional JSON definitions are in [Samples/three-consumer](../Samples/three-consumer). For Godot, open [Samples/godot-consumer/project.godot](../Samples/godot-consumer/project.godot) in Godot 4, or run `godot --headless --path Samples/godot-consumer --script res://tests/run_tests.gd`. Unreal integration depends on a consuming project. See [scope and priorities](../ROADMAP.md).
 
 ## Quick start
 

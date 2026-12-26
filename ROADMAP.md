@@ -1,23 +1,78 @@
 # SceneReplay Development Roadmap
 
-This document is the repository-owned continuation point for maintainers and coding agents. Update it in the same commit that completes or materially changes a milestone.
+**AI-assisted editing of existing Unity assets** · [当前任务与接手方式](#current-work) · [阶段与验收](#priorities) · [历史记录](#delivery-history)
 
-The public execution board is [SceneReplay Roadmap](https://github.com/orgs/TristinOrg/projects/1). GitHub Issues are the task/status source of truth; this file preserves architectural context and acceptance criteria beside the code.
+本文件是产品方向、取舍、阶段验收与接手位置的唯一维护点。其他文档只说明用法或链接到这里。[GitHub 项目板](https://github.com/orgs/TristinOrg/projects/1)和 Issues 跟踪具体任务。方向或阶段变化时，随实现一起更新本页。
 
 ## Product direction
 
-SceneReplay is an engine-neutral semantic intermediate layer for AI-authored 3D assets:
+**让 Unity 开发者和技术美术把已有模型交给 AI，准确改到指定部件，保留其余资产，能验收、能撤销、下次还能接着改。** 优先服务项目里的静态 FBX、Prefab 和场景组合。支持用已有部件创建变体或组合新对象。
 
-```text
-AI / Authoring Tool / Existing Asset
-                -> SceneReplay Semantic Definition
-                -> Validate / Diff / Patch
-                -> Engine Adapter / Portable Asset
-```
+用一件事判断投入值不值得。用户选中一个合并网格，要求“把这段传送带中间加长 20%，左端固定，右端整体平移，电机和接口形状保持不变”。AI 应能指出将改哪里和依据，预览差异，在授权范围内应用，量出结果，出错时恢复。重开项目后再说“只把上一段的护栏加高”，它应能重新确认目标。这是验收目标，尚未完整验证。
 
-SceneReplay owns stable semantic identity, editable structure, deterministic validation and patches, semantic completeness, and portable engine adaptation. Rendering, geometry authoring, and image-to-3D reconstruction belong to external engines and tools. Core and Schema must remain independent of render engines, concrete art styles, and AI providers.
+### 值得积累的竞争力
 
-## Static Unity modeling acceptance scope
+| 优先自研 | 需要证明的价值 |
+| --- | --- |
+| 部件的语义身份与修改意图 | 改名、合并、重导入或换同类资产后仍能找对部件。出现多个可信目标时提供候选和定位依据，禁止猜测执行 |
+| 可验证的局部修改 | 把目标尺寸、受保护部件、连接关系和可接受误差落实到预览与实改。能保留的原始几何就保留，过期预览不能应用 |
+| 跨资产复用与失败回归 | 把一次成功编辑提炼为可迁移的配方。把误选、误改、漏改和撤销失败转成可复现测试。只留有权使用的最小样本或生成方法，客户资产默认留在本地 |
+
+这些是竞争力假设。用同一批未参与调参的任务，对比同一 AI 直接使用 Unity MCP 和编辑器脚本的结果。固定起始场景、模型版本、权限、时间与调用预算，比较安全完成数、误改数、人工介入次数、耗时和上下文用量。相同安全性下，完成更多任务或显著减少人工介入才有持续投入的依据。
+
+### 复用与停止边界
+
+1. 先写出失败任务和验收方法，查现有实现与测试。能组合完成就补用例或改发现方式，不为每个动词增加 MCP 工具。
+2. 语义扫描和混合保留沿用 `UnitySemanticScan`、`UnityHybridRecovery`。配方、依赖和批量操作沿用 `UnityModelRecipe`、`UnityParameterGraph`、`UnityModelBatch`。校验和反馈沿用 `UnityResultChecks`、`UnitySelectionStamp`、`UnityVisualLoop`。从 [Unity 编辑器实现](Packages/com.scenereplay.unity/Editor)、[现有 MCP 入口](Assets/Editor/SceneReplayNativeTools.cs)和 [SDK](tools/scenereplay_sdk.py) 接入。
+3. Unity 负责导入、渲染、Prefab 和 Undo。模型服务负责通用理解与规划。复杂布尔、重拓扑、生成等优先评估成熟工具，先检查授权、数据去向、往返保真和可撤销性。只有通用工具无法保留任务约束且能用对照测试证明收益时，才补最小专用算法。
+4. 暂缓通用 DCC/CAD 内核、自研渲染器或基础模型、从单图高保真造人、无真实使用方的新引擎适配、追求任意 FBX 全量参数化。已有能力维护兼容。Core 和 Schema 保持引擎与供应商无关，Python 和 MCP 只编排，不复制 C# 业务规则。
+5. 没有可复现的用户问题、现有工具已经足够、收益只出现在调参样本上，或引入无法控制的误改时，停止扩展并记录理由。任何新增阶段都要说明哪项证据改变了优先级。
+
+## Current work
+
+**P42 进行中 · 从任务结果建立基线。** P9–P41 的覆盖率和视觉分数只作诊断。旧工厂集 143 件中有 93 件通过至少一种指定编辑，已用于调参。[测试口径](Docs/AI/NativeMCP.zh-CN.md)不支持推算新资产上的完整任务成功率。
+
+- **已核对**　[原生 MCP 测试](tools/test_mcp.py)已覆盖椅子组合编辑、跟进、混合选择与转台半径。[EditMode](Packages/com.scenereplay.unity/Tests/Editor/MeshRegionTests.cs)已有批量回滚与撤销用例。
+- **下一步**　在真实 MCP 调用后独立核对椅子和台灯的场景结果、整批回滚和一次 Undo。复用已有测试，不建立第二套评测框架。
+- **仍缺的证据**　不同来源的未见资产、直接脚本对照和跨会话续改。会话内的选择指纹和票据不能充当持久身份。
+
+新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
+
+## Priorities
+
+按真实任务失败的原因选择下一项。P43 以后是候选顺序，已有能力先做复测，达到标准就跳过。下表不代表已交付。
+
+| 阶段 | 交付结果 | 验收或停止条件 |
+| --- | --- | --- |
+| P42 任务基线 | 对同一意图建立成功、拒绝和误改对照 | 分开报告固定样本和未见任务。预先标注可编辑与应拒绝的案例，完成脚本对照，公布逐项分母 |
+| P43 找对部件 | 重开场景、改名、重导入后定位上次对象 | 同名实例和左右对称件不能串改。证据不足时返回差异与候选，旧票据失效 |
+| P44 保留设计意图 | 传送带中段变长，接头与电机保持刚性 | 对独立资产量取端点、截面、接触和保护区变化。冲突时不写入，保留材质和引用 |
+| P45 反馈纠错 | 根据失败原因有限次试改，保留最佳合法方案 | 用未参与拟合的角度和几何约束复核。超预算、无改善或保护条件失败时恢复，报告剩余偏差 |
+| P46 组合与复用 | 把已验收的部件和配方迁移到另一套资产，组合成可再编辑的变体 | 不硬编码源节点 ID。替换部件后连接仍成立，失败可定位，保存重开可续改 |
+| P47 降低 AI 操作成本 | 从选择到提交只传必要的候选、差异、失败依据和可选动作 | 同一任务比较工具调用、上下文、时间与人工介入。无增益就保留现有接口 |
+| P48 独立复验与收敛 | 在新的项目和来源上重跑固定任务与对照 | 公布失败清单及适用范围。重复暴露的问题回到对应阶段，无新增证据就转维护 |
+
+**计分约定**　任务开始前固定目标、单位、容差、受保护对象和允许的联动。可执行任务必须同时满足目标达成、保护条件、实改与预览一致、撤销还原，要求持久化时还要重开复验。按全部可执行任务计成功率，不能把拒绝、超时或跳过从分母移除。应拒绝的任务单列正确拒绝和误执行。任何越界修改或恢复失败都阻止该改动发布。截图、轮廓 IoU 和三角面覆盖率不能单独证明任务成功。
+
+## Definition of done
+
+Every milestone should include, where applicable:
+
+- engine-neutral versioned contracts;
+- deterministic validation with stable diagnostic codes and JSON-style paths;
+- Core behavior and EditMode tests;
+- Draft 2020-12 JSON Schema and minimal examples;
+- Unity JSON/adapter integration without leaking Unity into Core;
+- Python CLI orchestration for repeatable agent workflows;
+- README and changelog updates;
+- repository validation and relevant Unity tests;
+- independently useful commits pushed to the current branch.
+
+## Delivery history
+
+The sections below record earlier scope, acceptance tests and integration constraints. Use [Current work](#current-work) for the next task.
+
+### Static Unity modeling acceptance scope
 
 The following stages target editable static Unity hierarchies and FBX assets. The user-facing entry point is `scenereplay_agent`. See [usage, limits and verification](Docs/AI/NativeMCP.zh-CN.md).
 
@@ -33,7 +88,7 @@ The following stages target editable static Unity hierarchies and FBX assets. Th
 
 The stopping criterion is a verified and reversible editor workflow for this bounded set of model classes. Record unsupported regions and report source-triangle coverage separately from visual fidelity. Future expansion should be driven by failing representative models or measured workflow gaps. Assembly suggestions require mechanical review. No claim of arbitrary CAD or skinned-mesh reconstruction is made.
 
-## Character modeling in the Unity Editor
+### Character modeling in the Unity Editor
 
 | Stage | Scope | Verification |
 | --- | --- | --- |
@@ -44,7 +99,7 @@ The stopping criterion is a verified and reversible editor workflow for this bou
 
 This workflow targets an existing biped rig or the supplied procedural character. Animation retargeting, automatic skinning of arbitrary meshes and cloth simulation remain outside the verified scope.
 
-## General Unity editing and visual feedback
+### General Unity editing and visual feedback
 
 All stages below are available through the Unity adapter or its companion tools. Keep external generation optional. Compare a suggested edit against the live selection before committing it. See the [agent examples](Docs/AI/NativeMCP.zh-CN.md) and [isolated verification command](tools/verify_modeling.py).
 
@@ -69,7 +124,7 @@ All stages below are available through the Unity adapter or its companion tools.
 
 The visual tests use silhouettes from calibrated views. They measure projected shape only. A region may be preserved verbatim when the solver cannot derive an editable representation. The benchmark reports this separately from the reconstruction score.
 
-## Measured surfaces and multi-round editing
+### Measured surfaces and multi-round editing
 
 | Stage | Capability | Acceptance |
 | --- | --- | --- |
@@ -83,41 +138,6 @@ The visual tests use silhouettes from calibrated views. They measure projected s
 | P41 | Reproducible regression checks for complete external folders | Require the expected file count and compare profile and span coverage without double counting |
 
 [Commands and results](Docs/AI/NativeMCP.zh-CN.md) distinguish model-level editability, source-triangle coverage and projected appearance. The factory collection was used to diagnose failures. A new independently sourced dataset is needed to measure out-of-sample performance. Do not extrapolate these results to arbitrary scanned surfaces or CAD models.
-
-## Resume instructions
-
-Before changing code:
-
-1. Read `AGENTS.md` and `C:/Users/Administrator/.codex/PREFERENCES.md`.
-2. Read this roadmap and inspect the latest commits.
-3. Preserve unrelated working-tree changes.
-4. Extend existing package boundaries instead of creating parallel systems.
-5. Complete one coherent stage, validate it, commit with Conventional Commits, and push.
-
-Useful commands:
-
-```text
-python tools/scenereplay.py repository
-python tools/scenereplay.py verify
-git log --oneline -15
-git status --short
-```
-
-`verify` requires a connected Unity MCP session. Document operations use the real C# implementation through the Editor automation bridge.
-
-## Definition of done
-
-Every milestone should include, where applicable:
-
-- engine-neutral versioned contracts;
-- deterministic validation with stable diagnostic codes and JSON-style paths;
-- Core behavior and EditMode tests;
-- Draft 2020-12 JSON Schema and minimal examples;
-- Unity JSON/adapter integration without leaking Unity into Core;
-- Python CLI orchestration for repeatable agent workflows;
-- README and changelog updates;
-- repository validation and relevant Unity tests;
-- independently useful commits pushed to the current branch.
 
 ## Completed foundation
 
@@ -138,18 +158,18 @@ Every milestone should include, where applicable:
 - Declarative Quality Gate and structural metrics — `c80c2d9`.
 - Quality/Patch schemas and LLM correction loop — `3639fc6`.
 
-### De-scoped image reconstruction work
+### Image reconstruction boundary
 
-Reference-image preprocessing, image comparison, inverse fitting, and reconstruction orchestration were removed. They expanded SceneReplay into image-to-3D tooling instead of strengthening its semantic interoperability layer. Do not restore these workflows without a demonstrated need that cannot be handled by an external authoring or reconstruction tool.
+General image-to-3D generation stays external. Calibrated view comparison and bounded fitting of an existing selection are part of the editing workflow. Verify independent views and geometry constraints before accepting a correction.
 
 ### Automation CLI — Implemented
 
 - C# Editor bridge and Python document commands — `46fc66d`.
 - Repository verification, Unity test orchestration, instance selection, reconnect handling, and Python tests — `9cd471d`.
 
-Current validation note: on 2026-08-12 the connected Unity Editor completed all three first-party EditMode assemblies with 22/22 tests passing and no compilation errors. Python tests and repository validation also pass.
+On 2026-08-12 the connected Unity Editor completed all three first-party EditMode assemblies with 22/22 tests passing and no compilation errors. Python tests and repository validation also passed at that revision.
 
-## Ordered milestones
+## Historical milestones
 
 ### M2 — Construction Pass System
 
@@ -171,7 +191,7 @@ Status: Done — [#4](https://github.com/TristinOrg/SceneReplay/issues/4). Commi
 
 Goal: make generated output directly useful as a game asset rather than only a model.
 
-Develop in this order:
+Original scope:
 
 1. generic semantic anchors and sockets;
 2. hand grips, weapon sockets, mount points, and interaction points;
@@ -206,11 +226,11 @@ Do not place complete animation formats or Unity Animator ownership in SceneRepl
 
 ### M7 — Engine adapters and export
 
-Status: Portable export scope done; Unity is the first engine adapter, followed by tested Three.js and Godot integrations. Cross-engine availability is a product goal. Adapter descriptor and hierarchy/transform conformance contract v1 are implemented in Core and Unity. Game-metadata capability and stable-node reference checks are part of the shared conformance validator, and Core verifies reversible semantic edits across authored-value and structural operations. Unity's native Prefab workflow now persists complete source metadata and supports compiling reversible semantic edits; EditMode coverage saves and reloads edited and restored Prefabs. Unity Prefab compilation and initial adapter conformance are implemented in `eb652b2` and `d431b7b`; self-contained GLB export in `94cd8b9`; the licensed external FBX/USD tool boundary in `c3863b3`; GLB validation and auditable converter profiles in `cc902cc` and `d9a7ae4`.
+Status: Portable export scope done; Unity is the first engine adapter, followed by tested Three.js and Godot integrations. Maintain conformance for existing adapters. Adapter descriptor and hierarchy/transform conformance contract v1 are implemented in Core and Unity. Game-metadata capability and stable-node reference checks are part of the shared conformance validator, and Core verifies reversible semantic edits across authored-value and structural operations. Unity's native Prefab workflow now persists complete source metadata and supports compiling reversible semantic edits; EditMode coverage saves and reloads edited and restored Prefabs. Unity Prefab compilation and initial adapter conformance are implemented in `eb652b2` and `d431b7b`; self-contained GLB export in `94cd8b9`; the licensed external FBX/USD tool boundary in `c3863b3`; GLB validation and auditable converter profiles in `cc902cc` and `d9a7ae4`.
 
-Develop in this order:
+Original scope:
 
-1. Three.js and Godot adapters now compile all eleven current Low Poly geometry types, preserve game metadata, and apply atomic semantic patches in standalone consumers; next add Unreal against a real consuming project;
+1. Three.js and Godot adapters now compile all eleven current Low Poly geometry types, preserve game metadata, and apply atomic semantic patches in standalone consumers; an Unreal adapter remains conditional on a real consuming project;
 2. publish adapter setup guides and conformance fixtures for additional engine teams;
 3. validate each engine's metadata and reversible edits through its native asset workflow;
 4. export geometry-preserving GLB with stable semantic node metadata;
@@ -229,26 +249,15 @@ Expose stable workflows only after their local APIs and Python orchestration are
 
 MCP must remain a thin orchestration surface, not a second implementation of SceneReplay rules.
 
-## Explicit non-goals
-
-- Competing with image-to-3D systems on raw reconstruction fidelity.
-- Ingesting reference images or fitting geometry to reference renders.
-- Owning rendering, camera, or visual-comparison systems supplied by target engines.
-- Moving provider SDKs into Schema or Core.
-- Treating Low Poly or Unity as the SceneReplay framework identity.
-- Reimplementing C# validation, Patch, Diff, or Quality Gate logic in Python or MCP.
-- Adding primitives without a demonstrated semantic/template requirement.
-- Starting multi-engine adapters before the conformance contracts are stable.
-
-## Agent editing milestone
+### Agent editing milestone
 
 The first live workflow supports bounded selection queries, local name and transform previews, stale-edit detection and native Unity Undo for ordinary scene instances and SceneReplay models. See [the command guide](Docs/AI/LiveModelEditing.md).
 
-Prioritize repeatable edits to existing assets. Measure unintended changes, restoration after undo, edit latency and context size per request. Unity now preserves bound field edits through regeneration, compares world bounds, stages semantic batch edits and previews conservative ground and support corrections. The Unity agent workflow now supports parametric mesh swaps, sparse profile updates, bounded context pages, disk checkpoints, contact inference, joint resize and fit, and live GLB export. Two separate Unity sessions exercise a Japanese Town edit and verify the restored GLB through `tools/test_unity.py --agent-smoke`. Next measure real artist workflows, interoperability on imported assets and replay across adapters. Keep Unreal dependent on a real consumer.
+Unity preserves bound field edits through regeneration, compares world bounds, stages semantic batch edits and previews conservative ground and support corrections. The Unity agent workflow now supports parametric mesh swaps, sparse profile updates, bounded context pages, disk checkpoints, contact inference, joint resize and fit, and live GLB export. Two separate Unity sessions exercise a Japanese Town edit and verify the restored GLB through `tools/test_unity.py --agent-smoke`.
 
-## Adapter and export continuation
+### Conditional adapter and export work
 
-1. build and validate the Unreal adapter against a real consuming project; keep native LOD and mirrored-geometry gaps visible in the feature matrix until they have engine-native implementations;
+1. only evaluate Unreal when a consuming project requires it; keep native LOD and mirrored-geometry gaps visible in the feature matrix until they have engine-native implementations;
 2. validate metadata and reversible edits through each engine's native asset workflow;
 3. run `validate-glb` with the Khronos validator and real consuming pipelines; local structural and external-command validation landed in `cc902cc`;
 4. create a pinned converter profile from `Docs/converter-profile.example.json` before publishing FBX/USD artifacts; profile enforcement and reporting landed in `d9a7ae4`.

@@ -1,5 +1,7 @@
 # Unity Project Context
 
+[Read the product direction and current task](../../ROADMAP.md) before using this technical snapshot.
+
 <!-- unity-onboarding:generated:start -->
 
 ## Project Summary

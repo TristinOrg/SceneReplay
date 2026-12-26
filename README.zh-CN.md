@@ -2,6 +2,8 @@
 
 # SceneReplay
 
+[核心方向、投入边界与当前任务](ROADMAP.md)
+
 **让 AI 直接编辑选中的 Unity 模型。** [查询部件、预览修改、应用并使用 Unity 原生撤销](Docs/AI/LiveModelEditing.md)。
 
 处理静态 FBX 时，先用 `{"mode":"semantics"}` 查看部件推断、识别依据和可编辑范围。用 `reconstruct` 创建混合副本，保留的原网格仍可用 `mesh` 或 `sculpt` 局部修改。提供已标定的多视图轮廓后，`autoFit` 会定位偏差、试改并返回待确认的方案。[环境检查](tools/scenereplay_doctor.py) · [Python SDK](tools/scenereplay_sdk.py) · [操作示例与实测覆盖率](Docs/AI/NativeMCP.zh-CN.md)
