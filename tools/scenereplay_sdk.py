@@ -71,6 +71,22 @@ class SceneReplay:
     async def compare(self, reference, *, review=False):
         return await self.agent("vision", action="compare", reference=reference, review=review)
 
+    async def preview_loop(self, reference, *, holdout=None, **options):
+        """Replan several edits and return one ticket. A reserved view only judges the result."""
+        if holdout is not None:
+            views = reference.get("views", {})
+            if holdout not in views or len(({"front", "top", "right"} & set(views)) - {holdout}) < 2:
+                raise ValueError("Hold out an existing view and keep at least two orthographic views")
+            options["holdout"] = holdout
+        result = await self.agent("visualLoop", action="preview", reference=reference, **options)
+        if result.get("applied") or (result.get("ticket") and not result.get("ready")):
+            raise SceneReplayError("Unexpected visual preview state")
+        if result.get("ready"):
+            check = result.get("holdout", {})
+            if not result.get("ticket") or (holdout and (check.get("view") != holdout or not check.get("passed"))):
+                raise SceneReplayError("Missing approval ticket or independent verification")
+        return result
+
     async def start_fit(self, reference, **options):
         """Calling this replaces any pending visual job and edit preview in the editor."""
         return await self.agent("autoFit", action="start", reference=reference, **options)

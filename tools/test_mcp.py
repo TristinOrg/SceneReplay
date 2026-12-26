@@ -83,6 +83,26 @@ public static class SmokeBridge
                 Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/platform_Turntable.fbx");
                 File.WriteAllText("turntable.done","ok");
             }
+            if (File.Exists("pair.request") && !File.Exists("pair.done"))
+            {
+                var pair = new UnityEngine.GameObject("Visual verification");
+                foreach (int sign in new[]{-1,1})
+                {
+                    var part = UnityEngine.GameObject.CreatePrimitive(UnityEngine.PrimitiveType.Cube);
+                    part.name = sign < 0 ? "Left" : "Right";
+                    part.transform.SetParent(pair.transform,false);
+                    part.transform.localPosition = UnityEngine.Vector3.right*sign;
+                }
+                Selection.activeGameObject = pair;
+                File.WriteAllText("pair.done","ok");
+            }
+            if (File.Exists("distort.request") && !File.Exists("distort.done"))
+            {
+                var pair = Selection.activeGameObject.transform;
+                pair.Find("Left").localScale = new UnityEngine.Vector3(.8f,1,1);
+                pair.Find("Right").localScale = new UnityEngine.Vector3(1,.8f,1);
+                File.WriteAllText("distort.done","ok");
+            }
             if (File.Exists("character.request") && !File.Exists("character.done"))
             {
                 Selection.activeObject = AssetDatabase.LoadAssetAtPath<UnityEngine.GameObject>("Assets/CharacterFixture.fbx");
@@ -299,6 +319,7 @@ async def exercise(project, env, server):
                         else:
                             raise TimeoutError(f"Selection failed for {tag}")
                         await check(project, call)
+                await check_visual_loop(project, call)
                 await check_character(project, call, imported=False)
                 if (project / "Assets/CharacterFixture.fbx").is_file():
                     (project / "character.request").touch()
@@ -368,6 +389,34 @@ async def check_character(project, call, imported):
         if created["prefab"] == variant["prefab"] or not (project / variant["prefab"]).is_file():
             raise RuntimeError("Missing separate character variant")
     print("Character", label, result["verification"], flush=True)
+
+
+async def check_visual_loop(project, call):
+    async def invoke(name, args):
+        return await call(name.removeprefix("scenereplay_"), **args)
+
+    async def signal(name):
+        (project / (name + ".request")).touch()
+        for _ in range(120):
+            if (project / (name + ".done")).exists():
+                return
+            await asyncio.sleep(0.25)
+        raise TimeoutError("Fixture not ready: " + name)
+
+    sdk = SceneReplay(invoke)
+    await signal("pair")
+    ref = await sdk.capture()
+    await signal("distort")
+    before = await sdk.compare(ref)
+    proposal = await sdk.preview_loop(ref, holdout="iso", scope="parts", maxRounds=2, maxTrials=2,
+                                      passes=1, minIoU=1)
+    if (not proposal["ready"] or proposal["acceptedRounds"] != 2 or proposal["holdout"]["after"]["iou"] != 1
+            or (await sdk.compare(ref))["score"] != before["score"] or before["score"] >= 1):
+        raise RuntimeError(f"Expected two verified preview rounds: {proposal.get('reason')}")
+    edited = await sdk.apply(proposal)
+    if edited["changed"] != 2 or (await sdk.compare(ref))["minIoU"] != 1:
+        raise RuntimeError("Multi-round visual replay diverged")
+    print("SDK multi-round holdout", before["minIoU"], "-> 1", flush=True)
 
 
 async def check_turntable(project, call):

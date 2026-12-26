@@ -43,6 +43,28 @@ class SdkTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((await self.sdk.apply(result))["changed"], 1)
         self.call.assert_awaited_with("scenereplay_apply", {"ticket": "t"})
 
+    async def test_visual_loop_requires_holdout_evidence(self):
+        ref = {"views": dict.fromkeys(["front", "top", "iso"], "mask")}
+        with self.assertRaises(ValueError):
+            await self.sdk.preview_loop(ref, holdout="front")
+        self.call.assert_not_awaited()
+        self.call.return_value = {"ready": True, "ticket": "abc"}
+        with self.assertRaises(SceneReplayError):
+            await self.sdk.preview_loop(ref, holdout="iso")
+        self.call.return_value["holdout"] = {"view": "iso", "passed": True}
+        plan = await self.sdk.preview_loop(ref, holdout="iso", maxRounds=3)
+        self.assertEqual(plan["ticket"], "abc")
+        payload = json.loads(self.call.call_args.args[1]["json"])
+        self.assertEqual(payload, dict(mode="visualLoop", action="preview", reference=ref, holdout="iso", maxRounds=3))
+        self.assertEqual(self.call.await_count, 2)
+
+    async def test_visual_rejection_is_returned_without_apply(self):
+        self.call.return_value = {"ready": False, "applied": False, "reason": "holdout rejected"}
+        proposal = await self.sdk.preview_loop({"views": {}})
+        with self.assertRaises(ValueError):
+            await self.sdk.apply(proposal)
+        self.assertEqual(self.call.await_count, 1)
+
     async def test_ticket_dispatch(self):
         self.call.return_value = {"applied": True}
         for mode, expected in [("character", {"mode": "character", "action": "apply"}),
