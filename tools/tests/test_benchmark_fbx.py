@@ -222,6 +222,7 @@ class RadiusTests(unittest.TestCase):
         tasks = [("one", "y"), ("two", "x"), ("one", "pair")]
         rows = [dict(name=n, label=l, arm=a, status=s, calls=1) for a in ("agent", "direct")
                 for (n, l), s in zip(tasks, ("refused", "error", "correctRefusal"))]
+        rows[1]["calls"] = 0  # An unsupported import still counts as an attempted task.
         counts = radius_summary(tasks, rows)["agent"]
         self.assertEqual((2, 1, 0, 1), tuple(counts[k] for k in ("editable", "controls", "passed", "correctRefusal")))
         for invalid in (rows[1:], rows + [rows[0]], rows[:-1] + [dict(rows[-1], status="pass")]):

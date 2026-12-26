@@ -662,7 +662,7 @@ def radius_summary(tasks, rows):
             counts["editable" if editable else "controls"] += 1
             status = row["status"]
             allowed = {"pass", "refused"} if editable else {"correctRefusal"}
-            if status not in allowed | {"error", "unsafe"} or row["calls"] not in (1, 2):
+            if status not in allowed | {"error", "unsafe"} or row["calls"] not in ((0, 1, 2) if status == "error" else (1, 2)):
                 raise ValueError("Invalid trial result")
             counts["passed" if status == "pass" else status] += 1
             counts["calls"] += row["calls"]

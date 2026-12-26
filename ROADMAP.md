@@ -30,9 +30,9 @@
 
 ## Current work
 
-**首次独立复验已完成，已修复误选。**
+**额外未见资产验证完毕。**
 
-- **下一步**　使用额外未参与调参的资产做一次冻结复验，评估是否继续扩展。
+- **下一步**　重放全套用例并据实决定投入范围，不按阶段编号自动加功能。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -97,6 +97,12 @@ Every milestone should include, where applicable:
   复现清单依次为 `pirate-barrel y`、`pirate-bottle y`、`platformer-coin-gold z`、`space-barrel y`、`pirate-crate reject`、`pirate-bottle pair`、`can_rusted z`、`barrel_03 z`、`cleaner_tin_01 z`、`propane_tank z`。Kenney 文件名前缀取自包名。Poly Haven 用最高分辨率下载项的 FBX 几何，不带外部贴图。
 
   修复后，自动重建得到多个网格时，单一可编辑区域不足以代表整个模型，要求显式指定范围。原组复测通过 1/8、拒绝 7/8、误改 0。直接脚本保留其原始行为，因此该对照组运行仍会触发基准的错误退出。此组已转为回归集。
+
+- **P48-02**　额外 6 个编辑任务两组均通过 0 个、拒绝 5 个、导入范围不符 1 个。4 个反例均正确拒绝。轮辋 FBX 含形变通道，Unity 导入为非静态渲染器。首次试跑在此中断。测试器现将其计为失败并继续后续任务，未剥离形变数据。两组使用原算法、同一文件重跑，不替换困难样本。
+
+  [Space Kit](https://kenney.nl/assets/space-kit) 和 [Poly Haven](https://polyhaven.com/license) 的任务依次为 `rocket_fuelA y`、`rocket_baseA y`、`rocket_topA y`、`small_lpg_tank z`、`rusted_wheel_rim_01 y`、`ceramic_vase_01 z`、`brass_pot_01 reject`、`wine_barrel_01 reject`、`cardboard_box_01 reject`、`rocket_fuelA pair`。两个多部件资产没有指定唯一目标。轮辋以外的五个编辑任务均未解析为可验证的单个旋转件。
+
+  另用 Factory Kit 的一个 conveyor-long-part-middle 和两个 conveyor-long-part-end 进行三件式装配测试。沿 X 方向令两个端件的平面朝向中段，设置 `full=true, anchor=low, factor=1.2` 并指定高端为 follow。中段 0.5 → 0.6 m，低端未动，高端刚性平移 0.1 m，两个端件的网格引用和两处接触保持，预览无残留且一次 Undo 还原。此项是显式指定对象的测试，不计入自动半径统计。
 
 ## Delivery history
 

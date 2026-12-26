@@ -89,6 +89,8 @@ public static class RadiusTrial
             other.transform.position += Vector3.right * 5;
             root = group;
         }
+        if (root.GetComponentInChildren<SkinnedMeshRenderer>(true) != null)
+            throw new InvalidOperationException("Non-static renderer, keep all skin and morph channels");
         if (root.GetComponentsInChildren<MeshFilter>(true).Any(f => !f.sharedMesh.isReadable))
             throw new InvalidOperationException("Both arms require readable meshes");
         var guard = GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -164,20 +166,35 @@ public static class RadiusTrial
             .ToString(Newtonsoft.Json.Formatting.None));
     }
 
-    public static void Run()
+    static void RunArm(string name, string label, bool direct)
     {
-        int i = 0;
-        foreach (var row in JArray.Parse(File.ReadAllText("tasks.json")))
+        try
         {
-            var importer = (ModelImporter)AssetImporter.GetAtPath("Assets/" + (string)row[0] + ".fbx");
+            var importer = (ModelImporter)AssetImporter.GetAtPath("Assets/" + name + ".fbx");
             if (!importer.isReadable)
             {
                 importer.isReadable = true;
                 importer.SaveAndReimport();
             }
+            Test(name,label,direct);
+        }
+        catch (Exception e)
+        {
+            // Do not let an invalid import remove this or subsequent tasks from the denominator.
+            Debug.Log("RADIUS_RESULT " + new JObject { ["name"]=name, ["label"]=label,
+                ["arm"]=direct?"direct":"agent", ["status"]="error", ["reason"]=e.Message,
+                ["calls"]=0, ["ms"]=null }.ToString(Newtonsoft.Json.Formatting.None));
+        }
+    }
+
+    public static void Run()
+    {
+        int i = 0;
+        foreach (var row in JArray.Parse(File.ReadAllText("tasks.json")))
+        {
             bool first = ++i % 2 == 0;
-            Test((string)row[0],(string)row[1],first);
-            Test((string)row[0],(string)row[1],!first);
+            RunArm((string)row[0],(string)row[1],first);
+            RunArm((string)row[0],(string)row[1],!first);
         }
     }
 }
