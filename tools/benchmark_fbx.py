@@ -607,12 +607,52 @@ def sample_groups(packages, external):
     return inputs
 
 
+def radius_inputs(manifest):
+    """The manifest sits beside the FBX files. Labels never enter either solver."""
+    tasks = []
+    for line in manifest.read_text(encoding="utf-8-sig").splitlines():
+        if not line.strip():
+            continue
+        name, label = line.rsplit(maxsplit=1)
+        if (Path(name).name != name or any(c in name for c in "/\\:") or name in {".", ".."}
+                or label not in {"x", "y", "z", "reject", "pair"}
+                or any(n.casefold() == name.casefold() and (l == "pair") == (label == "pair") for n, l in tasks)):
+            raise ValueError(f"Invalid or duplicate radius task: {line}")
+        tasks.append((name, label))
+    if not tasks:
+        raise ValueError("Empty radius manifest")
+    return tasks
+
+
+def radius_summary(tasks, rows):
+    arms = ("agent", "direct")
+    expected = {(n, label, arm) for n, label in tasks for arm in arms}
+    if len(rows) != len(expected) or {(r["name"], r["label"], r["arm"]) for r in rows} != expected:
+        raise ValueError("Missing, unexpected or duplicate trial")
+    result = {}
+    for arm in arms:
+        subset = [r for r in rows if r["arm"] == arm]
+        counts = dict(editable=0, controls=0, passed=0, refused=0, correctRefusal=0, unsafe=0, error=0, calls=0)
+        for row in subset:
+            editable = row["label"] in {"x", "y", "z"}
+            counts["editable" if editable else "controls"] += 1
+            status = row["status"]
+            allowed = {"pass", "refused"} if editable else {"correctRefusal"}
+            if status not in allowed | {"error", "unsafe"} or row["calls"] not in (1, 2):
+                raise ValueError("Invalid trial result")
+            counts["passed" if status == "pass" else status] += 1
+            counts["calls"] += row["calls"]
+        result[arm] = counts
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--editor", required=True, type=Path)
     sources = parser.add_mutually_exclusive_group()
     sources.add_argument("--fbx", action="append", type=Path, help="Replace editor samples with local static FBX files")
     sources.add_argument("--fbx-dir", type=Path, help="Check every .fbx in one directory, excluding subdirectories")
+    sources.add_argument("--radius-tasks", type=Path, help="Paired direct-script and agent trial. Lines: FBX-stem x|y|z|pair|reject")
     parser.add_argument("--expect-assets", type=int, help="Require exactly this many FBX inputs in --fbx-dir")
     parser.add_argument("--min-coverage", type=ratio, default=0,
                         help="Minimum pooled editable source triangle fraction on industrial or --fbx inputs")
@@ -641,7 +681,15 @@ def main():
             args.fbx = external_files(args.fbx_dir, args.expect_assets)
         except ValueError as exc:
             parser.error(str(exc))
-    inputs = sample_groups(packages, args.fbx)
+    tasks = None
+    if args.radius_tasks:
+        if (args.check_spans or args.check_semantics or args.min_coverage or args.min_probe_coverage or
+                args.max_growth or args.min_asset_probe or args.max_unverified_regions or args.min_iou != 0.93):
+            parser.error("Radius trials use their own geometry checks")
+        tasks = radius_inputs(args.radius_tasks)
+        inputs = {"radius": [args.radius_tasks.parent / (name + ".fbx") for name in dict.fromkeys(t[0] for t in tasks)]}
+    else:
+        inputs = sample_groups(packages, args.fbx)
     files = [p for paths in inputs.values() for p in paths]
     groups = {p.stem + ".fbx": group for group, paths in inputs.items() for p in paths}
     if len({p.name.lower() for p in files}) != len(files) or any(p.suffix.lower() != ".fbx" for p in files):
@@ -666,13 +714,31 @@ def main():
                 fingerprints[target.name] = digest.hexdigest()
         scripts = project / "Assets/Editor"
         scripts.mkdir()
-        (scripts / "FbxBenchmark.cs").write_text(RUNNER, encoding="utf-8")
+        if tasks:
+            for script in ("DirectRadius.cs", "RadiusTrial.cs"):
+                shutil.copyfile(ROOT / "tools/fixtures" / script, scripts / script)
+            (project / "tasks.json").write_text(json.dumps(tasks), encoding="utf-8")
+        else:
+            (scripts / "FbxBenchmark.cs").write_text(RUNNER, encoding="utf-8")
         log = project / "benchmark.log"
         result = subprocess.run([str(editor), "-batchmode", "-nographics", "-quit", "-projectPath", tmp,
-                                 "-executeMethod", "FbxBenchmark.Run", "-logFile", str(log)], timeout=600,
+                                 "-executeMethod", "RadiusTrial.Run" if tasks else "FbxBenchmark.Run", "-logFile", str(log)], timeout=600,
                                 env=dict(os.environ, SCENEREPLAY_CHECK_SPANS="1" if args.check_spans else "0",
                                          SCENEREPLAY_CHECK_SEMANTICS="1" if args.check_semantics else "0"))
         lines = log.read_text(encoding="utf-8", errors="replace").splitlines()
+        if tasks and not result.returncode:
+            for name, digest in fingerprints.items():
+                if hashlib.sha256((project / "Assets" / name).read_bytes()).hexdigest() != digest:
+                    raise RuntimeError(f"Source file changed: {name}")
+            records = [json.loads(s.removeprefix("RADIUS_RESULT ")) for s in lines if s.startswith("RADIUS_RESULT ")]
+            summary = radius_summary(tasks, records)
+            for row in records:
+                row["sourceSha256"] = fingerprints[row["name"] + ".fbx"]
+                print("RADIUS_RESULT", json.dumps(row, sort_keys=True))
+            print("RADIUS_SUMMARY", json.dumps(summary, sort_keys=True))
+            if any(s["unsafe"] or s["error"] for s in summary.values()):
+                raise SystemExit("Unsafe or failed radius trial")
+            return
         rows = [s for s in lines if s.startswith("FBX_RESULT ")]
         if result.returncode or len(rows) != len(files):
             raise RuntimeError("\n".join(s[:600] for s in lines if "Exception" in s or "error CS" in s)[-2000:])

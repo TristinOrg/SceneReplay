@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.benchmark_fbx import INDUSTRIAL, asset_floor, asset_limit, evaluate, external_files, ratio, sample_groups
+from tools.benchmark_fbx import INDUSTRIAL, asset_floor, asset_limit, evaluate, external_files, ratio, sample_groups, radius_inputs, radius_summary
 
 
 def result(name, fitted, residual, output, worst=1):
@@ -197,6 +197,28 @@ class FbxBenchmarkTests(unittest.TestCase):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
                 ratio(value)
         self.assertEqual(0.5, ratio("0.5"))
+
+
+class RadiusTests(unittest.TestCase):
+    def test_manifest_rejects_traversal_duplicates_and_bad_annotations(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / "tasks.txt"
+            for text in ("", "../sample y", "thing q", "one x\nONE y", "one reject\none x"):
+                path.write_text(text, encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    radius_inputs(path)
+            path.write_text("drum new y\ndrum new pair", encoding="utf-8")
+            self.assertEqual([("drum new", "y"), ("drum new", "pair")], radius_inputs(path))
+
+    def test_paired_denominators_include_failures_and_refusals(self):
+        tasks = [("one", "y"), ("two", "x"), ("one", "pair")]
+        rows = [dict(name=n, label=l, arm=a, status=s, calls=1) for a in ("agent", "direct")
+                for (n, l), s in zip(tasks, ("refused", "error", "correctRefusal"))]
+        counts = radius_summary(tasks, rows)["agent"]
+        self.assertEqual((2, 1, 0, 1), tuple(counts[k] for k in ("editable", "controls", "passed", "correctRefusal")))
+        for invalid in (rows[1:], rows + [rows[0]], rows[:-1] + [dict(rows[-1], status="pass")]):
+            with self.assertRaises(ValueError):
+                radius_summary(tasks, invalid)
 
 
 if __name__ == "__main__":

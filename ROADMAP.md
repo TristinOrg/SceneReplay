@@ -30,11 +30,9 @@
 
 ## Current work
 
-**P42 进行中 · 从任务结果建立基线。** P9–P41 的覆盖率和视觉分数只作诊断。旧工厂集 143 件中有 93 件通过至少一种指定编辑，已用于调参。[测试口径](Docs/AI/NativeMCP.zh-CN.md)不支持推算新资产上的完整任务成功率。
+**首次对照暴露了端盖拓扑变化。**
 
-- **已验证 P42-01**　[原生 MCP 测试](tools/test_mcp.py)在 Unity 2022.3.62f3 和 Coplay 10.1.0 上通过。将椅子配方应用于椅子和台灯，台灯缺少椅面，整批模式回滚。允许部分成功时只新增椅子，回读椅面宽 0.598 m、靠背宽 0.5382 m、高 0.437 m。两份源资产、原场景对象和选择指纹未变，一次 Undo 还原。仅验证固定样本。
-- **下一步 P42-02**　选取两种独立来源、未参与调参且有使用许可的静态 FBX，各含一个明确的旋转件，另加无旋转件和目标有歧义的反例。预先标注目标和保护区。复用 [转台实测与批量测试](tools/test_mcp.py)，让同一配方把目标半径缩小 10%，检查高度、其他部件和撤销。用相同起点执行直接脚本对照。记录第一次结果后再分析失败，调过参的资产移入回归集。
-- **仍缺的证据**　不同来源的未见资产、直接脚本对照和跨会话续改。会话内的选择指纹和票据不能充当持久身份。
+- **下一步**　优先复用现有表面绑定保留原面，修完只在回归集复测。P48 保留独立来源。
 
 新会话先看这里和 `git status --short`、`git log -5 --oneline`，保留无关改动。完成一项后在这里更新证据、未解决风险和下一条能直接执行的任务，旧结论移到下方历史。使用 `python tools/scenereplay.py repository` 做仓库校验，按改动运行对应测试。`python tools/scenereplay.py verify` 需要连接 Unity MCP。按事项独立提交，沿用 `type(scope): summary`，按用户授权推送。
 
@@ -67,6 +65,16 @@ Every milestone should include, where applicable:
 - README and changelog updates;
 - repository validation and relevant Unity tests;
 - independently useful commits pushed to the current branch.
+
+## Task evidence
+
+- **P42-01**　Unity 2022.3.62f3 与 Coplay 10.1.0 的混合 FBX 测试通过。椅子配方遇到台灯时整批回滚。部分提交只新增椅子，回读椅面宽 0.598 m、靠背宽 0.5382 m、高 0.437 m，撤销还原。仅为固定样本。旧工厂集 143 件有 93 件通过至少一种操作，已用于调参，不能当作未见资产任务成功率。
+
+- **P42-02**　在 637ef5d 上，5 个可执行任务中，直接脚本通过 2 个，拒绝 3 个。SceneReplay 通过 0 个，拒绝 4 个，试改 1 个改变端盖拓扑（124 → 128 面），未放行。两组均正确拒绝 2/2 个反例。环境预检发现默认导入网格不可读，修正双方导入设置后才开始计分。此组从此只作回归。
+
+  [复现入口](tools/benchmark_fbx.py) 为 `python tools/benchmark_fbx.py --editor <Unity.exe> --radius-tasks <tasks.txt>`。清单与 FBX 同目录，每行文件名去掉扩展名加一个标签。依次为 Unity 2022.3.62f3 HDRP Mesh 的 `Cylinder x` 以及 [Kenney Food Kit](https://kenney.nl/assets/food-kit) 的 `can y`、`bottle-oil y`、`soda-can y`、`barrel x`、`pizza-box reject`、`can pair`。pair 创建两个同样的实例。前三个轴标签代表绕指定网格局部轴及包围盒中心，整体径向缩小 10%，高度不变。只在验收端读取标签。
+
+  两组均在新空场景用同一可读 FBX、一个独立受保护对象，各有一次可撤销试改和一次复放，每次 Undo 后核对场景。核对源文件、逐三角面世界坐标（0.0001 m）、绕序、材质槽和 UV0（0.00001）。按行交替先后，工具总超时 600 s。直接组由同型号 AI 在看不到样本和仓库实现时一次性编写[原生脚本](tools/fixtures/DirectRadius.cs)，另一组走 `UnityModelAgent` 的固定 `latheRadius` 请求。比较的是两段冻结代码，未测交互式大模型生成时间或人工介入成本。
 
 ## Delivery history
 
